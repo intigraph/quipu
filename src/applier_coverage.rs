@@ -59,7 +59,8 @@ impl Applier {
             }
         }
         let transaction = store.conn.unchecked_transaction()?;
-        let revision = if self.stream.pinned_store.is_some() {
+        // A facts-only relay installs no shapes, even if a frame carries them.
+        let revision = if self.stream.pinned_store.is_some() && !self.stream.facts_only {
             let Some(trust) = &self.stream.trust else {
                 return Ok(self.fault());
             };

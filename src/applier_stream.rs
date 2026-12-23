@@ -86,6 +86,9 @@ struct Session {
 #[derive(Debug, Default)]
 pub(super) struct Stream {
     pub(super) shapes_revision: Option<String>,
+    /// This relay did not request shapes: coverage is accepted without them
+    /// and no revision is ever reported.
+    pub(super) facts_only: bool,
     pub(super) pinned_store: Option<String>,
     trust: Option<Trust>,
     session: Option<Session>,

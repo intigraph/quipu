@@ -74,7 +74,6 @@ fn credential(path: &Path, text: &str) {
 }
 
 fn configured(url: &str, file: Option<&Path>) -> Arc<Relay> {
-    use ring::signature::Ed25519KeyPair;
     let mut value = serde_json::json!({
         "upstream_url": url, "upstream_store_id": "fixture-store",
         "upstream_key": "ab".repeat(32), "graphs": ["urn:graph:fixture"],
@@ -84,13 +83,18 @@ fn configured(url: &str, file: Option<&Path>) -> Arc<Relay> {
     }
     let config = serde_json::from_value(value)
         .expect("relay credential-file configuration must be supported");
+    open_relay(&config)
+}
+
+fn open_relay(config: &quipu::config::RelayConfig) -> Arc<Relay> {
+    use ring::signature::Ed25519KeyPair;
     let mut store = quipu::Store::open_in_memory().unwrap();
     let doc = Ed25519KeyPair::generate_pkcs8(&ring::rand::SystemRandom::new()).unwrap();
     store.set_signing_identity(Arc::new(quipu::signing::SigningIdentity::new(
         Ed25519KeyPair::from_pkcs8(doc.as_ref()).unwrap(),
         "quipu",
     )));
-    super::open(&store, &config).unwrap()
+    super::open(&store, config).unwrap()
 }
 
 fn request() -> StreamRequest {
@@ -208,6 +212,60 @@ async fn redirects_and_non_stream_success_are_refused() {
     }
     assert_eq!(sink_calls.load(Ordering::SeqCst), 0);
     sink_task.abort();
+}
+
+/// The raw stream request the configured relay sends, as header lines.
+async fn sent_headers(request_shapes: Option<bool>) -> Vec<String> {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let mut value = serde_json::json!({
+        "upstream_url": format!("http://{}", listener.local_addr().unwrap()),
+        "upstream_store_id": "fixture-store",
+        "upstream_key": "ab".repeat(32), "graphs": ["urn:graph:fixture"],
+    });
+    if let Some(shapes) = request_shapes {
+        value["request_shapes"] = serde_json::json!(shapes);
+    }
+    let relay = open_relay(&serde_json::from_value(value).unwrap());
+    let received = tokio::spawn(async move {
+        let (mut socket, _) = listener.accept().await.unwrap();
+        let mut bytes = Vec::new();
+        while !bytes.windows(4).any(|w| w == b"\r\n\r\n") {
+            assert_ne!(socket.read_buf(&mut bytes).await.unwrap(), 0);
+        }
+        socket
+            .write_all(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n")
+            .await
+            .unwrap();
+        String::from_utf8(bytes).unwrap()
+    });
+    assert!(relay.upstream.open(request()).await.is_none());
+    let head = received.await.unwrap();
+    let head = head.split("\r\n\r\n").next().unwrap();
+    head.split("\r\n")
+        .filter(|line| !line.starts_with("Host: "))
+        .map(str::to_owned)
+        .collect()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn only_the_opt_out_drops_the_shapes_header_and_nothing_else() {
+    let shapes = "X-Quipu-Shapes: v1".to_string();
+    let default = sent_headers(None).await;
+    // The default request keeps its headers and their order.
+    let from = default.iter().position(|line| *line == shapes).unwrap();
+    assert_eq!(
+        default[from..from + 3],
+        [
+            shapes.as_str(),
+            "X-Quipu-Client: replica-relay",
+            "Content-Type: application/json"
+        ]
+    );
+    assert_eq!(sent_headers(Some(true)).await, default);
+    let mut without = default;
+    without.remove(from);
+    assert_eq!(sent_headers(Some(false)).await, without);
 }
 
 #[test]

@@ -774,6 +774,14 @@ pub struct RelayConfig {
     /// Context graphs the scope needs.
     #[serde(default)]
     pub context_graphs: Vec<String>,
+    /// Request the source's store-wide shape history (default: true). When
+    /// false the relay copies facts only and reports no shapes revision.
+    #[serde(default = "relay_request_shapes")]
+    pub request_shapes: bool,
+}
+
+fn relay_request_shapes() -> bool {
+    true
 }
 
 /// REST API server configuration.
