@@ -51,6 +51,14 @@ def verify_download(archive, name):
                 raise ValueError(f'published archive lacks executable: {binary}')
 
 
+def smoke_environment(home):
+    env = {key: os.environ[key] for key in ('SYSTEMROOT', 'WINDIR', 'PATH', 'TEMP', 'TMP')
+           if key in os.environ}
+    env.update(HOME=str(home), USERPROFILE=str(home), APPDATA=str(home),
+               XDG_CONFIG_HOME=str(home))
+    return env
+
+
 def smoke(archive, name):
     with tempfile.TemporaryDirectory(prefix='quipu-windows-') as temporary:
         root = Path(temporary)
@@ -58,14 +66,9 @@ def smoke(archive, name):
             source.extractall(root, filter='data')
         binary = root / name / 'quipu.exe'
         server = binary.with_name('quipu-server.exe')
-        env = dict(os.environ)
-        for key in list(env):
-            if key.startswith('QUIPU_') or key in ('XDG_CONFIG_HOME', 'BOBBIN_CONFIG'):
-                env.pop(key)
         home = root / 'home'
         home.mkdir()
-        env.update(HOME=str(home), USERPROFILE=str(home), APPDATA=str(home),
-                   XDG_CONFIG_HOME=str(home))
+        env = smoke_environment(home)
 
         def run(command, **kwargs):
             result = subprocess.run(command, cwd=root, env=env,

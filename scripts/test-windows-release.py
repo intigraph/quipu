@@ -7,6 +7,7 @@ import tarfile
 import tempfile
 import unittest
 from types import SimpleNamespace
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location('windows_release', ROOT / 'scripts/ci/windows-release.py')
@@ -15,6 +16,15 @@ spec.loader.exec_module(release)
 
 
 class WindowsReleaseTests(unittest.TestCase):
+    def test_smoke_environment_isolates_parent_configuration(self):
+        runtime = dict(SYSTEMROOT='windows', WINDIR='windows', PATH='bin', TEMP='temp', TMP='tmp')
+        parent = dict(runtime, UNRELATED_CONFIG='external', QUIPU_DB='parent.db',
+                      HOME='parent', XDG_CONFIG_HOME='parent')
+        with patch.dict(release.os.environ, parent, clear=True):
+            env = release.smoke_environment(Path('isolated'))
+        self.assertEqual(env, dict(runtime, HOME='isolated', USERPROFILE='isolated',
+                                   APPDATA='isolated', XDG_CONFIG_HOME='isolated'))
+
     def test_contention_requires_a_lease_error_not_an_arbitrary_failure(self):
         release.require_lease_refusal(SimpleNamespace(
             returncode=1, stdout='', stderr='policy denied: native writer lease: active'))
