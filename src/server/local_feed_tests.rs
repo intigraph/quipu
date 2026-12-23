@@ -60,7 +60,7 @@ async fn local_reader_admitted_catalog_without_central_reads() {
     let f = fx();
     let state = &f.legacy;
     assert!(state.central_reads.get().is_none());
-    state.local_catalog.set(f.catalog.clone()).ok().unwrap();
+    assert!(state.local_catalog.set(f.catalog.clone()).is_ok());
     {
         let mut s = state.writer.lock();
         quipu::tool_knot(&mut s, &json!({"turtle":"<urn:r> <urn:p> \"root\" ."})).unwrap();
@@ -105,6 +105,15 @@ async fn local_reader_admitted_catalog_without_central_reads() {
         .await;
     }
     send(&app, "/changes", Value::Null, ok).await;
+    send(&app, "/events", Value::Null, ok).await;
+    send(&app, &format!("/events/graph?graph={LEG}"), Value::Null, ok).await;
+    send(
+        &app,
+        &format!("/events/stream?graph={LEG}&since=0"),
+        Value::Null,
+        ok,
+    )
+    .await;
     send(&app, "/events/stream?since=0", Value::Null, ok).await;
     send(&app, "/projections", json!({"action":"list"}), ok).await;
     for graph in [Value::Null, json!(LEG)] {
@@ -143,4 +152,57 @@ async fn local_reader_admitted_catalog_without_central_reads() {
         json!({"records":[{"graph":P,"tx":2,"sequence":0},{"graph":LEG,"tx":2,"sequence":1}]});
     crate::protection::local_changes(state, &mut old);
     assert_eq!(old["records"], json!([{"graph":LEG,"tx":2,"sequence":0}]));
+}
+
+#[tokio::test]
+async fn local_reader_socket_checks_each_subscription() {
+    use futures::{SinkExt, StreamExt};
+    use tokio_tungstenite::tungstenite::Message;
+
+    let f = fx();
+    assert!(f.legacy.local_catalog.set(f.catalog.clone()).is_ok());
+    quipu::tool_knot(
+        &mut f.legacy.writer.lock(),
+        &json!({"turtle":"<urn:r> <urn:p> \"root\" ."}),
+    )
+    .unwrap();
+    let router = app(&f.legacy);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    let (mut socket, response) = tokio_tungstenite::connect_async(format!("ws://{addr}/feed/ws"))
+        .await
+        .unwrap();
+    assert_eq!(response.headers()["x-quipu-coverage"], COVERAGE);
+    for graph in [json!(EPH), Value::Null] {
+        let mut request = json!({"op":"subscribe","sub":"test","feed":"changes","since":0});
+        if !graph.is_null() {
+            request["graph"] = graph.clone();
+        }
+        socket
+            .send(Message::Text(request.to_string().into()))
+            .await
+            .unwrap();
+        let frame = tokio::time::timeout(std::time::Duration::from_secs(5), socket.next())
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        let body: Value = serde_json::from_str(frame.to_text().unwrap()).unwrap();
+        if graph.is_null() {
+            assert_eq!(body["event"], "quipu.changes");
+            assert_eq!(body["coverage"], COVERAGE);
+            let page: Value = serde_json::from_str(body["data"].as_str().unwrap()).unwrap();
+            assert_eq!(page["records"][0]["graph"], "ROOT");
+            assert_eq!(page["coverage"], COVERAGE);
+        } else {
+            assert_eq!(body["event"], "quipu.error");
+            assert!(
+                body["data"]
+                    .as_str()
+                    .unwrap()
+                    .contains(&format!("owner {P}"))
+            );
+        }
+    }
 }
