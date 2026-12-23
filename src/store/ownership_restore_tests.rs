@@ -188,3 +188,28 @@ fn a_destination_created_by_someone_else_is_never_replaced_or_removed() {
     assert!(std::fs::symlink_metadata(&link).unwrap().is_symlink());
     assert!(!Path::new(&lab.path("nowhere.db")).exists());
 }
+
+/// The process umask is left alone. Under an ordinary one (0002 or 0022) a
+/// default directory would grant group or other access and fail here.
+#[test]
+fn the_staging_directory_is_owner_only_while_it_holds_the_copy() {
+    use std::os::unix::fs::PermissionsExt;
+    let lab = Lab::new();
+    let (source, _held) = lab.enforced("source.db");
+    let private = || {
+        let staging: Vec<_> = std::fs::read_dir(lab.0.path())
+            .unwrap()
+            .map(|e| e.unwrap())
+            .filter(|e| {
+                e.file_name()
+                    .to_string_lossy()
+                    .starts_with(".quipu-restore-")
+            })
+            .collect();
+        assert_eq!(staging.len(), 1);
+        let mode = staging[0].metadata().unwrap().permissions().mode();
+        assert_eq!(mode & 0o077, 0, "group or other access: {mode:o}");
+    };
+    // Before anything is copied into it, and again when the copy is complete.
+    super::restore(&source, &lab.path("target.db"), true, private, private).unwrap();
+}

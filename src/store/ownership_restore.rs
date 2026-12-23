@@ -38,8 +38,9 @@ fn admit(conn: &Connection, independent: bool) -> Result<()> {
 }
 
 /// Every refusal happens before the destination name exists: the copy is made
-/// and judged in a private staging directory, then published without replacing
-/// anything. Cleanup only ever removes that staging directory.
+/// and judged in a staging directory, then published without replacing
+/// anything. Cleanup only ever removes that staging directory. It is owner-only
+/// on Unix; elsewhere it has the platform's default access for the parent.
 fn restore(
     source: &str,
     destination: &str,
@@ -65,10 +66,13 @@ fn restore(
         return Err(failure("restore destination already exists"));
     }
     let parent = target.parent().ok_or_else(|| failure("missing parent"))?;
-    let staging = tempfile::Builder::new()
-        .prefix(".quipu-restore-")
-        .tempdir_in(parent)
-        .map_err(failure)?;
+    let mut builder = tempfile::Builder::new();
+    builder.prefix(".quipu-restore-");
+    // Private from creation, whatever the umask: the copy holds the whole
+    // store, and a killed process can leave it behind in a shared parent.
+    #[cfg(unix)]
+    builder.permissions(std::os::unix::fs::PermissionsExt::from_mode(0o700));
+    let staging = builder.tempdir_in(parent).map_err(failure)?;
     let staged = staging.path().join("copy.db");
     after_check();
     conn.execute(

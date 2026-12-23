@@ -158,9 +158,10 @@ with the existing signed `epoch_end`; its follower must bootstrap again and
 cannot splice the new epoch into its old cursor.
 
 `store restore` accepts a SQLite database, including its committed WAL state.
-It uses SQLite `VACUUM INTO` for a consistent snapshot in a private staging
-directory beside the destination, checks that copy, publishes it without
-replacing anything, then adopts it. A destination that appears meanwhile is left
+It uses SQLite `VACUUM INTO` for a consistent snapshot in a staging directory
+beside the destination, checks that copy, publishes it without replacing
+anything, then adopts it. The staging directory is created owner-only (0700) on
+Unix; on other platforms it has the default access of its parent. A destination that appears meanwhile is left
 untouched. This command is
 separate from `quipu restore`, which reads a reconstruction pendant/text pack.
 The source store ID is preserved; the destination epoch is new.
