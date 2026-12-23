@@ -31,6 +31,10 @@ use crate::signing::SigningIdentity;
 use crate::store::Store;
 use crate::store::changes::Capture;
 
+#[path = "replicate_boundary.rs"]
+mod boundary;
+pub use boundary::Boundary;
+
 #[path = "replicate_heartbeat.rs"]
 mod heartbeat;
 use crate::replicate_shapes as shapes;
@@ -95,7 +99,7 @@ pub struct Session {
     identity: Arc<SigningIdentity>,
     store_id: String,
     log_epoch: String,
-    local_epoch: String,
+    boundary: Boundary,
     ownership: crate::store::OwnershipState,
     scope: String,
     graphs: Vec<i64>,
@@ -162,6 +166,7 @@ impl Session {
         if request.since < 0 || request.since > store.latest_tx_id()? {
             return Err(refused("the cursor is not a transaction of this source"));
         }
+        let boundary = Boundary::open(store, log_epoch.clone(), &scope, &context)?;
         let resolved = resolve_graphs(store, &scope, &context)?;
         refuse_frozen(store, &resolved)?;
         drop(read);
@@ -170,7 +175,7 @@ impl Session {
             id,
             identity,
             store_id,
-            local_epoch: log_epoch.clone(),
+            boundary,
             ownership,
             log_epoch,
             scope: scope_digest(&scope, &context),
@@ -267,11 +272,12 @@ impl Session {
             .is_autocommit()
             .then(|| store.conn.unchecked_transaction())
             .transpose()?;
-        let local_epoch = store.log_epoch()?;
+        let reason = self.boundary.ended_reason(store)?;
         store.ownership_state()?;
-        let outcome = if local_epoch != self.local_epoch {
-            Outcome::EpochEnd
-        } else if self.relay {
+        if let Some(reason) = reason {
+            return Ok(self.end_epoch(reason));
+        }
+        let outcome = if self.relay {
             self.relay_page(store, max_txs.max(1))?
         } else {
             self.source_page(store, max_txs.max(1))?
@@ -279,11 +285,7 @@ impl Session {
         let mut frames = Vec::new();
         let Page { by_tx, full, head } = match outcome {
             Outcome::Page(page) => page,
-            Outcome::EpochEnd => {
-                self.ended = true;
-                frames.push(self.control("epoch_end", "the source log epoch changed"));
-                return Ok((frames, false));
-            }
+            Outcome::EpochEnd => return Ok(self.end_epoch(boundary::EPOCH)),
             Outcome::TooLarge(reason) => {
                 self.ended = true;
                 frames.push(self.control("tx_too_large", &reason));

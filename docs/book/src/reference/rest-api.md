@@ -4945,6 +4945,7 @@ The scoped replication stream (design: `docs/design/local-sync-mode.md` §5). It
 ```
 
 - **Request.** The scope is chosen as for `POST /share/asof`, by the same rules, and has the same `scope_digest`, except that a graph frozen into a pack is refused here (400): the stream serves graphs from the main store only. `since` is the follower's cursor, usually the share's `watermark_tx`; it must lie between 0 and the source's head. Unknown fields are refused.
+- **Graph moves.** A legacy stream refuses a graph or context graph fenced for another owner (400). Existing sessions end on the next boundary check, even if the legacy epoch has not changed. A poll can send a signed `epoch_end` control. A queued proof or heartbeat can instead be dropped and the stream closed. Treat freshness as unknown and never reuse the legacy cursor against the owner. Graph grants do not authorize reading an entire owner store.
 - **Authorization.** The same admission rules as `POST /share/asof` apply. A scoped follower receives 403 if any graph lacks a current grant. The source rechecks grants on each poll and before delivering each frame.
 - **Response.** Server-Sent Events, one session. Every frame's data carries `session` and `frame_seq`, which starts at 0 and rises by exactly 1. The frames are:
   - `quipu.replicate.session` (signed): `source`, `scope`, `since`;
@@ -4962,7 +4963,7 @@ The scoped replication stream (design: `docs/design/local-sync-mode.md` §5). It
 `{"session": "<id>", "nonce": "<32 hex>"}` delivers a freshness challenge to an open stream session.
 
 - The session answers with a signed `quipu.replicate.coverage` frame that echoes the nonce. Its W is read after the challenge arrived. The follower's staleness is then at most `now - t_send` on its own clock.
-- Answers: `202` when the challenge is accepted into the session's queue; `404` for an unknown or ended session; `400` for a nonce that is not 16 bytes; `429` when that queue (8 challenges) is full. A `202` is not proof of delivery: only the signed coverage frame that echoes the nonce is. On a relay, an accepted challenge is answered only after a fresh upstream proof arrives within 5 seconds; if none does, no echo is sent, so a follower must time out and treat the stream as unproven.
+- Answers: `202` when the challenge is accepted into the session's queue; `404` for an unknown or ended session; `409` if the challenge detects a moved graph or changed local log epoch and closes the session; `400` for a nonce that is not 16 bytes; `429` when that queue (8 challenges) is full. A `202` is not proof of delivery: only the signed coverage frame that echoes the nonce is. On a relay, an accepted challenge is answered only after a fresh upstream proof arrives within 5 seconds; if none does, no echo is sent, so a follower must time out and treat the stream as unproven.
 - A scoped stream requires the same credential that opened it. A different credential or a revoked grant receives 403 while the session is open.
 
 File-backed sources use one additional read-only WAL connection reserved for

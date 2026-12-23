@@ -31,7 +31,8 @@ use axum::{
 };
 use futures::stream::unfold;
 use quipu::asof_share::CutError;
-use quipu::replicate_source::{Frame, Session, StreamRequest};
+use quipu::replicate_source::{Boundary, Frame, Session, StreamRequest};
+use quipu::replicate_wire::event;
 use serde_json::json;
 use tokio::sync::mpsc;
 
@@ -60,9 +61,29 @@ type Challenge = ([u8; 16], Option<i64>, Instant);
 /// An open session: where its challenges go, and its relay if it has one.
 #[derive(Clone)]
 struct Entry {
+    source: Source,
     access: Access,
     challenges: mpsc::Sender<Challenge>,
     relay: Option<std::sync::Arc<crate::relay::Relay>>,
+}
+
+#[derive(Clone)]
+struct Source {
+    store: SharedStore,
+    boundary: Boundary,
+}
+
+impl Source {
+    async fn ended_reason(&self) -> Result<Option<&'static str>, AppError> {
+        let boundary = self.boundary.clone();
+        let check = move |read: &quipu::Store| boundary.ended_reason(read).map_err(AppError::from);
+        if let Some(lane) = &self.store.readers.replication {
+            lane.run(check).await
+        } else {
+            let store = self.store.clone();
+            crate::admission::read_blocking(move || check(&store.read())).await
+        }
+    }
 }
 
 type Registry = Mutex<HashMap<String, Entry>>;
@@ -174,7 +195,11 @@ async fn open_stream(
         }
         Err(error) => return error.into_response(),
     };
-    let (frames, received) = mpsc::channel::<Event>(FRAME_BUFFER);
+    let source = Source {
+        store: store.clone(),
+        boundary: session.boundary(),
+    };
+    let (frames, received) = mpsc::channel::<Frame>(FRAME_BUFFER);
     if shapes {
         session.include_shapes();
     }
@@ -183,6 +208,7 @@ async fn open_stream(
         map.insert(
             id.clone(),
             Entry {
+                source: source.clone(),
                 challenges,
                 relay,
                 access: access.clone(),
@@ -190,7 +216,7 @@ async fn open_stream(
         );
     }
     let registered = Registered(id);
-    if frames.send(sse(first)).await.is_err() {
+    if frames.send(first).await.is_err() {
         return unavailable("stream_closed");
     }
     let producer_access = access.clone();
@@ -199,13 +225,23 @@ async fn open_stream(
         let _slot = slot;
         produce(store, session, frames, inbox, producer_access, shapes).await;
     });
-    let output = unfold((received, access), |(mut received, access)| async move {
-        let event = received.recv().await?;
-        if !access.allowed().await {
-            return None;
-        }
-        Some((Ok::<_, Infallible>(event), (received, access)))
-    });
+    let output = unfold(
+        (received, access, source),
+        |(mut received, access, source)| async move {
+            let frame = received.recv().await?;
+            if !access.allowed().await {
+                return None;
+            }
+            // A slow client may still have pre-cutover proofs in the buffer.
+            // This also guards idle heartbeats, which reuse prior coverage.
+            if matches!(frame.event, event::SESSION | event::COVERAGE)
+                && source.ended_reason().await.ok()?.is_some()
+            {
+                return None;
+            }
+            Some((Ok::<_, Infallible>(sse(frame)), (received, access, source)))
+        },
+    );
     Sse::new(output).into_response()
 }
 
@@ -215,7 +251,7 @@ async fn open_stream(
 async fn produce(
     store: SharedStore,
     mut session: Session,
-    frames: mpsc::Sender<Event>,
+    frames: mpsc::Sender<Frame>,
     mut inbox: mpsc::Receiver<Challenge>,
     access: Access,
     shapes: bool,
@@ -282,7 +318,7 @@ async fn produce(
         };
         let sent_any = !batch.is_empty();
         for frame in batch {
-            if frames.send(sse(frame)).await.is_err() {
+            if frames.send(frame).await.is_err() {
                 return;
             }
         }
@@ -337,7 +373,7 @@ async fn produce(
                 () = frames.closed() => return,
                 () = tokio::time::sleep(HEARTBEAT) => {
                     if let Some(heartbeat) = session.heartbeat_checked()
-                        && frames.send(sse(heartbeat)).await.is_err()
+                        && frames.send(heartbeat).await.is_err()
                     {
                         return;
                     }
@@ -373,6 +409,7 @@ pub(crate) async fn challenge(axum::Json(request): axum::Json<ChallengeRequest>)
         .ok()
         .and_then(|map| map.get(&request.session).cloned());
     let Some(Entry {
+        source,
         access,
         challenges: sender,
         relay,
@@ -386,6 +423,18 @@ pub(crate) async fn challenge(axum::Json(request): axum::Json<ChallengeRequest>)
     };
     if !access.challenge().await {
         return StatusCode::FORBIDDEN.into_response();
+    }
+    match source.ended_reason().await {
+        Ok(None) => {}
+        Ok(Some(reason)) => {
+            // Dropping the registry sender wakes the idle producer even when
+            // the owner write never signals the legacy commit channel.
+            if let Ok(mut map) = sessions().lock() {
+                map.remove(&request.session);
+            }
+            return (StatusCode::CONFLICT, axum::Json(json!({"error": reason}))).into_response();
+        }
+        Err(error) => return error.into_response(),
     }
     if let Some(relay) = relay {
         // §6, freshness per hop: the child's nonce reaches its session only

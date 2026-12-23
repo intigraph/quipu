@@ -247,6 +247,13 @@ fn ownership_stage_b_adopt_and_restore_rebootstrap_then_tail_without_splicing() 
         owned.require_ownership().unwrap();
         assert_ne!(owned.log_epoch().unwrap(), old_epoch);
         assert_eq!(owned.store_id().unwrap(), src.store_id().unwrap());
+        if restore {
+            let (frames, answered) = old_session.poll(&owned, 100, Some([3; 16])).unwrap();
+            assert!(!answered && old_session.ended());
+            assert_eq!(frames.len(), 1);
+            assert_eq!(frames[0].event, event::CONTROL);
+            assert!(frames[0].data.contains("epoch_end"));
+        }
         let (_, new_open) =
             Session::open(&owned, &request(&owned, 0), "new".into(), id.clone()).unwrap();
         let rejected = old_applier.apply_frame(&mut old_replica, new_open.event, &new_open.data, 3);
