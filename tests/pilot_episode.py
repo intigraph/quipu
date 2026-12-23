@@ -160,9 +160,8 @@ def exercise(lab, url, routed=False):
 def run(stack):
     seed("legacy.db")
     seed("control.db")
-    cli("graph", "create", GRAPH, "--db", "owner.db")
-    cli("db", "respace", "--db", "owner.db", "--into", "3", "--out", "new.db")
-    Path("new.db").replace("owner.db")
+    cli("graph", "create", GRAPH, "--db", "unspaced.db")
+    cli("db", "respace", "--db", "unspaced.db", "--into", "3", "--out", "owner.db")
     _, _, witnesses, _, seals, reverse = cutover(stack, [GRAPH], after_adopt=provision)
     lab = Lab(Path.cwd(), Path(sys.argv[2]).parent, Path("requests.json"))
     try:
