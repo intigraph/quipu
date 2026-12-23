@@ -39,7 +39,10 @@ GRAPHS = [GRAPH, EPHEMERAL, ARCHIVE, OPERATIONS, *(
 OWNER_FILE = "board"
 OWNER_TOKEN = "FAKE_WRITE_owner_lab_only"
 UNKNOWN_TOKEN = "FAKE_unknown_lab_only"
-SETTINGS = '[quipu]\nbase_ns = "https://example.org/lab/"\n'
+# Vector retention writes its own state soon after each start. Off, so that every
+# change to a store comes from a request.
+NO_RETENTION = "[quipu.embedding]\nsuperseded_retention_days = 0\n"
+SETTINGS = '[quipu]\nbase_ns = "https://example.org/lab/"\n' + NO_RETENTION
 REASON = "missing_or_invalid_bearer_token"
 
 # caller kind -> (board graphs it is granted, other central graphs it reads)
@@ -333,7 +336,8 @@ def previous_release(matrix, lab, server, crew):
         directory = lab.root / ("previous-" + name)
         (directory / ".bobbin").mkdir(parents=True)
         config = directory / ".bobbin/config.toml"
-        lab.write(config, f'[quipu.server]\nauth_token = "{OWNER_TOKEN}"\ncrew_credentials_file = "{crew}"\n{extra}')
+        lab.write(config, f'[quipu.server]\nauth_token = "{OWNER_TOKEN}"\ncrew_credentials_file = "{crew}"\n{extra}'
+                          + NO_RETENTION)
         store = directory / "store.db"
         checked = subprocess.run([server, "--check-config", str(config)], cwd=directory, env=lab.env,
                                  capture_output=True, text=True, timeout=60)
