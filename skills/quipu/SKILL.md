@@ -391,7 +391,7 @@ argv never accepts a home path or credentials. Preview and decision files refuse
 3. Declare every PREFIX; the endpoint declares none for you.
 4. Name the dataset: SPARQL reads ROOT unless you pass a graph (`FROM`, `FROM NAMED`, or the `graph` field).
    Search without a selector uses the configured or stored default (`all` on new stores, ROOT on legacy stores),
-   minus `exclude_graphs`; pass `graph` (an IRI or `"all"`), `graphs` or `all_graphs` to choose explicitly.
+   minus `exclude_graphs` and `exclude_graph_prefixes`. Pass `graph` (an IRI or `"all"`), `graphs` or `all_graphs` to choose explicitly.
 5. Treat an empty or failed answer as unknown, not as proof of absence.
    A search covers only the graphs in `search_scope.graphs`; its NO CONTEXT says nothing about other named graphs.
    `graph` takes a graph IRI or `"all"`, never a provenance group name. Search with 3 to 5 terms, entity first.

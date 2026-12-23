@@ -29,6 +29,7 @@ impl Default for SearchConfig {
             default_graph_scope: None,
             default_graphs: Vec::new(),
             exclude_graphs: Vec::new(),
+            exclude_graph_prefixes: Vec::new(),
             parallel: true,
             shard_timeout_ms: 0,
             max_search_shards: 16,

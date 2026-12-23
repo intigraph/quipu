@@ -23,6 +23,8 @@ mod quarantine;
 mod query_capture;
 pub use quarantine::QuarantineConfig;
 mod search_defaults;
+mod search_exclusions;
+pub(crate) use search_exclusions::GraphExclusion;
 mod vector_backend;
 pub use attachments::{
     AttachmentConfig, describe_attachments, open_with_configured_attachments, resolve_attachments,
@@ -210,6 +212,8 @@ pub struct SearchConfig {
     /// Graph IRIs excluded from search, including explicit selections.
     /// This is retrieval policy, not a read authorization boundary.
     pub exclude_graphs: Vec<String>,
+    /// Literal graph IRI prefixes excluded from every search selection.
+    pub exclude_graph_prefixes: Vec<String>,
     /// Fan out ordinary file-backed SQLite search across graph readers.
     pub parallel: bool,
     /// Shared multi-shard ceiling; 0 (default) uses 80% of the remaining
@@ -269,10 +273,14 @@ impl<'de> serde::Deserialize<'de> for SearchConfig {
             default_graph_scope,
             default_graphs,
             exclude_graphs,
+            exclude_graph_prefixes,
             parallel,
             shard_timeout_ms,
             max_search_shards
         );
+        config
+            .validate_graph_prefixes()
+            .map_err(serde::de::Error::custom)?;
         Ok(config)
     }
 }

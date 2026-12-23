@@ -682,3 +682,29 @@ fn busy_reader_stays_reserved_while_other_slot_refills() {
     drop(busy);
     assert_eq!(search(&store)["search_scope"]["searched"], 3);
 }
+
+#[test]
+fn prefix_exclusions_remove_shards_before_reader_allocation() {
+    let (_dir, mut store) = fixture();
+    store.search_config_mut().exclude_graph_prefixes = vec!["urn:memory:".into()];
+    add(
+        &mut store,
+        Some("urn:memory:new"),
+        "urn:new",
+        "dinosaur names",
+    );
+    add(
+        &mut store,
+        Some("urn:example:live"),
+        "urn:live",
+        "dinosaur names",
+    );
+    let out = search(&store);
+    let scope = &out["search_scope"];
+    assert_eq!(scope["prefix_excluded"], 2);
+    assert_eq!(scope["searched"], 2);
+    assert_eq!(scope["skipped"], 0);
+    assert_eq!(scope["graphs"], json!([ROOT, "urn:example:live"]));
+    assert!(!scope.to_string().contains("urn:memory:directives"));
+    assert_eq!(store.search_readers.borrow().len(), 2);
+}

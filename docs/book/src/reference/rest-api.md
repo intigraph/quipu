@@ -2416,7 +2416,7 @@ matching. Explicit `mode: "keyword"` requires a ready index.
 Select one registered graph with `graph: "<IRI>"`, several with
 `graphs: ["<IRI>", "<IRI>"]`, or ROOT plus all named graphs with
 `all_graphs: true` (also `graph: "all"`). New stores default to ROOT plus all
-registered named graphs, minus `[quipu.search] exclude_graphs`. Legacy stores
+registered named graphs, minus exact and prefix exclusions under `[quipu.search]`. Legacy stores
 retain their persisted ROOT default with either value of `parallel`. Parallel
 search changes execution only; broadening retrieval requires an explicit
 `default_graph_scope = "all"` or `default_graphs` configuration. Coverage reports
@@ -2464,7 +2464,15 @@ parallel = true             # default; false restores serial union search
 shard_timeout_ms = 0         # automatic: 80% of remaining request budget
 max_search_shards = 16       # 1..64; per search handle
 exclude_graphs = []          # applies even to explicit graph selectors
+exclude_graph_prefixes = []  # e.g. ["urn:quipu:import:staging:"]
 ```
+
+Exclusions are retrieval policy, not access control. Exact IRIs and literal
+prefixes apply before reader allocation, even for explicit selectors. An
+empty selection refuses. `search_scope.excluded_graph_prefixes` reports the
+configured prefixes. `search_scope.prefix_excluded` counts selected registered
+graphs matching any prefix once, without enumerating the matches. These
+graphs count toward neither `searched` nor `skipped`.
 
 The reader limit bounds concurrency. As each reader finishes, another selected
 graph can run under the same deadline. A graph still waiting when time runs out

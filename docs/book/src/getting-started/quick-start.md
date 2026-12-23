@@ -66,7 +66,7 @@ single transaction, and one fork rollback undoes it. Walkthrough:
 Every command and flag: [CLI reference](https://github.com/intigraph/quipu/blob/main/docs/book/src/reference/cli.md). The HTTP
 endpoints: [REST API](https://github.com/intigraph/quipu/blob/main/docs/book/src/reference/rest-api.md).
 
-New stores search all registered graphs minus configured `search.exclude_graphs`.
+New stores search all registered graphs minus configured exact and prefix exclusions.
 Existing stores retain ROOT until `search.default_graph_scope = "all"` is set;
 SPARQL keeps its explicit dataset rules and ROOT default. Search responses report
 graph coverage. Existing named-only semantic vectors need bounded preparation

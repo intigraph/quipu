@@ -120,10 +120,12 @@ fn guard(config: &SearchConfig, limit: usize) -> Result<()> {
     if !(1..=config.max_limit.min(1000)).contains(&limit) {
         return Err(invalid("limit outside the server cap"));
     }
-    for iri in &config.exclude_graphs {
-        if iri == crate::schema::ROOT_GRAPH_IRI || oxrdf::NamedNode::new(iri).is_err() {
-            return Err(invalid("ROOT excluded or invalid graph exclusions"));
-        }
+    config.validate_graph_exclusions().map_err(invalid)?;
+    if config
+        .graph_exclusion(crate::schema::ROOT_GRAPH_IRI)
+        .is_some()
+    {
+        return Err(invalid("ROOT excluded by search configuration"));
     }
     Ok(())
 }
