@@ -140,14 +140,6 @@ jobs:
             test -s "$DEST/$FILE" || { echo "missing staged explorer asset: $FILE"; exit 1; }
           done
 
-      # The manifest pins the revision and each file's SHA-256. Always run
-      # the build below to verify restored bytes and repair missing files.
-      - name: Cache explorer model files
-        uses: actions/cache@v4
-        with:
-          path: wasm/explorer/runtime/dist/models
-          key: explorer-model-v1-${{ hashFiles('wasm/explorer/runtime/model-assets.json') }}
-
       - name: Build the matching explorer engine and runtime
         uses: ./.github/actions/wasm-explorer-build
 

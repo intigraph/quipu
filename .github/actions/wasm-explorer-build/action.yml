@@ -165,6 +165,15 @@ runs:
         fi
         echo "browser and nodejs bundles carry byte-identical wasm"
 
+    # The model is pinned by revision and checksum, so a cached copy avoids
+    # depending on the model host for every build. fetch-model.mjs checks the
+    # checksum of cached files too, and downloads again if one differs.
+    - name: Cache explorer model files
+      uses: actions/cache@v4
+      with:
+        path: wasm/explorer/runtime/dist/models
+        key: explorer-model-v1-${{ hashFiles('wasm/explorer/runtime/model-assets.json') }}
+
     - name: Build the lazy browser runtime and pinned model assets
       shell: bash
       working-directory: wasm/explorer/runtime
