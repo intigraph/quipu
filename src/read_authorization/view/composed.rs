@@ -198,6 +198,7 @@ impl ComposedReadView {
         if Instant::now() >= self.deadline || text.len() > 65_536 {
             return Err(denied());
         }
+        self.view.authorization.check_query_scope(text)?;
         let lease = self._permit.reserve_query()?;
         let response = self.view.query_response_bounded(
             text,

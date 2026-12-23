@@ -962,3 +962,30 @@ fn grouped_right_overflow_and_cut_preserve_visibility() {
     assert_eq!(rows(&next).len(), rows(&oracle).len() + 1);
     assert!(values(&next, "v").iter().any(|v| v == "urn:late"));
 }
+
+/// `VALUES ?g { <iri> } GRAPH ?g` follows the rule of `GRAPH <iri>`: a graph
+/// the caller may not read is denied, never left out of a 200 answer.
+#[test]
+fn a_values_bound_graph_outside_the_grant_is_denied_like_a_fixed_one() {
+    let m = matrix();
+    let count = |graphs: &str| {
+        run(
+            &m,
+            &BOTH,
+            &format!("SELECT ?l WHERE {{ VALUES ?g {{ {graphs} }} GRAPH ?g {{ <urn:shared> <urn:label> ?l }} }}"),
+        )
+        .map(|answer| rows(&answer).len())
+    };
+    assert_eq!(count(&format!("<{REFS}> <{APP}>")).unwrap(), 2);
+    let fixed = run(
+        &m,
+        &BOTH,
+        &format!("SELECT ?l WHERE {{ GRAPH <{HIDDEN}> {{ ?s <urn:label> ?l }} }}"),
+    )
+    .unwrap_err()
+    .to_string();
+    for graph in [HIDDEN, MISSING] {
+        let denied = count(&format!("<{APP}> <{graph}>")).unwrap_err();
+        assert_eq!(denied.to_string(), fixed, "{graph}");
+    }
+}

@@ -327,7 +327,27 @@ embed_handler!(search, quipu::tool_search);
 embed_handler!(hybrid_search, quipu::tool_hybrid_search);
 embed_handler!(search_query, quipu::tool_search_query);
 ro_handler!(unified_search, quipu::tool_unified_search);
-ro_handler!(ask, quipu::tool_ask);
+/// `POST /ask`: a pooled read like `ro_handler!`. It reads the legacy file
+/// only, so a query over graphs kept in owner files is refused, never answered
+/// without them.
+pub(crate) async fn ask(
+    State(s): State<SharedStore>,
+    axum::Json(i): axum::Json<JsonValue>,
+) -> Result<axum::Json<JsonValue>, AppError> {
+    read_blocking(move || {
+        let store = s.read();
+        #[cfg(unix)]
+        if let Some(serving) = s.central_reads.get() {
+            crate::query_endpoint::composed::refuse_routed_ask(serving, &store, &i)?;
+        }
+        Ok(axum::Json(super::input_fields::annotate(
+            "quipu::tool_ask",
+            &i,
+            quipu::tool_ask(&store, &i)?,
+        )))
+    })
+    .await
+}
 ro_handler!(search_nodes, quipu::tool_search_nodes);
 ro_handler!(search_facts, quipu::tool_search_facts);
 // /resolve: genuine read — resolve_entity scans labels and runs a

@@ -163,7 +163,27 @@ impl AuthorizedRead {
     /// This performs no store read or capacity admission. Capture/evaluation
     /// failures must not be mistaken for these policy decisions by callers.
     pub fn check_query_scope(&self, text: &str) -> Result<()> {
-        self.scoped_query(text).map(|_| ())
+        let query = self.scoped_query(text)?;
+        self.check_graph_range(&query)
+    }
+
+    /// `VALUES ?g { <iri> } GRAPH ?g` names a graph as `GRAPH <iri>` does, so
+    /// an ungranted one is denied rather than answered with no rows. A dataset
+    /// clause already decided which graphs the variable ranges.
+    fn check_graph_range(&self, query: &Query) -> Result<()> {
+        let (Query::Select { dataset, .. }
+        | Query::Ask { dataset, .. }
+        | Query::Construct { dataset, .. }
+        | Query::Describe { dataset, .. }) = query;
+        if dataset.is_none()
+            && sparql::graph_range::graph_range(query)
+                .graphs
+                .iter()
+                .any(|graph| !self.graphs.contains(graph))
+        {
+            return Err(denied());
+        }
+        Ok(())
     }
 
     fn scoped_query(&self, text: &str) -> Result<Query> {

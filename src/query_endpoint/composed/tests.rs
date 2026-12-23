@@ -754,3 +754,6 @@ mod github_tests;
 
 #[path = "phase_tests.rs"]
 mod phase_tests;
+
+#[path = "graph_variable_tests.rs"]
+mod graph_variable_tests;
