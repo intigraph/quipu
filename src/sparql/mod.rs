@@ -82,6 +82,7 @@ mod graph_filter;
 #[cfg(test)]
 mod graph_filter_tests;
 mod graph_membership;
+pub(crate) mod graph_range;
 mod group;
 pub(crate) mod historical_page;
 pub use historical_page::HistoricalPageIndex;

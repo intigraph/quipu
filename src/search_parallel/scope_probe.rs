@@ -12,7 +12,7 @@ impl crate::EmbeddingProvider for Generated {
     }
 }
 
-fn populate(store: &mut Store) -> Vec<String> {
+fn populate(store: &mut Store, named: usize) -> Vec<String> {
     use crate::EmbeddingProvider;
     let mut graphs = vec![ROOT.to_owned()];
     let label = store
@@ -25,7 +25,7 @@ fn populate(store: &mut Store) -> Vec<String> {
         .conn
         .execute("UPDATE vectors SET embedding=?1", [&bytes])
         .unwrap();
-    for i in 0..=76 {
+    for i in 0..=named {
         let (g, count) = if i == 0 {
             (0, 12000)
         } else {
@@ -113,7 +113,7 @@ fn sample(store: &Store, input: &Value, expected: &mut Option<Value>) -> [f64; 8
 #[ignore = "generated multi-graph timing probe"]
 fn graph_scope_phase_probe() {
     let (dir, mut store) = fixture();
-    let graphs = populate(&mut store);
+    let graphs = populate(&mut store, 76);
     drop(store);
     for size in [1, 10, 45, 77] {
         let input = json!({"query":"dinosaur names","graphs":graphs[..size],"limit":10,"explain":true,"verbose":true});
@@ -149,4 +149,124 @@ fn graph_scope_phase_probe() {
             println!();
         }
     }
+}
+
+fn quota_reader(graphs: usize, slots: usize) -> (tempfile::TempDir, Store) {
+    let (dir, mut store) = fixture();
+    // The fixture already contains ROOT and one named graph.
+    populate(&mut store, graphs - 2);
+    drop(store);
+    let path = dir.path().join("main.db");
+    let mut reader = Store::open_read_only(path.to_str().unwrap()).unwrap();
+    reader.set_embedding_provider(Arc::new(Generated));
+    reader.search_config_mut().named_graphs = true;
+    reader.search_config_mut().max_search_shards = slots;
+    (dir, reader)
+}
+
+fn quota_search(reader: &Store, mode: &str, graphs: usize) -> Value {
+    let input =
+        json!({"query":"dinosaur names","mode":mode,"all_graphs":true,"limit":10,"verbose":true});
+    let start = std::time::Instant::now();
+    let guard = crate::time::set_request_deadline(Some(crate::time::Deadline::after_millis(3000)));
+    let response = crate::tool_search(reader, &input);
+    let ms = start.elapsed().as_secs_f64() * 1000.;
+    drop(guard);
+    match response {
+        Ok(out) => {
+            let scope = &out["search_scope"];
+            let shards = scope["shards"].as_array().unwrap();
+            assert_eq!(shards.len(), graphs);
+            let mut counts = BTreeMap::new();
+            for shard in shards {
+                *counts.entry(shard["status"].as_str().unwrap()).or_insert(0) += 1;
+            }
+            assert_eq!(scope["searched"], counts["complete"]);
+            json!({"ms":ms,"counts":counts,"results":out["results"],"partial":scope["partial"]})
+        }
+        Err(Error::RequestTimeout { .. }) => json!({"ms":ms,"request_timeout":true}),
+        Err(e) => panic!("{e}"),
+    }
+}
+
+#[test]
+fn quota_fixture_covers_all_graphs() {
+    let (_dir, reader) = quota_reader(6, 2);
+    for mode in ["keyword", "hybrid"] {
+        let row = quota_search(&reader, mode, 6);
+        assert_eq!(row["counts"]["complete"], 6);
+        assert_eq!(row["partial"], false);
+        assert_eq!(row["results"].as_array().unwrap().len(), 10);
+    }
+}
+
+fn counters(group: &std::path::Path) -> [u64; 4] {
+    let stat = std::fs::read_to_string(group.join("cpu.stat")).unwrap();
+    ["usage_usec", "nr_periods", "nr_throttled", "throttled_usec"].map(|key| {
+        stat.lines()
+            .filter_map(|l| l.split_once(' '))
+            .find(|(k, _)| *k == key)
+            .unwrap()
+            .1
+            .parse()
+            .unwrap()
+    })
+}
+
+#[test]
+#[ignore = "requires a dedicated eight-core cgroup and the matrix driver"]
+fn graph_scope_quota_probe() {
+    let membership = std::fs::read_to_string("/proc/self/cgroup").unwrap();
+    let path = membership
+        .lines()
+        .find_map(|l| l.strip_prefix("0::/"))
+        .unwrap();
+    let group = std::path::Path::new("/sys/fs/cgroup").join(path);
+    let quota = std::fs::read_to_string(group.join("cpu.max")).unwrap();
+    assert_eq!(quota.trim(), "800000 100000");
+    let param = |key| std::env::var(key).unwrap().parse::<usize>().unwrap();
+    let graphs = param("PROBE_GRAPHS");
+    let mode = std::env::var("PROBE_MODE").unwrap();
+    let (_dir, reader) = quota_reader(graphs, param("PROBE_SLOTS"));
+    use std::sync::atomic::AtomicBool;
+    struct Stop<'a>(&'a AtomicBool);
+    impl Drop for Stop<'_> {
+        fn drop(&mut self) {
+            self.0.store(false, Ordering::Relaxed);
+        }
+    }
+    let running = AtomicBool::new(true);
+    use std::sync::atomic::Ordering;
+    std::thread::scope(|scope| {
+        for _ in 0..param("PROBE_LOAD") {
+            scope.spawn(|| {
+                while running.load(Ordering::Relaxed) {
+                    let start = std::time::Instant::now();
+                    while start.elapsed() < Duration::from_micros(7500) {
+                        std::hint::spin_loop();
+                    }
+                    std::thread::sleep(Duration::from_micros(2500));
+                }
+            });
+        }
+        let _stop = Stop(&running);
+        std::thread::sleep(Duration::from_millis(200));
+        for run in 0..=5 {
+            let load = std::fs::read_to_string("/proc/loadavg").unwrap();
+            let before = counters(&group);
+            let mut row = quota_search(&reader, &mode, graphs);
+            let after = counters(&group);
+            row["cpu"] = json!((0..4).map(|i| after[i] - before[i]).collect::<Vec<_>>());
+            row["quota"] = json!(quota.trim());
+            row["load"] = json!(
+                load.split_whitespace()
+                    .next()
+                    .unwrap()
+                    .parse::<f64>()
+                    .unwrap()
+            );
+            row["cache"] = json!(if run == 0 { "cold" } else { "warm" });
+            println!("SAMPLE {row}");
+        }
+    });
 }

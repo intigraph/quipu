@@ -14,10 +14,12 @@
 //!   `GRAPH <iri>` is [`DatasetPlan::Composed`] over EXACTLY the graphs it
 //!   reads: ROOT when the default graph is implicit, the `FROM` graphs when
 //!   it is explicit, plus every named graph. Each must be a catalog member.
-//! - `GRAPH ?g` without `FROM NAMED` ranges every named graph. With routed
-//!   graphs configured, the legacy store would silently omit them, and the
-//!   catalog does not enumerate every legacy graph to compose them, so it
-//!   refuses and asks for `FROM NAMED`.
+//! - `GRAPH ?g` whose variable is bound by `VALUES` in the same group reads
+//!   exactly the graphs listed there, as if each were named by `GRAPH <iri>`.
+//! - Any other `GRAPH ?g` without `FROM NAMED` ranges every named graph. With
+//!   routed graphs configured, the legacy store would silently omit them, and
+//!   the catalog does not enumerate every legacy graph to compose them, so it
+//!   refuses and asks for `FROM NAMED` or `VALUES`.
 //! - `SERVICE` never joins a composed read.
 // Dormant like `open_attached_cut`: no production caller until the central
 // composed route is wired (aegis-n0wc.5 milestone 2).
@@ -44,7 +46,8 @@ pub enum DatasetPlan {
 /// Why a query cannot be planned. Each names what the caller can change.
 #[derive(Debug, PartialEq, Eq)]
 pub enum PlanRefusal {
-    /// `GRAPH ?g` over an implicit named-graph set while routed graphs exist.
+    /// `GRAPH ?g` over an implicit named-graph set, with no `VALUES` bounding
+    /// it, while routed graphs exist.
     VariableGraphNeedsFromNamed,
     /// A composed query reads a graph the catalog does not admit.
     UncomposableGraph(String),
@@ -62,7 +65,8 @@ impl std::fmt::Display for PlanRefusal {
         match self {
             Self::VariableGraphNeedsFromNamed => f.write_str(
                 "GRAPH ?g would omit graphs stored in routed owner files; \
-                 name the graphs it may range with FROM NAMED",
+                 name the graphs it may range with FROM NAMED, or bind the \
+                 variable with VALUES in the same group",
             ),
             Self::UncomposableGraph(g) => write!(
                 f,
@@ -156,12 +160,22 @@ fn plan_inner(
         graphs.extend(from_named.iter().map(|g| g.as_str().to_owned()));
     }
     graphs.extend(named);
+    if variable_graph && from_named.is_none() {
+        let range = super::graph_range::graph_range(query);
+        if range.unbounded {
+            return Err(PlanRefusal::VariableGraphNeedsFromNamed);
+        }
+        // ROOT is the default graph; a graph variable never binds it.
+        graphs.extend(
+            range
+                .graphs
+                .into_iter()
+                .filter(|g| g != crate::schema::ROOT_GRAPH_IRI),
+        );
+    }
     let routed = graphs
         .iter()
         .any(|g| catalog.member_is_routed(g) == Some(true));
-    if variable_graph && from_named.is_none() {
-        return Err(PlanRefusal::VariableGraphNeedsFromNamed);
-    }
     if !history && !routed {
         return Ok(DatasetPlan::Legacy);
     }

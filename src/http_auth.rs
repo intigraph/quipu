@@ -496,7 +496,9 @@ pub fn authorize_bearers(
     auth_header: Option<&str>,
     now_epoch_secs: u64,
 ) -> Authorization {
-    if policy.predicate_cas(auth_header).is_some()
+    // A reader cannot fall through to shared or open write admission.
+    if (is_write && policy.named.is_read_only(auth_header))
+        || policy.predicate_cas(auth_header).is_some()
         || policy.attest_gateway_principal(auth_header).is_some()
     {
         // Route-less callers cannot establish the two-operation boundary.

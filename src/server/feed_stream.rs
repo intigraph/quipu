@@ -298,6 +298,11 @@ impl Cursor {
                     if self.changes && (self.params.member.is_none() || self.member.is_some()) =>
                 {
                     let mut filter = self.params.record_filter();
+                    if self.store.local_catalog.get().is_some()
+                        && filter.graph == Some(quipu::schema::ROOT_GRAPH_IRI)
+                    {
+                        filter.graph = Some("ROOT");
+                    }
                     filter.member = self.member.as_ref().map(|lease| &lease.spec);
                     hub.serve_filtered(self.offset, &filter, &mut self.scanned)
                 }
@@ -378,6 +383,9 @@ impl Cursor {
                     ));
                 }
             };
+            if self.changes {
+                crate::protection::local_changes(&self.store, &mut body);
+            }
             // Checked on every page, empty ones included, so a cursor whose
             // whole remaining history was pruned still stops.
             if self.params.require_history && body["history_lost"].as_bool() == Some(true) {

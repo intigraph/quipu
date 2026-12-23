@@ -749,11 +749,17 @@ mod history_tests;
 #[path = "acceptance_tests.rs"]
 mod acceptance_tests;
 
+#[path = "graph_variable_tests.rs"]
+mod graph_variable_tests;
+
 #[path = "github_tests.rs"]
 mod github_tests;
 
 #[path = "phase_tests.rs"]
 mod phase_tests;
+
+#[path = "named_reader_tests.rs"]
+mod named_reader_tests;
 
 #[path = "local_reader_tests.rs"]
 mod local_reader_tests;

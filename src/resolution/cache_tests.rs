@@ -1,5 +1,5 @@
 //! The oracle is SQL over current facts, never the cached index builder.
-use super::{LabelIndex, cache};
+use super::{LabelIndex, cache, cache_counters::Lookup, observation};
 use crate::{
     namespace,
     store::{Datum, Store},
@@ -48,6 +48,22 @@ fn entries(store: &Store) -> HashSet<(i64, String)> {
         .map(|e| (e.entity_id, e.lower.clone()))
         .collect()
 }
+fn check_lookup(store: &Store, expected: Lookup) {
+    use std::{cell::Cell, rc::Rc};
+    let seen = Rc::new(Cell::new(None));
+    let observed = seen.clone();
+    let actual = observation::scoped(
+        move |event| {
+            if let observation::Event::Lookup(path) = event {
+                observed.set(Some(path));
+            }
+        },
+        || entries(store),
+    );
+    assert_eq!(seen.get(), Some(expected));
+    assert_eq!(actual, oracle(store));
+}
+
 fn write(store: &mut Store, n: u8, label: &str, op: Op) {
     let e = store.intern(&format!("urn:test:{n}")).unwrap();
     let a = store.intern(&format!("{}label", namespace::RDFS)).unwrap();
@@ -70,8 +86,11 @@ fn write(store: &mut Store, n: u8, label: &str, op: Op) {
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(48))]
     #[test]
-    fn randomized_writes_match_independent_sql(ops in prop::collection::vec((0u8..7,0u8..8,"[a-zA-ZÀ-ÿΩΣ]{0,20}"),1..48)) {
-        let mut store=Store::open_in_memory().unwrap();
+    fn randomized_writes_match_independent_sql(ops in prop::collection::vec((0u8..8,0u8..8,"[a-zA-ZÀ-ÿΩΣ]{0,20}"),1..48)) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("random.db");
+        let mut store = Store::open(path.to_str().unwrap()).unwrap();
+        let mut other = Store::open(path.to_str().unwrap()).unwrap();
         for n in 0..8 { write(&mut store,n,"Seed",Op::Assert); }
         store.prepare_resolution_index().unwrap();
         for (kind,entity,label) in ops {
@@ -86,6 +105,10 @@ proptest! {
                     *store.resolution_cache.lock()=previous;
                     cache::maintain(&store,None,store.latest_tx_id().unwrap());
                     prop_assert!(store.resolution_cache.lock().is_none());
+                },
+                6=>{
+                    write(&mut other,entity,&label,Op::Assert);
+                    write(&mut store,entity,"Local",Op::Assert);
                 },
                 _=>{
                     let plan=crate::tool_retract_source(&mut store,&serde_json::json!({"source":"cache-test","repair":"private-cache-test"})).unwrap();
@@ -500,19 +523,14 @@ fn every_commit_that_leaves_the_cache_empty_is_counted_with_its_reason() {
         store.resolution_cache.lock().is_none(),
         "the cache is empty"
     );
-    // A resident snapshot two commits behind is not this commit's predecessor.
     store.prepare_resolution_index().unwrap();
-    let stale = store.resolution_cache.lock().take();
-    write(&mut store, 3, "Carol", Op::Assert);
-    *store.resolution_cache.lock() = stale;
+    store.mint_log_epoch("new generation").unwrap();
     assert!(
         moved(cleared_counts, "not_predecessor", || {
-            let behind = store.resolution_cache.lock().take();
-            write(&mut store, 4, "Dave", Op::Assert);
-            *store.resolution_cache.lock() = behind;
             write(&mut store, 5, "Erin", Op::Assert);
         }) >= 1
     );
+    check_lookup(&store, Lookup::ScanCold);
     store.prepare_resolution_index().unwrap();
     assert!(
         moved(cleared_counts, "same_as", || {
@@ -523,7 +541,49 @@ fn every_commit_that_leaves_the_cache_empty_is_counted_with_its_reason() {
             .unwrap();
         }) >= 1
     );
-    assert_eq!(entries(&store), oracle(&store));
+    check_lookup(&store, Lookup::ScanCold);
+}
+
+#[test]
+fn two_external_commits_then_local_write_catch_up_on_lookup() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("store.db");
+    let mut local = Store::open(path.to_str().unwrap()).unwrap();
+    let mut other = Store::open(path.to_str().unwrap()).unwrap();
+    write(&mut local, 1, "Removed", Op::Assert);
+    write(&mut local, 2, "Old", Op::Assert);
+    assert!(local.prepare_resolution_index().unwrap());
+    write(&mut other, 1, "Removed", Op::Retract);
+    crate::tool_set(
+        &mut other,
+        &serde_json::json!({
+            "entity":"urn:test:2", "predicate":format!("{}label",namespace::RDFS),
+            "value":{"str":"Renamed"}
+        }),
+    )
+    .unwrap();
+    write(&mut local, 3, "Added", Op::Assert);
+    check_lookup(&local, Lookup::CatchUp);
+    assert_eq!(entries(&local).len(), 2);
+    check_lookup(&local, Lookup::Hit);
+}
+
+#[test]
+fn delayed_hook_preserves_reader_progress_past_its_commit() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("store.db");
+    let reader = Store::open(path.to_str().unwrap()).unwrap();
+    let mut writer = Store::open(path.to_str().unwrap()).unwrap();
+    assert!(reader.prepare_resolution_index().unwrap());
+    write(&mut writer, 1, "First", Op::Assert);
+    let delayed = writer.latest_tx_id().unwrap();
+    write(&mut writer, 2, "Second", Op::Assert);
+    check_lookup(&reader, Lookup::CatchUp);
+    let advanced = cache::resident_generation(&reader);
+    write(&mut writer, 3, "Third", Op::Assert);
+    cache::maintain(&reader, Some(&[]), delayed);
+    assert_eq!(cache::resident_generation(&reader), advanced);
+    check_lookup(&reader, Lookup::CatchUp);
 }
 
 #[test]

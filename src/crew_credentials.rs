@@ -29,6 +29,8 @@ struct Credential {
     audience: String,
     token_sha256: String,
     #[serde(default, deserialize_with = "present")]
+    read_only: Option<bool>,
+    #[serde(default, deserialize_with = "present")]
     grant: Option<PredicateGrant>,
 }
 
@@ -39,21 +41,37 @@ pub struct CredentialRegistry {
     credentials: Vec<Credential>,
 }
 
+#[derive(Clone, Copy)]
+enum RegistryKind {
+    Ordinary,
+    Named,
+    ScopedWriter,
+}
+
 impl CredentialRegistry {
     /// Parse a bounded registry for a single service. Error strings never include
     /// file contents: even a misplaced plaintext token must not leak in a parser
     /// diagnostic. Issuance checks the principal against the operator's graph;
     /// loading checks syntax only and does not make a network request.
     pub fn parse(bytes: &[u8], audience: &str) -> Result<Self, &'static str> {
-        Self::parse_registry(bytes, audience, false)
+        Self::parse_registry(bytes, audience, RegistryKind::Ordinary)
+    }
+
+    /// Parse the server's named registry, which may also contain readers.
+    pub fn parse_named(bytes: &[u8], audience: &str) -> Result<Self, &'static str> {
+        Self::parse_registry(bytes, audience, RegistryKind::Named)
     }
 
     /// Parse the dedicated writer registry, allowing predicate-bound credentials.
     pub fn parse_scoped(bytes: &[u8], audience: &str) -> Result<Self, &'static str> {
-        Self::parse_registry(bytes, audience, true)
+        Self::parse_registry(bytes, audience, RegistryKind::ScopedWriter)
     }
 
-    fn parse_registry(bytes: &[u8], audience: &str, scoped: bool) -> Result<Self, &'static str> {
+    fn parse_registry(
+        bytes: &[u8],
+        audience: &str,
+        kind: RegistryKind,
+    ) -> Result<Self, &'static str> {
         if bytes.len() > 1024 * 1024 {
             return Err("credential registry exceeds one MiB");
         }
@@ -68,8 +86,11 @@ impl CredentialRegistry {
         let mut ids = HashSet::new();
         let mut hashes = HashSet::new();
         for c in &file.credentials {
+            if c.read_only.is_some() && !matches!(kind, RegistryKind::Named) {
+                return Err("read_only belongs only in the named registry");
+            }
             if let Some(grant) = &c.grant
-                && (!scoped || !grant.valid())
+                && (!matches!(kind, RegistryKind::ScopedWriter) || !grant.valid())
             {
                 return Err("invalid or misplaced predicate grant");
             }
@@ -110,6 +131,18 @@ impl CredentialRegistry {
     /// actor, task, source, or identity header participates in this decision.
     #[must_use]
     pub fn authenticate(&self, header: Option<&str>) -> Option<CrewPrincipal> {
+        self.lookup(header).map(|c| CrewPrincipal {
+            iri: c.principal.clone(),
+            credential_id: c.credential_id.clone(),
+        })
+    }
+
+    pub(crate) fn is_read_only(&self, header: Option<&str>) -> bool {
+        self.lookup(header)
+            .is_some_and(|c| c.read_only == Some(true))
+    }
+
+    fn lookup(&self, header: Option<&str>) -> Option<&Credential> {
         let token = crate::http_auth::parse_bearer(header?)?;
         // The issuer uses 32 random bytes encoded as 64 hex characters. Accept
         // other nonempty opaque presentations for verification without echoing
@@ -125,10 +158,7 @@ impl CredentialRegistry {
                 .zip(c.token_sha256.bytes())
                 .fold(0u8, |diff, (a, b)| diff | (a ^ b));
             if difference == 0 {
-                matched = Some(CrewPrincipal {
-                    iri: c.principal.clone(),
-                    credential_id: c.credential_id.clone(),
-                });
+                matched = Some(c);
             }
         }
         matched

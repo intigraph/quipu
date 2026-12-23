@@ -271,6 +271,22 @@ impl Store {
         Ok(inventory)
     }
 
+    /// Probe only the requested keys, even with a large routing catalog.
+    pub(crate) fn any_routed_graph_fenced(&self, graphs: &[String]) -> Result<bool> {
+        if !self.fence_table_exists()? {
+            return Ok(false);
+        }
+        let mut probe = self
+            .conn
+            .prepare_cached(&format!("SELECT 1 FROM {FENCE_TABLE} WHERE iri = ?1"))?;
+        for graph in graphs {
+            if probe.exists([graph])? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     /// Graph IRIs fenced in this file. An absent fence table is none.
     pub fn routed_graphs_fenced(&self) -> Result<Vec<String>> {
         if !self.fence_table_exists()? {

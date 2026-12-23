@@ -252,7 +252,7 @@ fn current_identity(
             .take(1024 * 1024 + 1)
             .read_to_end(&mut bytes)
             .map_err(|_| refuse())?;
-        let registry = quipu::crew_credentials::CredentialRegistry::parse(&bytes, "quipu")
+        let registry = quipu::crew_credentials::CredentialRegistry::parse_named(&bytes, "quipu")
             .map_err(|_| refuse())?;
         let principal = registry.authenticate(header).ok_or_else(refuse)?;
         if principal.iri != evidence.principal

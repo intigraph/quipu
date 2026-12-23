@@ -1,5 +1,8 @@
 # Seeds routed-store lab
 
+See [graph variables on a split store](graph-variable.md) for paired `GRAPH ?g`
+queries and the Seeds 0.45.0 inbox, before and after the fix.
+
 See the [Seeds 0.44.10 probe](release.md) for the newer matrix,
 owner-qualified history, refusal controls and timing criteria.
 

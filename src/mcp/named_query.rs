@@ -448,6 +448,9 @@ pub use observed::tool_ask;
 #[path = "named_query/observed.rs"]
 mod observed;
 use observed::json_to_param_str;
+#[path = "named_query/render.rs"]
+mod render;
+pub use render::{RenderedQuery, render_named_query};
 #[path = "named_query/scope.rs"]
 mod scope;
 #[cfg(test)]
@@ -455,38 +458,13 @@ mod scope;
 mod scope_tests;
 
 fn ask(store: &Store, input: &JsonValue) -> Result<JsonValue> {
-    let name = match input.get("name").and_then(JsonValue::as_str) {
-        Some(name) if name != "list" => name,
-        _ => return Ok(catalog_json(store)),
-    };
-
-    // Collect caller params into a string map for rendering.
-    let mut args: BTreeMap<String, String> = BTreeMap::new();
-    if let Some(obj) = input.get("params").and_then(|v| v.as_object()) {
-        for (k, v) in obj {
-            if let Some(s) = json_to_param_str(v) {
-                args.insert(k.clone(), s);
-            } else {
-                return Err(Error::InvalidValue(format!(
-                    "param '{k}': unsupported value type"
-                )));
-            }
-        }
-    }
-
-    // COMPILED-IN FIRST, then the stored registry (#79). Deliberate: a stored
-    // query cannot shadow a builtin, so loading a pack can never silently
-    // change what an existing name does.
-    let (sparql, dataset) = match CATALOG.iter().find(|q| q.name == name) {
-        Some(builtin) => (builtin.render(&args)?, None),
-        None => {
-            let stored = store.query_get(name)?.ok_or_else(|| {
-                Error::InvalidValue(format!(
-                    "unknown named query '{name}'; call quipu_ask with no name to list available queries"
-                ))
-            })?;
-            (stored.render(&args)?, stored.dataset.clone())
-        }
+    let Some(RenderedQuery {
+        name,
+        sparql,
+        dataset,
+    }) = render_named_query(store, input)?
+    else {
+        return Ok(catalog_json(store));
     };
 
     // A dataset-scoped query ACTIVATES its dataset (#69 FROM expansion) —

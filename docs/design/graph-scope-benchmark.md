@@ -105,3 +105,61 @@ limit times, so the error response cannot supply a shard list. Admission can
 also expire before scope resolution. Adding structured error coverage would
 require changing that contract. Keep the explicit failure when no shard
 answers so missing evidence cannot look like an empty successful search.
+
+## Eight-core release comparison
+
+The release matrix compares the first parent of PR #1873's merge with the
+merge itself. The build script adds the same test probe to each source tree
+and backports the test-only phase accessor to the parent. Run from the
+repository root with both revisions in local history, on Linux with cgroup v2
+and a user systemd manager. Choose a fresh output filename for each run.
+
+```sh
+bash scripts/bench/graph-scope-build.sh
+systemd-run --user --scope -p CPUQuota=800% \
+  python3 scripts/bench/graph-scope.py run target/graph-scope/samples.jsonl \
+  > target/graph-scope/table.md
+```
+
+Each child verifies its own `cpu.max` equals `800000 100000` and records it
+in every sample. The development sandbox could not connect to the user scope
+bus. The table below records the resulting measurement gap. Keep 16 readers
+pending evidence. Neither the effect of the merge nor a lower safe reader
+count can be inferred from the earlier debug measurements.
+
+| Revision | Graphs | Modes | Background cores | Readers | Quota measurements |
+| --- | --- | --- | --- | --- | --- |
+| Parent | 45, 195 | keyword, hybrid | 0, 1.5 | 2, 4, 6, 8, 12, 16 | Pending |
+| Merge | 45, 195 | keyword, hybrid | 0, 1.5 | 2, 4, 6, 8, 12, 16 | Pending |
+
+Both requests use `all_graphs: true`, “dinosaur names”, limit 10, verbose
+results and a 3,000 ms request deadline. The default automatic shard budget
+reserves 20% of the remaining time for work outside shard retrieval. Each
+store contains ROOT, one two-label control graph and 43 or 193 generated
+named graphs. ROOT gets 12,000 extra subjects. Named graphs cycle through
+48, 120, 240 and 12 subjects. Labels and embeddings follow the distribution
+above. The control graph participates in both searches.
+
+Each batch starts a new process and generates a fresh store. The first
+request is cold and the next five reuse that reader pool. OS caches remain
+uncontrolled. Six sequential rotations give six cold and 30 warm samples
+per case. Build order alternates and reader counts rotate through every
+position. Two optional threads each spin for 7.5 ms and sleep for 2.5 ms
+in the same quota, targeting 1.5 cores together. Host contention and quota
+can lower actual consumption. If any one-minute load reading differs from
+the matrix median by over 10%, both builds repeat that batch once. All
+observations remain in the report. Repeat the run if load still plausibly
+explains a difference.
+
+Regenerate the full table from saved samples with
+`python3 scripts/bench/graph-scope.py report target/graph-scope/samples.jsonl`.
+Each row reports nearest-rank wall times, summed cgroup CPU seconds including
+background work, and summed deltas of `nr_periods`, `nr_throttled` and
+`throttled_usec`. Compare totals per request if sample counts differ.
+C/T/B/K/O totals count complete, timeout, busy, capacity and other shard
+statuses. Unknown counts requests that timed out without shard evidence.
+Load shows the observed range. The equality column compares ordered results
+against every complete ten-result 16-reader reference for that build, size,
+mode and background. Missing references yield unknown. Require identical
+results and full coverage in every sample, p95 comfortably below three
+seconds and a clear reduction in throttled periods before lowering fan-out.
