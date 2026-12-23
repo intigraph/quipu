@@ -1,0 +1,3948 @@
+{
+  "status": "PASS",
+  "commands": [
+    {
+      "argv": [
+        "/usr/bin/sd",
+        "version",
+        "--json"
+      ],
+      "exit": 0,
+      "seconds": 0.003648686921223998,
+      "stdout": "{\"branch\":null,\"build\":\"release\",\"commit\":null,\"features\":[\"native\",\"shacl\"],\"rust_version\":null,\"target\":\"x86_64-linux\",\"tool\":\"seeds\",\"version\":\"0.45.0\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab",
+        "--db",
+        "$LAB/owners/legacy.db"
+      ],
+      "exit": 0,
+      "seconds": 3.7441880149999633,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-23T11:26:46Z\"},\"g\":2,\"graph\":\"https://example.org/project/lab\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab#seeds-ephemeral",
+        "--db",
+        "$LAB/owners/legacy.db"
+      ],
+      "exit": 0,
+      "seconds": 0.05877741705626249,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-23T11:26:50Z\"},\"g\":3,\"graph\":\"https://example.org/project/lab#seeds-ephemeral\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab#seeds-provenance",
+        "--db",
+        "$LAB/owners/legacy.db"
+      ],
+      "exit": 0,
+      "seconds": 0.04808970296289772,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-23T11:26:50Z\"},\"g\":4,\"graph\":\"https://example.org/project/lab#seeds-provenance\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab#seeds-archive",
+        "--db",
+        "$LAB/owners/legacy.db"
+      ],
+      "exit": 0,
+      "seconds": 0.06139941397123039,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-23T11:26:50Z\"},\"g\":5,\"graph\":\"https://example.org/project/lab#seeds-archive\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab#operations-log",
+        "--db",
+        "$LAB/owners/legacy.db"
+      ],
+      "exit": 0,
+      "seconds": 0.05800662201363593,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-23T11:26:50Z\"},\"g\":6,\"graph\":\"https://example.org/project/lab#operations-log\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab#operations-log-seeds-archive",
+        "--db",
+        "$LAB/owners/legacy.db"
+      ],
+      "exit": 0,
+      "seconds": 0.07478662207722664,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-23T11:26:50Z\"},\"g\":7,\"graph\":\"https://example.org/project/lab#operations-log-seeds-archive\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab#operations-log-seeds-ephemeral",
+        "--db",
+        "$LAB/owners/legacy.db"
+      ],
+      "exit": 0,
+      "seconds": 0.06456625799182802,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-23T11:26:50Z\"},\"g\":8,\"graph\":\"https://example.org/project/lab#operations-log-seeds-ephemeral\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab/messages/2026-W52",
+        "--db",
+        "$LAB/owners/legacy.db"
+      ],
+      "exit": 0,
+      "seconds": 0.06332518404815346,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-23T11:26:50Z\"},\"g\":9,\"graph\":\"https://example.org/project/lab/messages/2026-W52\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab/messages/2026-W52#seeds-provenance",
+        "--db",
+        "$LAB/owners/legacy.db"
+      ],
+      "exit": 0,
+      "seconds": 0.06742045492865145,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-23T11:26:50Z\"},\"g\":10,\"graph\":\"https://example.org/project/lab/messages/2026-W52#seeds-provenance\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab/message-bindings",
+        "--db",
+        "$LAB/owners/legacy.db"
+      ],
+      "exit": 0,
+      "seconds": 0.06056095799431205,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-23T11:26:50Z\"},\"g\":11,\"graph\":\"https://example.org/project/lab/message-bindings\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab#lab-empty",
+        "--db",
+        "$LAB/owners/legacy.db"
+      ],
+      "exit": 0,
+      "seconds": 0.05896608403418213,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-23T11:26:51Z\"},\"g\":12,\"graph\":\"https://example.org/project/lab#lab-empty\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab/messages/2026-W51",
+        "--db",
+        "$LAB/owners/legacy.db"
+      ],
+      "exit": 0,
+      "seconds": 0.05969822301995009,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-23T11:26:51Z\"},\"g\":13,\"graph\":\"https://example.org/project/lab/messages/2026-W51\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab/messages/2026-W50",
+        "--db",
+        "$LAB/owners/legacy.db"
+      ],
+      "exit": 0,
+      "seconds": 0.054807744920253754,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-23T11:26:51Z\"},\"g\":14,\"graph\":\"https://example.org/project/lab/messages/2026-W50\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "store",
+        "adopt",
+        "--db",
+        "$LAB/owners/legacy.db"
+      ],
+      "exit": 0,
+      "seconds": 0.08352509408723563,
+      "stdout": "{\"log_epoch\":\"urn:uuid:914b16c8-c1a0-4c06-873f-3dcc245e18da\",\"owned\":true}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "search-index",
+        "backfill",
+        "--kind",
+        "substring",
+        "--batch-size",
+        "10000",
+        "--db",
+        "$LAB/owners/legacy.db"
+      ],
+      "exit": 0,
+      "seconds": 0.08739975397475064,
+      "stdout": "{\n  \"index\": {\n    \"complete\": true,\n    \"cursor\": 0,\n    \"highwater\": 0\n  }\n}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab",
+        "--db",
+        "$LAB/owners/control.db"
+      ],
+      "exit": 0,
+      "seconds": 1.5772008009953424,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-23T11:26:51Z\"},\"g\":2,\"graph\":\"https://example.org/project/lab\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab#seeds-ephemeral",
+        "--db",
+        "$LAB/owners/control.db"
+      ],
+      "exit": 0,
+      "seconds": 0.052670618053525686,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-23T11:26:52Z\"},\"g\":3,\"graph\":\"https://example.org/project/lab#seeds-ephemeral\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab#seeds-provenance",
+        "--db",
+        "$LAB/owners/control.db"
+      ],
+      "exit": 0,
+      "seconds": 0.07943423895630985,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-23T11:26:52Z\"},\"g\":4,\"graph\":\"https://example.org/project/lab#seeds-provenance\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab#seeds-archive",
+        "--db",
+        "$LAB/owners/control.db"
+      ],
+      "exit": 0,
+      "seconds": 0.07491228508297354,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-23T11:26:53Z\"},\"g\":5,\"graph\":\"https://example.org/project/lab#seeds-archive\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab#operations-log",
+        "--db",
+        "$LAB/owners/control.db"
+      ],
+      "exit": 0,
+      "seconds": 0.07013586105313152,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-23T11:26:53Z\"},\"g\":6,\"graph\":\"https://example.org/project/lab#operations-log\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab#operations-log-seeds-archive",
+        "--db",
+        "$LAB/owners/control.db"
+      ],
+      "exit": 0,
+      "seconds": 0.07140219991561025,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-23T11:26:53Z\"},\"g\":7,\"graph\":\"https://example.org/project/lab#operations-log-seeds-archive\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab#operations-log-seeds-ephemeral",
+        "--db",
+        "$LAB/owners/control.db"
+      ],
+      "exit": 0,
+      "seconds": 0.06015754409600049,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-23T11:26:53Z\"},\"g\":8,\"graph\":\"https://example.org/project/lab#operations-log-seeds-ephemeral\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab/messages/2026-W52",
+        "--db",
+        "$LAB/owners/control.db"
+      ],
+      "exit": 0,
+      "seconds": 0.06379488995298743,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-23T11:26:53Z\"},\"g\":9,\"graph\":\"https://example.org/project/lab/messages/2026-W52\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab/messages/2026-W52#seeds-provenance",
+        "--db",
+        "$LAB/owners/control.db"
+      ],
+      "exit": 0,
+      "seconds": 0.06408012192696333,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-23T11:26:53Z\"},\"g\":10,\"graph\":\"https://example.org/project/lab/messages/2026-W52#seeds-provenance\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab/message-bindings",
+        "--db",
+        "$LAB/owners/control.db"
+      ],
+      "exit": 0,
+      "seconds": 0.06293839600402862,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-23T11:26:53Z\"},\"g\":11,\"graph\":\"https://example.org/project/lab/message-bindings\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab#lab-empty",
+        "--db",
+        "$LAB/owners/control.db"
+      ],
+      "exit": 0,
+      "seconds": 0.07203223602846265,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-23T11:26:53Z\"},\"g\":12,\"graph\":\"https://example.org/project/lab#lab-empty\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab/messages/2026-W51",
+        "--db",
+        "$LAB/owners/control.db"
+      ],
+      "exit": 0,
+      "seconds": 0.06724775000475347,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-23T11:26:53Z\"},\"g\":13,\"graph\":\"https://example.org/project/lab/messages/2026-W51\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab/messages/2026-W50",
+        "--db",
+        "$LAB/owners/control.db"
+      ],
+      "exit": 0,
+      "seconds": 0.06803001603111625,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-23T11:26:53Z\"},\"g\":14,\"graph\":\"https://example.org/project/lab/messages/2026-W50\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "store",
+        "adopt",
+        "--db",
+        "$LAB/owners/control.db"
+      ],
+      "exit": 0,
+      "seconds": 0.1144569410244003,
+      "stdout": "{\"log_epoch\":\"urn:uuid:f9a4f589-2b3a-4aef-8a16-c633b1e136ac\",\"owned\":true}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "search-index",
+        "backfill",
+        "--kind",
+        "substring",
+        "--batch-size",
+        "10000",
+        "--db",
+        "$LAB/owners/control.db"
+      ],
+      "exit": 0,
+      "seconds": 0.08039009606000036,
+      "stdout": "{\n  \"index\": {\n    \"complete\": true,\n    \"cursor\": 0,\n    \"highwater\": 0\n  }\n}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab",
+        "--db",
+        "$LAB/unspaced.db"
+      ],
+      "exit": 0,
+      "seconds": 2.7096354980021715,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-23T11:26:53Z\"},\"g\":2,\"graph\":\"https://example.org/project/lab\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab#seeds-ephemeral",
+        "--db",
+        "$LAB/unspaced.db"
+      ],
+      "exit": 0,
+      "seconds": 0.1714221810689196,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-23T11:26:56Z\"},\"g\":3,\"graph\":\"https://example.org/project/lab#seeds-ephemeral\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab#seeds-provenance",
+        "--db",
+        "$LAB/unspaced.db"
+      ],
+      "exit": 0,
+      "seconds": 0.11372796702198684,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-23T11:26:56Z\"},\"g\":4,\"graph\":\"https://example.org/project/lab#seeds-provenance\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab#seeds-archive",
+        "--db",
+        "$LAB/unspaced.db"
+      ],
+      "exit": 0,
+      "seconds": 0.1019262979971245,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-23T11:26:56Z\"},\"g\":5,\"graph\":\"https://example.org/project/lab#seeds-archive\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab#operations-log",
+        "--db",
+        "$LAB/unspaced.db"
+      ],
+      "exit": 0,
+      "seconds": 0.12197531294077635,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-23T11:26:57Z\"},\"g\":6,\"graph\":\"https://example.org/project/lab#operations-log\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab#operations-log-seeds-archive",
+        "--db",
+        "$LAB/unspaced.db"
+      ],
+      "exit": 0,
+      "seconds": 0.10913609492126852,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-23T11:26:57Z\"},\"g\":7,\"graph\":\"https://example.org/project/lab#operations-log-seeds-archive\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab#operations-log-seeds-ephemeral",
+        "--db",
+        "$LAB/unspaced.db"
+      ],
+      "exit": 0,
+      "seconds": 0.14073478302452713,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-23T11:26:57Z\"},\"g\":8,\"graph\":\"https://example.org/project/lab#operations-log-seeds-ephemeral\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab/messages/2026-W52",
+        "--db",
+        "$LAB/unspaced.db"
+      ],
+      "exit": 0,
+      "seconds": 0.10515224502887577,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-23T11:26:57Z\"},\"g\":9,\"graph\":\"https://example.org/project/lab/messages/2026-W52\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab/messages/2026-W52#seeds-provenance",
+        "--db",
+        "$LAB/unspaced.db"
+      ],
+      "exit": 0,
+      "seconds": 0.11356957699172199,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-23T11:26:57Z\"},\"g\":10,\"graph\":\"https://example.org/project/lab/messages/2026-W52#seeds-provenance\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab/message-bindings",
+        "--db",
+        "$LAB/unspaced.db"
+      ],
+      "exit": 0,
+      "seconds": 0.11045979999471456,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-23T11:26:57Z\"},\"g\":11,\"graph\":\"https://example.org/project/lab/message-bindings\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab#lab-empty",
+        "--db",
+        "$LAB/unspaced.db"
+      ],
+      "exit": 0,
+      "seconds": 0.1627956120064482,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-23T11:26:57Z\"},\"g\":12,\"graph\":\"https://example.org/project/lab#lab-empty\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "db",
+        "respace",
+        "--db",
+        "$LAB/unspaced.db",
+        "--into",
+        "3",
+        "--out",
+        "$LAB/owners/seeds.db"
+      ],
+      "exit": 0,
+      "seconds": 1.0264952840516344,
+      "stdout": "respaced $LAB/unspaced.db -> $LAB/owners/seeds.db\n  space: 0 -> 3\n  rows touched: 50\n    claim_owners.e: 0\n    claim_owners.a: 0\n    claim_owners.g: 0\n    facts.e: 0\n    facts.a: 0\n    facts.g: 0\n    fluent_config_receipts.g: 0\n    fluent_config_receipts.e: 0\n    fluent_origin_receipts.g: 0\n    fluent_origin_receipts.e: 0\n    fluent_type_codes.id: 0\n    fluent_write_permits.g: 0\n    fluent_write_permits.e: 0\n    forks.g: 0\n    forks.parent_branch: 0\n    graph_creators.g: 12\n    graphs.g: 13\n    graphs.parent_branch: 13\n    search_graph_members.g: 0\n    search_graph_members.e: 0\n    terms.id: 12\n    vectors.entity_id: 0\n    writer_graph_instances.g: 0\n    facts.v (Ref blobs): 0\n  the original is untouched: $LAB/unspaced.db was opened read-only and still owns space 0\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "store",
+        "adopt",
+        "--db",
+        "$LAB/owners/seeds.db"
+      ],
+      "exit": 0,
+      "seconds": 0.22218361706472933,
+      "stdout": "{\"log_epoch\":\"urn:uuid:c8266f69-8ae5-4044-ae62-45ada4712523\",\"owned\":true}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "search-index",
+        "backfill",
+        "--kind",
+        "substring",
+        "--batch-size",
+        "10000",
+        "--db",
+        "$LAB/owners/seeds.db"
+      ],
+      "exit": 0,
+      "seconds": 0.10469984204974025,
+      "stdout": "{\n  \"index\": {\n    \"complete\": true,\n    \"cursor\": 0,\n    \"highwater\": 0\n  }\n}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "pilot",
+        "enroll",
+        "--db",
+        "$LAB/owners/seeds.db",
+        "--journal",
+        "$LAB/owners/seeds.journal",
+        "--unit",
+        "full-store",
+        "--principal",
+        "urn:lab:owner",
+        "--witness-config",
+        "$LAB/owners/enroll.toml",
+        "--execute"
+      ],
+      "exit": 0,
+      "seconds": 0.39529490109998733,
+      "stdout": "{\n  \"after\": {\n    \"database\": {\n      \"device\": 2083,\n      \"exists\": true,\n      \"inode\": 76294607,\n      \"len\": 856064,\n      \"mode\": \"644\",\n      \"path\": \"$LAB/owners/seeds.db\",\n      \"sha256\": \"$SHA256\",\n      \"wal_sha256\": null\n    },\n    \"inventory\": {\n      \"device\": 2083,\n      \"exists\": true,\n      \"inode\": 76292834,\n      \"len\": 382,\n      \"mode\": \"600\",\n      \"path\": \"$LAB/owners/seeds.inventory\",\n      \"sha256\": \"$SHA256\",\n      \"wal_sha256\": null\n    },\n    \"journal\": {\n      \"device\": 2083,\n      \"exists\": true,\n      \"inode\": 76292449,\n      \"len\": 503,\n      \"mode\": \"600\",\n      \"path\": \"$LAB/owners/seeds.journal\",\n      \"sha256\": \"$SHA256\",\n      \"wal_sha256\": null\n    }\n  },\n  \"before\": {\n    \"database\": {\n      \"device\": 2083,\n      \"exists\": true,\n      \"inode\": 76294607,\n      \"len\": 851968,\n      \"mode\": \"644\",\n      \"path\": \"$LAB/owners/seeds.db\",\n      \"sha256\": \"$SHA256\",\n      \"wal_sha256\": null\n    },\n    \"inventory\": {\n      \"exists\": false,\n      \"path\": \"$LAB/owners/seeds.inventory\"\n    },\n    \"journal\": {\n      \"exists\": false,\n      \"path\": \"$LAB/owners/seeds.journal\"\n    }\n  },\n  \"enrollment\": {\n    \"mode\": \"executed\",\n    \"receipt\": {\n      \"database\": {\n        \"device\": 2083,\n        \"inode\": 76294607,\n        \"path\": \"$LAB/owners/seeds.db\"\n      },\n      \"generation\": 0,\n      \"inventory_digest\": \"$SHA256\",\n      \"store_id\": \"urn:uuid:ce383553-1dc4-4816-870c-7dec350bc5b2\",\n      \"witness_key\": \"active/00\"\n    }\n  },\n  \"mode\": \"execute\",\n  \"principal_verification\": {\n    \"note\": \"principal unverified: no infrastructure-identity scoped registry is enabled, so the CLI principal strings were accepted as given and were not checked against any registry\",\n    \"principals\": {\n      \"--principal\": \"urn:lab:owner\"\n    },\n    \"state\": \"unverified\"\n  },\n  \"verb\": \"enroll\"\n}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "pilot",
+        "fence",
+        "--db",
+        "$LAB/owners/legacy.db",
+        "--graph",
+        "https://example.org/project/lab",
+        "--revision",
+        "1",
+        "--generation",
+        "1",
+        "--execute"
+      ],
+      "exit": 0,
+      "seconds": 0.132609072024934,
+      "stdout": "{\n  \"after\": {\n    \"device\": 2083,\n    \"exists\": true,\n    \"inode\": 76293124,\n    \"len\": 868352,\n    \"mode\": \"644\",\n    \"path\": \"$LAB/owners/legacy.db\",\n    \"sha256\": \"$SHA256\",\n    \"wal_sha256\": null\n  },\n  \"before\": {\n    \"device\": 2083,\n    \"exists\": true,\n    \"inode\": 76293124,\n    \"len\": 843776,\n    \"mode\": \"644\",\n    \"path\": \"$LAB/owners/legacy.db\",\n    \"sha256\": \"$SHA256\",\n    \"wal_sha256\": null\n  },\n  \"fence\": {\n    \"graphs\": [\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab\"\n      }\n    ],\n    \"sources\": []\n  },\n  \"mode\": \"execute\",\n  \"plan\": {\n    \"catalog_revision\": 1,\n    \"generation\": 1,\n    \"graph\": \"https://example.org/project/lab\"\n  },\n  \"verb\": \"fence\"\n}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "pilot",
+        "fence",
+        "--db",
+        "$LAB/owners/legacy.db",
+        "--graph",
+        "https://example.org/project/lab#seeds-ephemeral",
+        "--revision",
+        "1",
+        "--generation",
+        "1",
+        "--execute"
+      ],
+      "exit": 0,
+      "seconds": 0.10935681604314595,
+      "stdout": "{\n  \"after\": {\n    \"device\": 2083,\n    \"exists\": true,\n    \"inode\": 76293124,\n    \"len\": 868352,\n    \"mode\": \"644\",\n    \"path\": \"$LAB/owners/legacy.db\",\n    \"sha256\": \"$SHA256\",\n    \"wal_sha256\": null\n  },\n  \"before\": {\n    \"device\": 2083,\n    \"exists\": true,\n    \"inode\": 76293124,\n    \"len\": 868352,\n    \"mode\": \"644\",\n    \"path\": \"$LAB/owners/legacy.db\",\n    \"sha256\": \"$SHA256\",\n    \"wal_sha256\": null\n  },\n  \"fence\": {\n    \"graphs\": [\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#seeds-ephemeral\"\n      }\n    ],\n    \"sources\": []\n  },\n  \"mode\": \"execute\",\n  \"plan\": {\n    \"catalog_revision\": 1,\n    \"generation\": 1,\n    \"graph\": \"https://example.org/project/lab#seeds-ephemeral\"\n  },\n  \"verb\": \"fence\"\n}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "pilot",
+        "fence",
+        "--db",
+        "$LAB/owners/legacy.db",
+        "--graph",
+        "https://example.org/project/lab#seeds-provenance",
+        "--revision",
+        "1",
+        "--generation",
+        "1",
+        "--execute"
+      ],
+      "exit": 0,
+      "seconds": 0.10010601696558297,
+      "stdout": "{\n  \"after\": {\n    \"device\": 2083,\n    \"exists\": true,\n    \"inode\": 76293124,\n    \"len\": 868352,\n    \"mode\": \"644\",\n    \"path\": \"$LAB/owners/legacy.db\",\n    \"sha256\": \"$SHA256\",\n    \"wal_sha256\": null\n  },\n  \"before\": {\n    \"device\": 2083,\n    \"exists\": true,\n    \"inode\": 76293124,\n    \"len\": 868352,\n    \"mode\": \"644\",\n    \"path\": \"$LAB/owners/legacy.db\",\n    \"sha256\": \"$SHA256\",\n    \"wal_sha256\": null\n  },\n  \"fence\": {\n    \"graphs\": [\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#seeds-ephemeral\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#seeds-provenance\"\n      }\n    ],\n    \"sources\": []\n  },\n  \"mode\": \"execute\",\n  \"plan\": {\n    \"catalog_revision\": 1,\n    \"generation\": 1,\n    \"graph\": \"https://example.org/project/lab#seeds-provenance\"\n  },\n  \"verb\": \"fence\"\n}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "pilot",
+        "fence",
+        "--db",
+        "$LAB/owners/legacy.db",
+        "--graph",
+        "https://example.org/project/lab#seeds-archive",
+        "--revision",
+        "1",
+        "--generation",
+        "1",
+        "--execute"
+      ],
+      "exit": 0,
+      "seconds": 0.20005192304961383,
+      "stdout": "{\n  \"after\": {\n    \"device\": 2083,\n    \"exists\": true,\n    \"inode\": 76293124,\n    \"len\": 868352,\n    \"mode\": \"644\",\n    \"path\": \"$LAB/owners/legacy.db\",\n    \"sha256\": \"$SHA256\",\n    \"wal_sha256\": null\n  },\n  \"before\": {\n    \"device\": 2083,\n    \"exists\": true,\n    \"inode\": 76293124,\n    \"len\": 868352,\n    \"mode\": \"644\",\n    \"path\": \"$LAB/owners/legacy.db\",\n    \"sha256\": \"$SHA256\",\n    \"wal_sha256\": null\n  },\n  \"fence\": {\n    \"graphs\": [\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#seeds-archive\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#seeds-ephemeral\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#seeds-provenance\"\n      }\n    ],\n    \"sources\": []\n  },\n  \"mode\": \"execute\",\n  \"plan\": {\n    \"catalog_revision\": 1,\n    \"generation\": 1,\n    \"graph\": \"https://example.org/project/lab#seeds-archive\"\n  },\n  \"verb\": \"fence\"\n}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "pilot",
+        "fence",
+        "--db",
+        "$LAB/owners/legacy.db",
+        "--graph",
+        "https://example.org/project/lab#operations-log",
+        "--revision",
+        "1",
+        "--generation",
+        "1",
+        "--execute"
+      ],
+      "exit": 0,
+      "seconds": 0.14634169195778668,
+      "stdout": "{\n  \"after\": {\n    \"device\": 2083,\n    \"exists\": true,\n    \"inode\": 76293124,\n    \"len\": 868352,\n    \"mode\": \"644\",\n    \"path\": \"$LAB/owners/legacy.db\",\n    \"sha256\": \"$SHA256\",\n    \"wal_sha256\": null\n  },\n  \"before\": {\n    \"device\": 2083,\n    \"exists\": true,\n    \"inode\": 76293124,\n    \"len\": 868352,\n    \"mode\": \"644\",\n    \"path\": \"$LAB/owners/legacy.db\",\n    \"sha256\": \"$SHA256\",\n    \"wal_sha256\": null\n  },\n  \"fence\": {\n    \"graphs\": [\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#operations-log\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#seeds-archive\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#seeds-ephemeral\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#seeds-provenance\"\n      }\n    ],\n    \"sources\": []\n  },\n  \"mode\": \"execute\",\n  \"plan\": {\n    \"catalog_revision\": 1,\n    \"generation\": 1,\n    \"graph\": \"https://example.org/project/lab#operations-log\"\n  },\n  \"verb\": \"fence\"\n}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "pilot",
+        "fence",
+        "--db",
+        "$LAB/owners/legacy.db",
+        "--graph",
+        "https://example.org/project/lab#operations-log-seeds-archive",
+        "--revision",
+        "1",
+        "--generation",
+        "1",
+        "--execute"
+      ],
+      "exit": 0,
+      "seconds": 0.12185499304905534,
+      "stdout": "{\n  \"after\": {\n    \"device\": 2083,\n    \"exists\": true,\n    \"inode\": 76293124,\n    \"len\": 868352,\n    \"mode\": \"644\",\n    \"path\": \"$LAB/owners/legacy.db\",\n    \"sha256\": \"$SHA256\",\n    \"wal_sha256\": null\n  },\n  \"before\": {\n    \"device\": 2083,\n    \"exists\": true,\n    \"inode\": 76293124,\n    \"len\": 868352,\n    \"mode\": \"644\",\n    \"path\": \"$LAB/owners/legacy.db\",\n    \"sha256\": \"$SHA256\",\n    \"wal_sha256\": null\n  },\n  \"fence\": {\n    \"graphs\": [\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#operations-log\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#operations-log-seeds-archive\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#seeds-archive\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#seeds-ephemeral\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#seeds-provenance\"\n      }\n    ],\n    \"sources\": []\n  },\n  \"mode\": \"execute\",\n  \"plan\": {\n    \"catalog_revision\": 1,\n    \"generation\": 1,\n    \"graph\": \"https://example.org/project/lab#operations-log-seeds-archive\"\n  },\n  \"verb\": \"fence\"\n}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "pilot",
+        "fence",
+        "--db",
+        "$LAB/owners/legacy.db",
+        "--graph",
+        "https://example.org/project/lab#operations-log-seeds-ephemeral",
+        "--revision",
+        "1",
+        "--generation",
+        "1",
+        "--execute"
+      ],
+      "exit": 0,
+      "seconds": 0.14541976898908615,
+      "stdout": "{\n  \"after\": {\n    \"device\": 2083,\n    \"exists\": true,\n    \"inode\": 76293124,\n    \"len\": 868352,\n    \"mode\": \"644\",\n    \"path\": \"$LAB/owners/legacy.db\",\n    \"sha256\": \"$SHA256\",\n    \"wal_sha256\": null\n  },\n  \"before\": {\n    \"device\": 2083,\n    \"exists\": true,\n    \"inode\": 76293124,\n    \"len\": 868352,\n    \"mode\": \"644\",\n    \"path\": \"$LAB/owners/legacy.db\",\n    \"sha256\": \"$SHA256\",\n    \"wal_sha256\": null\n  },\n  \"fence\": {\n    \"graphs\": [\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#operations-log\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#operations-log-seeds-archive\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#operations-log-seeds-ephemeral\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#seeds-archive\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#seeds-ephemeral\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#seeds-provenance\"\n      }\n    ],\n    \"sources\": []\n  },\n  \"mode\": \"execute\",\n  \"plan\": {\n    \"catalog_revision\": 1,\n    \"generation\": 1,\n    \"graph\": \"https://example.org/project/lab#operations-log-seeds-ephemeral\"\n  },\n  \"verb\": \"fence\"\n}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "pilot",
+        "fence",
+        "--db",
+        "$LAB/owners/legacy.db",
+        "--graph",
+        "https://example.org/project/lab/messages/2026-W52",
+        "--revision",
+        "1",
+        "--generation",
+        "1",
+        "--execute"
+      ],
+      "exit": 0,
+      "seconds": 0.24696816597133875,
+      "stdout": "{\n  \"after\": {\n    \"device\": 2083,\n    \"exists\": true,\n    \"inode\": 76293124,\n    \"len\": 868352,\n    \"mode\": \"644\",\n    \"path\": \"$LAB/owners/legacy.db\",\n    \"sha256\": \"$SHA256\",\n    \"wal_sha256\": null\n  },\n  \"before\": {\n    \"device\": 2083,\n    \"exists\": true,\n    \"inode\": 76293124,\n    \"len\": 868352,\n    \"mode\": \"644\",\n    \"path\": \"$LAB/owners/legacy.db\",\n    \"sha256\": \"$SHA256\",\n    \"wal_sha256\": null\n  },\n  \"fence\": {\n    \"graphs\": [\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#operations-log\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#operations-log-seeds-archive\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#operations-log-seeds-ephemeral\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#seeds-archive\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#seeds-ephemeral\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#seeds-provenance\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab/messages/2026-W52\"\n      }\n    ],\n    \"sources\": []\n  },\n  \"mode\": \"execute\",\n  \"plan\": {\n    \"catalog_revision\": 1,\n    \"generation\": 1,\n    \"graph\": \"https://example.org/project/lab/messages/2026-W52\"\n  },\n  \"verb\": \"fence\"\n}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "pilot",
+        "fence",
+        "--db",
+        "$LAB/owners/legacy.db",
+        "--graph",
+        "https://example.org/project/lab/messages/2026-W52#seeds-provenance",
+        "--revision",
+        "1",
+        "--generation",
+        "1",
+        "--execute"
+      ],
+      "exit": 0,
+      "seconds": 0.27292179001960903,
+      "stdout": "{\n  \"after\": {\n    \"device\": 2083,\n    \"exists\": true,\n    \"inode\": 76293124,\n    \"len\": 868352,\n    \"mode\": \"644\",\n    \"path\": \"$LAB/owners/legacy.db\",\n    \"sha256\": \"$SHA256\",\n    \"wal_sha256\": null\n  },\n  \"before\": {\n    \"device\": 2083,\n    \"exists\": true,\n    \"inode\": 76293124,\n    \"len\": 868352,\n    \"mode\": \"644\",\n    \"path\": \"$LAB/owners/legacy.db\",\n    \"sha256\": \"$SHA256\",\n    \"wal_sha256\": null\n  },\n  \"fence\": {\n    \"graphs\": [\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#operations-log\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#operations-log-seeds-archive\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#operations-log-seeds-ephemeral\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#seeds-archive\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#seeds-ephemeral\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#seeds-provenance\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab/messages/2026-W52\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab/messages/2026-W52#seeds-provenance\"\n      }\n    ],\n    \"sources\": []\n  },\n  \"mode\": \"execute\",\n  \"plan\": {\n    \"catalog_revision\": 1,\n    \"generation\": 1,\n    \"graph\": \"https://example.org/project/lab/messages/2026-W52#seeds-provenance\"\n  },\n  \"verb\": \"fence\"\n}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "pilot",
+        "fence",
+        "--db",
+        "$LAB/owners/legacy.db",
+        "--graph",
+        "https://example.org/project/lab/message-bindings",
+        "--revision",
+        "1",
+        "--generation",
+        "1",
+        "--execute"
+      ],
+      "exit": 0,
+      "seconds": 0.14849509508349001,
+      "stdout": "{\n  \"after\": {\n    \"device\": 2083,\n    \"exists\": true,\n    \"inode\": 76293124,\n    \"len\": 868352,\n    \"mode\": \"644\",\n    \"path\": \"$LAB/owners/legacy.db\",\n    \"sha256\": \"$SHA256\",\n    \"wal_sha256\": null\n  },\n  \"before\": {\n    \"device\": 2083,\n    \"exists\": true,\n    \"inode\": 76293124,\n    \"len\": 868352,\n    \"mode\": \"644\",\n    \"path\": \"$LAB/owners/legacy.db\",\n    \"sha256\": \"$SHA256\",\n    \"wal_sha256\": null\n  },\n  \"fence\": {\n    \"graphs\": [\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#operations-log\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#operations-log-seeds-archive\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#operations-log-seeds-ephemeral\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#seeds-archive\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#seeds-ephemeral\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#seeds-provenance\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab/message-bindings\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab/messages/2026-W52\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab/messages/2026-W52#seeds-provenance\"\n      }\n    ],\n    \"sources\": []\n  },\n  \"mode\": \"execute\",\n  \"plan\": {\n    \"catalog_revision\": 1,\n    \"generation\": 1,\n    \"graph\": \"https://example.org/project/lab/message-bindings\"\n  },\n  \"verb\": \"fence\"\n}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "pilot",
+        "fence",
+        "--db",
+        "$LAB/owners/legacy.db",
+        "--graph",
+        "https://example.org/project/lab#lab-empty",
+        "--revision",
+        "1",
+        "--generation",
+        "1",
+        "--execute"
+      ],
+      "exit": 0,
+      "seconds": 0.19870074396021664,
+      "stdout": "{\n  \"after\": {\n    \"device\": 2083,\n    \"exists\": true,\n    \"inode\": 76293124,\n    \"len\": 868352,\n    \"mode\": \"644\",\n    \"path\": \"$LAB/owners/legacy.db\",\n    \"sha256\": \"$SHA256\",\n    \"wal_sha256\": null\n  },\n  \"before\": {\n    \"device\": 2083,\n    \"exists\": true,\n    \"inode\": 76293124,\n    \"len\": 868352,\n    \"mode\": \"644\",\n    \"path\": \"$LAB/owners/legacy.db\",\n    \"sha256\": \"$SHA256\",\n    \"wal_sha256\": null\n  },\n  \"fence\": {\n    \"graphs\": [\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#lab-empty\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#operations-log\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#operations-log-seeds-archive\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#operations-log-seeds-ephemeral\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#seeds-archive\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#seeds-ephemeral\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#seeds-provenance\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab/message-bindings\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab/messages/2026-W52\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab/messages/2026-W52#seeds-provenance\"\n      }\n    ],\n    \"sources\": []\n  },\n  \"mode\": \"execute\",\n  \"plan\": {\n    \"catalog_revision\": 1,\n    \"generation\": 1,\n    \"graph\": \"https://example.org/project/lab#lab-empty\"\n  },\n  \"verb\": \"fence\"\n}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "pilot",
+        "read-policy",
+        "--file",
+        "$LAB/owners/policy.db",
+        "--owner",
+        "urn:lab:owner",
+        "--grant-file",
+        "$LAB/owners/grant.json",
+        "--source",
+        "disposable lab",
+        "--execute"
+      ],
+      "exit": 0,
+      "seconds": 2.7079129411140457,
+      "stdout": "{\n  \"after\": {\n    \"device\": 2083,\n    \"exists\": true,\n    \"inode\": 76315399,\n    \"len\": 778240,\n    \"mode\": \"600\",\n    \"path\": \"$LAB/owners/policy.db\",\n    \"sha256\": \"$SHA256\",\n    \"wal_sha256\": null\n  },\n  \"before\": {\n    \"exists\": false,\n    \"path\": \"$LAB/owners/policy.db\"\n  },\n  \"before_generation\": 0,\n  \"generation\": 1,\n  \"grant_id\": \"urn:lab:grant\",\n  \"mode\": \"execute\",\n  \"revision\": 1,\n  \"revoked\": false,\n  \"verb\": \"read-policy\"\n}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "/usr/bin/sd",
+        "--quipu",
+        "http://127.0.0.1:57027",
+        "--graph",
+        "https://example.org/project/lab",
+        "--actor",
+        "lab",
+        "--json",
+        "msg",
+        "send",
+        "--to",
+        "lab-reader",
+        "--key",
+        "owned-1",
+        "Synthetic owned-1"
+      ],
+      "exit": 0,
+      "seconds": 0.30452602508012205,
+      "stdout": "{\"about\":[],\"from\":\"lab\",\"id\":\"msg-15c02e24cc490f1ef9d6\",\"key\":\"owned-1\",\"kind\":\"note\",\"read_at\":null,\"sent_at\":\"2026-12-23T11:27:04Z\",\"text\":\"Synthetic owned-1\",\"to\":\"lab-reader\",\"tx\":3,\"window\":\"https://example.org/project/lab/messages/2026-W52\",\"written\":true}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "/usr/bin/sd",
+        "--quipu",
+        "http://127.0.0.1:57027",
+        "--graph",
+        "https://example.org/project/lab",
+        "--actor",
+        "lab",
+        "--json",
+        "msg",
+        "send",
+        "--to",
+        "lab-reader",
+        "--key",
+        "owned-2",
+        "Synthetic owned-2"
+      ],
+      "exit": 0,
+      "seconds": 0.10667928995098919,
+      "stdout": "{\"about\":[],\"from\":\"lab\",\"id\":\"msg-6b9825161fa74a486d82\",\"key\":\"owned-2\",\"kind\":\"note\",\"read_at\":null,\"sent_at\":\"2026-12-23T11:27:05Z\",\"text\":\"Synthetic owned-2\",\"to\":\"lab-reader\",\"tx\":6,\"window\":\"https://example.org/project/lab/messages/2026-W52\",\"written\":true}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "/usr/bin/sd",
+        "--quipu",
+        "http://127.0.0.1:52107",
+        "--graph",
+        "https://example.org/project/lab",
+        "--actor",
+        "lab",
+        "--json",
+        "msg",
+        "send",
+        "--to",
+        "lab-reader",
+        "--key",
+        "owned-1",
+        "Synthetic owned-1"
+      ],
+      "exit": 8,
+      "seconds": 0.3863523929612711,
+      "stdout": "{\"error\":{\"code\":\"INDETERMINATE\",\"message\":\"message update returned but original delivery binding is unverified (Err(SdError { kind: Failed, message: \\\"quipu /query failed (HTTP 400): {\\\\\\\"error\\\\\\\":\\\\\\\"GRAPH ?g would omit graphs stored in routed owner files; name the graphs it may range with FROM NAMED, or bind the variable with VALUES in the same group\\\\\\\"}\\\", details: Some(Object {\\\"http_status\\\": Number(400)}) })); do not assume delivery\"}}\n",
+      "stderr": "sd: message update returned but original delivery binding is unverified (Err(SdError { kind: Failed, message: \"quipu /query failed (HTTP 400): {\\\"error\\\":\\\"GRAPH ?g would omit graphs stored in routed owner files; name the graphs it may range with FROM NAMED, or bind the variable with VALUES in the same group\\\"}\", details: Some(Object {\"http_status\": Number(400)}) })); do not assume delivery\n"
+    },
+    {
+      "argv": [
+        "/usr/bin/sd",
+        "--quipu",
+        "http://127.0.0.1:52107",
+        "--graph",
+        "https://example.org/project/lab",
+        "--actor",
+        "lab",
+        "--json",
+        "msg",
+        "send",
+        "--to",
+        "lab-reader",
+        "--key",
+        "owned-2",
+        "Synthetic owned-2"
+      ],
+      "exit": 8,
+      "seconds": 0.08909731800667942,
+      "stdout": "{\"error\":{\"code\":\"INDETERMINATE\",\"message\":\"message update returned but original delivery binding is unverified (Err(SdError { kind: Failed, message: \\\"quipu /query failed (HTTP 400): {\\\\\\\"error\\\\\\\":\\\\\\\"GRAPH ?g would omit graphs stored in routed owner files; name the graphs it may range with FROM NAMED, or bind the variable with VALUES in the same group\\\\\\\"}\\\", details: Some(Object {\\\"http_status\\\": Number(400)}) })); do not assume delivery\"}}\n",
+      "stderr": "sd: message update returned but original delivery binding is unverified (Err(SdError { kind: Failed, message: \"quipu /query failed (HTTP 400): {\\\"error\\\":\\\"GRAPH ?g would omit graphs stored in routed owner files; name the graphs it may range with FROM NAMED, or bind the variable with VALUES in the same group\\\"}\", details: Some(Object {\"http_status\": Number(400)}) })); do not assume delivery\n"
+    },
+    {
+      "argv": [
+        "/usr/bin/sd",
+        "--quipu",
+        "http://127.0.0.1:57027",
+        "--graph",
+        "https://example.org/project/lab",
+        "--actor",
+        "lab",
+        "--json",
+        "msg",
+        "list",
+        "--to",
+        "lab-reader"
+      ],
+      "exit": 0,
+      "seconds": 0.04436786402948201,
+      "stdout": "[{\"about\":[],\"expires_at\":\"2026-12-27T23:00:00Z\",\"from\":\"lab\",\"id\":\"msg-00000000000000000001\",\"key\":null,\"kind\":\"note\",\"read_at\":null,\"sent_at\":\"2026-12-20T23:00:00Z\",\"text\":\"Synthetic central-1\",\"to\":\"lab-reader\"},{\"about\":[],\"expires_at\":\"2026-12-30T11:27:04Z\",\"from\":\"lab\",\"id\":\"msg-15c02e24cc490f1ef9d6\",\"key\":\"owned-1\",\"kind\":\"note\",\"read_at\":null,\"sent_at\":\"2026-12-23T11:27:04Z\",\"text\":\"Synthetic owned-1\",\"to\":\"lab-reader\"},{\"about\":[],\"expires_at\":\"2026-12-30T11:27:05Z\",\"from\":\"lab\",\"id\":\"msg-6b9825161fa74a486d82\",\"key\":\"owned-2\",\"kind\":\"note\",\"read_at\":null,\"sent_at\":\"2026-12-23T11:27:05Z\",\"text\":\"Synthetic owned-2\",\"to\":\"lab-reader\"}]\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "/usr/bin/sd",
+        "--quipu",
+        "http://127.0.0.1:52107",
+        "--graph",
+        "https://example.org/project/lab",
+        "--actor",
+        "lab",
+        "--json",
+        "msg",
+        "list",
+        "--to",
+        "lab-reader"
+      ],
+      "exit": 0,
+      "seconds": 0.11405660200398415,
+      "stdout": "[{\"about\":[],\"expires_at\":\"2026-12-27T23:00:00Z\",\"from\":\"lab\",\"id\":\"msg-00000000000000000001\",\"key\":null,\"kind\":\"note\",\"read_at\":null,\"sent_at\":\"2026-12-20T23:00:00Z\",\"text\":\"Synthetic central-1\",\"to\":\"lab-reader\"},{\"about\":[],\"expires_at\":\"2026-12-30T11:27:05Z\",\"from\":\"lab\",\"id\":\"msg-15c02e24cc490f1ef9d6\",\"key\":\"owned-1\",\"kind\":\"note\",\"read_at\":null,\"sent_at\":\"2026-12-23T11:27:05Z\",\"text\":\"Synthetic owned-1\",\"to\":\"lab-reader\"},{\"about\":[],\"expires_at\":\"2026-12-30T11:27:05Z\",\"from\":\"lab\",\"id\":\"msg-6b9825161fa74a486d82\",\"key\":\"owned-2\",\"kind\":\"note\",\"read_at\":null,\"sent_at\":\"2026-12-23T11:27:05Z\",\"text\":\"Synthetic owned-2\",\"to\":\"lab-reader\"}]\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "/usr/bin/sd",
+        "--quipu",
+        "http://127.0.0.1:57027",
+        "--graph",
+        "https://example.org/project/lab",
+        "--actor",
+        "lab",
+        "--json",
+        "msg",
+        "list",
+        "--unread",
+        "--to",
+        "lab-reader"
+      ],
+      "exit": 0,
+      "seconds": 0.042447582934983075,
+      "stdout": "[{\"about\":[],\"expires_at\":\"2026-12-27T23:00:00Z\",\"from\":\"lab\",\"id\":\"msg-00000000000000000001\",\"key\":null,\"kind\":\"note\",\"read_at\":null,\"sent_at\":\"2026-12-20T23:00:00Z\",\"text\":\"Synthetic central-1\",\"to\":\"lab-reader\"},{\"about\":[],\"expires_at\":\"2026-12-30T11:27:04Z\",\"from\":\"lab\",\"id\":\"msg-15c02e24cc490f1ef9d6\",\"key\":\"owned-1\",\"kind\":\"note\",\"read_at\":null,\"sent_at\":\"2026-12-23T11:27:04Z\",\"text\":\"Synthetic owned-1\",\"to\":\"lab-reader\"},{\"about\":[],\"expires_at\":\"2026-12-30T11:27:05Z\",\"from\":\"lab\",\"id\":\"msg-6b9825161fa74a486d82\",\"key\":\"owned-2\",\"kind\":\"note\",\"read_at\":null,\"sent_at\":\"2026-12-23T11:27:05Z\",\"text\":\"Synthetic owned-2\",\"to\":\"lab-reader\"}]\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "/usr/bin/sd",
+        "--quipu",
+        "http://127.0.0.1:52107",
+        "--graph",
+        "https://example.org/project/lab",
+        "--actor",
+        "lab",
+        "--json",
+        "msg",
+        "list",
+        "--unread",
+        "--to",
+        "lab-reader"
+      ],
+      "exit": 0,
+      "seconds": 0.10080506198573858,
+      "stdout": "[{\"about\":[],\"expires_at\":\"2026-12-27T23:00:00Z\",\"from\":\"lab\",\"id\":\"msg-00000000000000000001\",\"key\":null,\"kind\":\"note\",\"read_at\":null,\"sent_at\":\"2026-12-20T23:00:00Z\",\"text\":\"Synthetic central-1\",\"to\":\"lab-reader\"},{\"about\":[],\"expires_at\":\"2026-12-30T11:27:05Z\",\"from\":\"lab\",\"id\":\"msg-15c02e24cc490f1ef9d6\",\"key\":\"owned-1\",\"kind\":\"note\",\"read_at\":null,\"sent_at\":\"2026-12-23T11:27:05Z\",\"text\":\"Synthetic owned-1\",\"to\":\"lab-reader\"},{\"about\":[],\"expires_at\":\"2026-12-30T11:27:05Z\",\"from\":\"lab\",\"id\":\"msg-6b9825161fa74a486d82\",\"key\":\"owned-2\",\"kind\":\"note\",\"read_at\":null,\"sent_at\":\"2026-12-23T11:27:05Z\",\"text\":\"Synthetic owned-2\",\"to\":\"lab-reader\"}]\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "/usr/bin/sd",
+        "--quipu",
+        "http://127.0.0.1:57027",
+        "--graph",
+        "https://example.org/project/lab",
+        "--actor",
+        "lab",
+        "--json",
+        "msg",
+        "list",
+        "--unread",
+        "--to",
+        "lab-reader",
+        "--ttl",
+        "0",
+        "--weeks",
+        "3"
+      ],
+      "exit": 0,
+      "seconds": 0.05400032096076757,
+      "stdout": "[{\"about\":[],\"expires_at\":\"2026-12-27T23:00:00Z\",\"from\":\"lab\",\"id\":\"msg-00000000000000000001\",\"key\":null,\"kind\":\"note\",\"read_at\":null,\"sent_at\":\"2026-12-20T23:00:00Z\",\"text\":\"Synthetic central-1\",\"to\":\"lab-reader\"},{\"about\":[],\"expires_at\":\"2026-12-30T11:27:04Z\",\"from\":\"lab\",\"id\":\"msg-15c02e24cc490f1ef9d6\",\"key\":\"owned-1\",\"kind\":\"note\",\"read_at\":null,\"sent_at\":\"2026-12-23T11:27:04Z\",\"text\":\"Synthetic owned-1\",\"to\":\"lab-reader\"},{\"about\":[],\"expires_at\":\"2026-12-30T11:27:05Z\",\"from\":\"lab\",\"id\":\"msg-6b9825161fa74a486d82\",\"key\":\"owned-2\",\"kind\":\"note\",\"read_at\":null,\"sent_at\":\"2026-12-23T11:27:05Z\",\"text\":\"Synthetic owned-2\",\"to\":\"lab-reader\"}]\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "/usr/bin/sd",
+        "--quipu",
+        "http://127.0.0.1:52107",
+        "--graph",
+        "https://example.org/project/lab",
+        "--actor",
+        "lab",
+        "--json",
+        "msg",
+        "list",
+        "--unread",
+        "--to",
+        "lab-reader",
+        "--ttl",
+        "0",
+        "--weeks",
+        "3"
+      ],
+      "exit": 0,
+      "seconds": 0.12984105804935098,
+      "stdout": "[{\"about\":[],\"expires_at\":\"2026-12-27T23:00:00Z\",\"from\":\"lab\",\"id\":\"msg-00000000000000000001\",\"key\":null,\"kind\":\"note\",\"read_at\":null,\"sent_at\":\"2026-12-20T23:00:00Z\",\"text\":\"Synthetic central-1\",\"to\":\"lab-reader\"},{\"about\":[],\"expires_at\":\"2026-12-30T11:27:05Z\",\"from\":\"lab\",\"id\":\"msg-15c02e24cc490f1ef9d6\",\"key\":\"owned-1\",\"kind\":\"note\",\"read_at\":null,\"sent_at\":\"2026-12-23T11:27:05Z\",\"text\":\"Synthetic owned-1\",\"to\":\"lab-reader\"},{\"about\":[],\"expires_at\":\"2026-12-30T11:27:05Z\",\"from\":\"lab\",\"id\":\"msg-6b9825161fa74a486d82\",\"key\":\"owned-2\",\"kind\":\"note\",\"read_at\":null,\"sent_at\":\"2026-12-23T11:27:05Z\",\"text\":\"Synthetic owned-2\",\"to\":\"lab-reader\"}]\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "/usr/bin/sd",
+        "--quipu",
+        "http://127.0.0.1:57027",
+        "--graph",
+        "https://example.org/project/lab",
+        "--actor",
+        "lab",
+        "--json",
+        "msg",
+        "list"
+      ],
+      "exit": 0,
+      "seconds": 0.06125357106793672,
+      "stdout": "[{\"about\":[],\"expires_at\":\"2026-12-27T23:00:00Z\",\"from\":\"lab\",\"id\":\"msg-00000000000000000001\",\"key\":null,\"kind\":\"note\",\"read_at\":null,\"sent_at\":\"2026-12-20T23:00:00Z\",\"text\":\"Synthetic central-1\",\"to\":\"lab-reader\"},{\"about\":[],\"expires_at\":\"2026-12-30T11:27:04Z\",\"from\":\"lab\",\"id\":\"msg-15c02e24cc490f1ef9d6\",\"key\":\"owned-1\",\"kind\":\"note\",\"read_at\":null,\"sent_at\":\"2026-12-23T11:27:04Z\",\"text\":\"Synthetic owned-1\",\"to\":\"lab-reader\"},{\"about\":[],\"expires_at\":\"2026-12-30T11:27:05Z\",\"from\":\"lab\",\"id\":\"msg-6b9825161fa74a486d82\",\"key\":\"owned-2\",\"kind\":\"note\",\"read_at\":null,\"sent_at\":\"2026-12-23T11:27:05Z\",\"text\":\"Synthetic owned-2\",\"to\":\"lab-reader\"}]\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "/usr/bin/sd",
+        "--quipu",
+        "http://127.0.0.1:52107",
+        "--graph",
+        "https://example.org/project/lab",
+        "--actor",
+        "lab",
+        "--json",
+        "msg",
+        "list"
+      ],
+      "exit": 0,
+      "seconds": 0.11339283094275743,
+      "stdout": "[{\"about\":[],\"expires_at\":\"2026-12-27T23:00:00Z\",\"from\":\"lab\",\"id\":\"msg-00000000000000000001\",\"key\":null,\"kind\":\"note\",\"read_at\":null,\"sent_at\":\"2026-12-20T23:00:00Z\",\"text\":\"Synthetic central-1\",\"to\":\"lab-reader\"},{\"about\":[],\"expires_at\":\"2026-12-30T11:27:05Z\",\"from\":\"lab\",\"id\":\"msg-15c02e24cc490f1ef9d6\",\"key\":\"owned-1\",\"kind\":\"note\",\"read_at\":null,\"sent_at\":\"2026-12-23T11:27:05Z\",\"text\":\"Synthetic owned-1\",\"to\":\"lab-reader\"},{\"about\":[],\"expires_at\":\"2026-12-30T11:27:05Z\",\"from\":\"lab\",\"id\":\"msg-6b9825161fa74a486d82\",\"key\":\"owned-2\",\"kind\":\"note\",\"read_at\":null,\"sent_at\":\"2026-12-23T11:27:05Z\",\"text\":\"Synthetic owned-2\",\"to\":\"lab-reader\"}]\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "/usr/bin/sd",
+        "--quipu",
+        "http://127.0.0.1:57027",
+        "--graph",
+        "https://example.org/project/lab",
+        "--actor",
+        "lab",
+        "--json",
+        "msg",
+        "inbox",
+        "--to",
+        "lab-reader"
+      ],
+      "exit": 0,
+      "seconds": 0.02992952393833548,
+      "stdout": "{\"has_more\":false,\"messages\":[{\"about\":[],\"from\":\"lab\",\"id\":\"msg-00000000000000000001\",\"key\":null,\"kind\":\"note\",\"read_at\":null,\"sent_at\":\"2026-12-20T23:00:00Z\",\"text\":\"Synthetic central-1\",\"to\":\"lab-reader\",\"window\":\"https://example.org/project/lab/messages/2026-W51\"},{\"about\":[],\"from\":\"lab\",\"id\":\"msg-15c02e24cc490f1ef9d6\",\"key\":\"owned-1\",\"kind\":\"note\",\"read_at\":null,\"sent_at\":\"2026-12-23T11:27:04Z\",\"text\":\"Synthetic owned-1\",\"to\":\"lab-reader\",\"window\":\"https://example.org/project/lab/messages/2026-W52\"},{\"about\":[],\"from\":\"lab\",\"id\":\"msg-6b9825161fa74a486d82\",\"key\":\"owned-2\",\"kind\":\"note\",\"read_at\":null,\"sent_at\":\"2026-12-23T11:27:05Z\",\"text\":\"Synthetic owned-2\",\"to\":\"lab-reader\",\"window\":\"https://example.org/project/lab/messages/2026-W52\"}],\"returned\":3,\"since\":\"2026-12-16T11:27:07Z\",\"to\":\"lab-reader\",\"total\":3,\"windows\":[\"https://example.org/project/lab/messages/2026-W52\",\"https://example.org/project/lab/messages/2026-W51\"]}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "/usr/bin/sd",
+        "--quipu",
+        "http://127.0.0.1:52107",
+        "--graph",
+        "https://example.org/project/lab",
+        "--actor",
+        "lab",
+        "--json",
+        "msg",
+        "inbox",
+        "--to",
+        "lab-reader"
+      ],
+      "exit": 0,
+      "seconds": 0.0837782109156251,
+      "stdout": "{\"has_more\":false,\"messages\":[{\"about\":[],\"from\":\"lab\",\"id\":\"msg-00000000000000000001\",\"key\":null,\"kind\":\"note\",\"read_at\":null,\"sent_at\":\"2026-12-20T23:00:00Z\",\"text\":\"Synthetic central-1\",\"to\":\"lab-reader\",\"window\":\"https://example.org/project/lab/messages/2026-W51\"},{\"about\":[],\"from\":\"lab\",\"id\":\"msg-15c02e24cc490f1ef9d6\",\"key\":\"owned-1\",\"kind\":\"note\",\"read_at\":null,\"sent_at\":\"2026-12-23T11:27:05Z\",\"text\":\"Synthetic owned-1\",\"to\":\"lab-reader\",\"window\":\"https://example.org/project/lab/messages/2026-W52\"},{\"about\":[],\"from\":\"lab\",\"id\":\"msg-6b9825161fa74a486d82\",\"key\":\"owned-2\",\"kind\":\"note\",\"read_at\":null,\"sent_at\":\"2026-12-23T11:27:05Z\",\"text\":\"Synthetic owned-2\",\"to\":\"lab-reader\",\"window\":\"https://example.org/project/lab/messages/2026-W52\"}],\"returned\":3,\"since\":\"2026-12-16T11:27:07Z\",\"to\":\"lab-reader\",\"total\":3,\"windows\":[\"https://example.org/project/lab/messages/2026-W52\",\"https://example.org/project/lab/messages/2026-W51\"]}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "/usr/bin/sd",
+        "--quipu",
+        "http://127.0.0.1:57027",
+        "--graph",
+        "https://example.org/project/lab",
+        "--actor",
+        "lab",
+        "--json",
+        "msg",
+        "count",
+        "--to",
+        "lab-reader"
+      ],
+      "exit": 0,
+      "seconds": 0.04646512505132705,
+      "stdout": "{\"count\":3}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "/usr/bin/sd",
+        "--quipu",
+        "http://127.0.0.1:52107",
+        "--graph",
+        "https://example.org/project/lab",
+        "--actor",
+        "lab",
+        "--json",
+        "msg",
+        "count",
+        "--to",
+        "lab-reader"
+      ],
+      "exit": 0,
+      "seconds": 0.12069473089650273,
+      "stdout": "{\"count\":3}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "/usr/bin/sd",
+        "--quipu",
+        "http://127.0.0.1:57027",
+        "--graph",
+        "https://example.org/project/lab",
+        "--actor",
+        "lab",
+        "--json",
+        "msg",
+        "list",
+        "--to",
+        "lab-nobody"
+      ],
+      "exit": 0,
+      "seconds": 0.02416853595059365,
+      "stdout": "[]\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "/usr/bin/sd",
+        "--quipu",
+        "http://127.0.0.1:52107",
+        "--graph",
+        "https://example.org/project/lab",
+        "--actor",
+        "lab",
+        "--json",
+        "msg",
+        "list",
+        "--to",
+        "lab-nobody"
+      ],
+      "exit": 0,
+      "seconds": 0.06676717300433666,
+      "stdout": "[]\n",
+      "stderr": ""
+    }
+  ],
+  "requests": [
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?g ?m  WHERE { VALUES ?g { <https://example.org/project/lab/messages/2026-W52> } GRAPH ?g { ?m a <https://schema.org/Message> } }"
+      },
+      "status": 200,
+      "body": {
+        "count": 2,
+        "labels": null,
+        "rows": [
+          {
+            "g": "https://example.org/project/lab/messages/2026-W52",
+            "m": "https://seeds.local/message/msg-15c02e24cc490f1ef9d6"
+          },
+          {
+            "g": "https://example.org/project/lab/messages/2026-W52",
+            "m": "https://seeds.local/message/msg-6b9825161fa74a486d82"
+          }
+        ],
+        "truncated": false,
+        "variables": [
+          "g",
+          "m"
+        ]
+      },
+      "seconds": 0.006856732070446014,
+      "request_headers": {},
+      "substring_index": null
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?g ?m  WHERE { VALUES ?g { <https://example.org/project/lab/messages/2026-W52> } GRAPH ?g { ?m a <https://schema.org/Message> } }"
+      },
+      "status": 200,
+      "body": {
+        "count": 2,
+        "labels": null,
+        "rows": [
+          {
+            "g": "https://example.org/project/lab/messages/2026-W52",
+            "m": "https://seeds.local/message/msg-15c02e24cc490f1ef9d6"
+          },
+          {
+            "g": "https://example.org/project/lab/messages/2026-W52",
+            "m": "https://seeds.local/message/msg-6b9825161fa74a486d82"
+          }
+        ],
+        "truncated": false,
+        "variables": [
+          "g",
+          "m"
+        ]
+      },
+      "seconds": 0.025793761014938354,
+      "request_headers": {},
+      "substring_index": null
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?g ?m FROM NAMED <https://example.org/project/lab/messages/2026-W52> WHERE { VALUES ?g { <https://example.org/project/lab/messages/2026-W52> } GRAPH ?g { ?m a <https://schema.org/Message> } }"
+      },
+      "status": 200,
+      "body": {
+        "count": 2,
+        "labels": null,
+        "rows": [
+          {
+            "g": "https://example.org/project/lab/messages/2026-W52",
+            "m": "https://seeds.local/message/msg-15c02e24cc490f1ef9d6"
+          },
+          {
+            "g": "https://example.org/project/lab/messages/2026-W52",
+            "m": "https://seeds.local/message/msg-6b9825161fa74a486d82"
+          }
+        ],
+        "truncated": false,
+        "variables": [
+          "g",
+          "m"
+        ]
+      },
+      "seconds": 0.006625773035921156,
+      "request_headers": {},
+      "substring_index": null
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?g ?m FROM NAMED <https://example.org/project/lab/messages/2026-W52> WHERE { VALUES ?g { <https://example.org/project/lab/messages/2026-W52> } GRAPH ?g { ?m a <https://schema.org/Message> } }"
+      },
+      "status": 200,
+      "body": {
+        "count": 2,
+        "labels": null,
+        "rows": [
+          {
+            "g": "https://example.org/project/lab/messages/2026-W52",
+            "m": "https://seeds.local/message/msg-15c02e24cc490f1ef9d6"
+          },
+          {
+            "g": "https://example.org/project/lab/messages/2026-W52",
+            "m": "https://seeds.local/message/msg-6b9825161fa74a486d82"
+          }
+        ],
+        "truncated": false,
+        "variables": [
+          "g",
+          "m"
+        ]
+      },
+      "seconds": 0.019347849069163203,
+      "request_headers": {},
+      "substring_index": null
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?g ?m  WHERE { VALUES ?g { <https://example.org/project/lab/messages/2026-W51> } GRAPH ?g { ?m a <https://schema.org/Message> } }"
+      },
+      "status": 200,
+      "body": {
+        "count": 1,
+        "labels": null,
+        "rows": [
+          {
+            "g": "https://example.org/project/lab/messages/2026-W51",
+            "m": "https://seeds.local/message/msg-00000000000000000001"
+          }
+        ],
+        "truncated": false,
+        "variables": [
+          "g",
+          "m"
+        ]
+      },
+      "seconds": 0.005775840952992439,
+      "request_headers": {},
+      "substring_index": null
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?g ?m  WHERE { VALUES ?g { <https://example.org/project/lab/messages/2026-W51> } GRAPH ?g { ?m a <https://schema.org/Message> } }"
+      },
+      "status": 200,
+      "body": {
+        "count": 1,
+        "labels": null,
+        "rows": [
+          {
+            "g": "https://example.org/project/lab/messages/2026-W51",
+            "m": "https://seeds.local/message/msg-00000000000000000001"
+          }
+        ],
+        "truncated": false,
+        "variables": [
+          "g",
+          "m"
+        ]
+      },
+      "seconds": 0.008035982958972454,
+      "request_headers": {},
+      "substring_index": null
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?g ?m FROM NAMED <https://example.org/project/lab/messages/2026-W51> WHERE { VALUES ?g { <https://example.org/project/lab/messages/2026-W51> } GRAPH ?g { ?m a <https://schema.org/Message> } }"
+      },
+      "status": 200,
+      "body": {
+        "count": 1,
+        "labels": null,
+        "rows": [
+          {
+            "g": "https://example.org/project/lab/messages/2026-W51",
+            "m": "https://seeds.local/message/msg-00000000000000000001"
+          }
+        ],
+        "truncated": false,
+        "variables": [
+          "g",
+          "m"
+        ]
+      },
+      "seconds": 0.007981954026035964,
+      "request_headers": {},
+      "substring_index": null
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?g ?m FROM NAMED <https://example.org/project/lab/messages/2026-W51> WHERE { VALUES ?g { <https://example.org/project/lab/messages/2026-W51> } GRAPH ?g { ?m a <https://schema.org/Message> } }"
+      },
+      "status": 200,
+      "body": {
+        "count": 1,
+        "labels": null,
+        "rows": [
+          {
+            "g": "https://example.org/project/lab/messages/2026-W51",
+            "m": "https://seeds.local/message/msg-00000000000000000001"
+          }
+        ],
+        "truncated": false,
+        "variables": [
+          "g",
+          "m"
+        ]
+      },
+      "seconds": 0.007715812069363892,
+      "request_headers": {},
+      "substring_index": null
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?g ?m  WHERE { VALUES ?g { <https://example.org/project/lab/messages/2026-W52> <https://example.org/project/lab/messages/2026-W51> } GRAPH ?g { ?m a <https://schema.org/Message> } }"
+      },
+      "status": 200,
+      "body": {
+        "count": 3,
+        "labels": null,
+        "rows": [
+          {
+            "g": "https://example.org/project/lab/messages/2026-W52",
+            "m": "https://seeds.local/message/msg-15c02e24cc490f1ef9d6"
+          },
+          {
+            "g": "https://example.org/project/lab/messages/2026-W52",
+            "m": "https://seeds.local/message/msg-6b9825161fa74a486d82"
+          },
+          {
+            "g": "https://example.org/project/lab/messages/2026-W51",
+            "m": "https://seeds.local/message/msg-00000000000000000001"
+          }
+        ],
+        "truncated": false,
+        "variables": [
+          "g",
+          "m"
+        ]
+      },
+      "seconds": 0.006075490033254027,
+      "request_headers": {},
+      "substring_index": null
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?g ?m  WHERE { VALUES ?g { <https://example.org/project/lab/messages/2026-W52> <https://example.org/project/lab/messages/2026-W51> } GRAPH ?g { ?m a <https://schema.org/Message> } }"
+      },
+      "status": 200,
+      "body": {
+        "count": 3,
+        "labels": null,
+        "rows": [
+          {
+            "g": "https://example.org/project/lab/messages/2026-W52",
+            "m": "https://seeds.local/message/msg-15c02e24cc490f1ef9d6"
+          },
+          {
+            "g": "https://example.org/project/lab/messages/2026-W52",
+            "m": "https://seeds.local/message/msg-6b9825161fa74a486d82"
+          },
+          {
+            "g": "https://example.org/project/lab/messages/2026-W51",
+            "m": "https://seeds.local/message/msg-00000000000000000001"
+          }
+        ],
+        "truncated": false,
+        "variables": [
+          "g",
+          "m"
+        ]
+      },
+      "seconds": 0.02180358092300594,
+      "request_headers": {},
+      "substring_index": null
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?g ?m FROM NAMED <https://example.org/project/lab/messages/2026-W52> FROM NAMED <https://example.org/project/lab/messages/2026-W51> WHERE { VALUES ?g { <https://example.org/project/lab/messages/2026-W52> <https://example.org/project/lab/messages/2026-W51> } GRAPH ?g { ?m a <https://schema.org/Message> } }"
+      },
+      "status": 200,
+      "body": {
+        "count": 3,
+        "labels": null,
+        "rows": [
+          {
+            "g": "https://example.org/project/lab/messages/2026-W52",
+            "m": "https://seeds.local/message/msg-15c02e24cc490f1ef9d6"
+          },
+          {
+            "g": "https://example.org/project/lab/messages/2026-W52",
+            "m": "https://seeds.local/message/msg-6b9825161fa74a486d82"
+          },
+          {
+            "g": "https://example.org/project/lab/messages/2026-W51",
+            "m": "https://seeds.local/message/msg-00000000000000000001"
+          }
+        ],
+        "truncated": false,
+        "variables": [
+          "g",
+          "m"
+        ]
+      },
+      "seconds": 0.007410643040202558,
+      "request_headers": {},
+      "substring_index": null
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?g ?m FROM NAMED <https://example.org/project/lab/messages/2026-W52> FROM NAMED <https://example.org/project/lab/messages/2026-W51> WHERE { VALUES ?g { <https://example.org/project/lab/messages/2026-W52> <https://example.org/project/lab/messages/2026-W51> } GRAPH ?g { ?m a <https://schema.org/Message> } }"
+      },
+      "status": 200,
+      "body": {
+        "count": 3,
+        "labels": null,
+        "rows": [
+          {
+            "g": "https://example.org/project/lab/messages/2026-W52",
+            "m": "https://seeds.local/message/msg-15c02e24cc490f1ef9d6"
+          },
+          {
+            "g": "https://example.org/project/lab/messages/2026-W52",
+            "m": "https://seeds.local/message/msg-6b9825161fa74a486d82"
+          },
+          {
+            "g": "https://example.org/project/lab/messages/2026-W51",
+            "m": "https://seeds.local/message/msg-00000000000000000001"
+          }
+        ],
+        "truncated": false,
+        "variables": [
+          "g",
+          "m"
+        ]
+      },
+      "seconds": 0.02558881905861199,
+      "request_headers": {},
+      "substring_index": null
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?g ?m  WHERE { VALUES ?g { <https://example.org/project/lab#lab-empty> } GRAPH ?g { ?m a <https://schema.org/Message> } }"
+      },
+      "status": 200,
+      "body": {
+        "count": 0,
+        "labels": null,
+        "rows": [],
+        "truncated": false,
+        "variables": [
+          "g",
+          "m"
+        ]
+      },
+      "seconds": 0.005263194907456636,
+      "request_headers": {},
+      "substring_index": null
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?g ?m  WHERE { VALUES ?g { <https://example.org/project/lab#lab-empty> } GRAPH ?g { ?m a <https://schema.org/Message> } }"
+      },
+      "status": 200,
+      "body": {
+        "count": 0,
+        "labels": null,
+        "rows": [],
+        "truncated": false,
+        "variables": [
+          "g",
+          "m"
+        ]
+      },
+      "seconds": 0.018845913000404835,
+      "request_headers": {},
+      "substring_index": null
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?g ?m FROM NAMED <https://example.org/project/lab#lab-empty> WHERE { VALUES ?g { <https://example.org/project/lab#lab-empty> } GRAPH ?g { ?m a <https://schema.org/Message> } }"
+      },
+      "status": 200,
+      "body": {
+        "count": 0,
+        "labels": null,
+        "rows": [],
+        "truncated": false,
+        "variables": [
+          "g",
+          "m"
+        ]
+      },
+      "seconds": 0.004797108005732298,
+      "request_headers": {},
+      "substring_index": null
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?g ?m FROM NAMED <https://example.org/project/lab#lab-empty> WHERE { VALUES ?g { <https://example.org/project/lab#lab-empty> } GRAPH ?g { ?m a <https://schema.org/Message> } }"
+      },
+      "status": 200,
+      "body": {
+        "count": 0,
+        "labels": null,
+        "rows": [],
+        "truncated": false,
+        "variables": [
+          "g",
+          "m"
+        ]
+      },
+      "seconds": 0.022566079045645893,
+      "request_headers": {},
+      "substring_index": null
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?g ?m  WHERE { VALUES ?g { <https://example.org/project/lab/messages/2026-W50> } GRAPH ?g { ?m a <https://schema.org/Message> } }"
+      },
+      "status": 200,
+      "body": {
+        "count": 0,
+        "labels": null,
+        "rows": [],
+        "truncated": false,
+        "variables": [
+          "g",
+          "m"
+        ]
+      },
+      "seconds": 0.005465451045893133,
+      "request_headers": {},
+      "substring_index": null
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?g ?m  WHERE { VALUES ?g { <https://example.org/project/lab/messages/2026-W50> } GRAPH ?g { ?m a <https://schema.org/Message> } }"
+      },
+      "status": 200,
+      "body": {
+        "count": 0,
+        "labels": null,
+        "rows": [],
+        "truncated": false,
+        "variables": [
+          "g",
+          "m"
+        ]
+      },
+      "seconds": 0.00625421991571784,
+      "request_headers": {},
+      "substring_index": null
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?g ?m FROM NAMED <https://example.org/project/lab/messages/2026-W50> WHERE { VALUES ?g { <https://example.org/project/lab/messages/2026-W50> } GRAPH ?g { ?m a <https://schema.org/Message> } }"
+      },
+      "status": 200,
+      "body": {
+        "count": 0,
+        "labels": null,
+        "rows": [],
+        "truncated": false,
+        "variables": [
+          "g",
+          "m"
+        ]
+      },
+      "seconds": 0.007002294063568115,
+      "request_headers": {},
+      "substring_index": null
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?g ?m FROM NAMED <https://example.org/project/lab/messages/2026-W50> WHERE { VALUES ?g { <https://example.org/project/lab/messages/2026-W50> } GRAPH ?g { ?m a <https://schema.org/Message> } }"
+      },
+      "status": 200,
+      "body": {
+        "count": 0,
+        "labels": null,
+        "rows": [],
+        "truncated": false,
+        "variables": [
+          "g",
+          "m"
+        ]
+      },
+      "seconds": 0.008183561963960528,
+      "request_headers": {},
+      "substring_index": null
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?g ?m  WHERE { VALUES ?g { <https://example.org/project/lab/messages/2026-W52> <https://example.org/project/lab/messages/2026-W51> <https://example.org/project/lab#lab-empty> <https://example.org/project/lab/messages/2026-W50> } GRAPH ?g { ?m a <https://schema.org/Message> } }"
+      },
+      "status": 200,
+      "body": {
+        "count": 3,
+        "labels": null,
+        "rows": [
+          {
+            "g": "https://example.org/project/lab/messages/2026-W52",
+            "m": "https://seeds.local/message/msg-15c02e24cc490f1ef9d6"
+          },
+          {
+            "g": "https://example.org/project/lab/messages/2026-W52",
+            "m": "https://seeds.local/message/msg-6b9825161fa74a486d82"
+          },
+          {
+            "g": "https://example.org/project/lab/messages/2026-W51",
+            "m": "https://seeds.local/message/msg-00000000000000000001"
+          }
+        ],
+        "truncated": false,
+        "variables": [
+          "g",
+          "m"
+        ]
+      },
+      "seconds": 0.005939788999967277,
+      "request_headers": {},
+      "substring_index": null
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?g ?m  WHERE { VALUES ?g { <https://example.org/project/lab/messages/2026-W52> <https://example.org/project/lab/messages/2026-W51> <https://example.org/project/lab#lab-empty> <https://example.org/project/lab/messages/2026-W50> } GRAPH ?g { ?m a <https://schema.org/Message> } }"
+      },
+      "status": 200,
+      "body": {
+        "count": 3,
+        "labels": null,
+        "rows": [
+          {
+            "g": "https://example.org/project/lab/messages/2026-W52",
+            "m": "https://seeds.local/message/msg-15c02e24cc490f1ef9d6"
+          },
+          {
+            "g": "https://example.org/project/lab/messages/2026-W52",
+            "m": "https://seeds.local/message/msg-6b9825161fa74a486d82"
+          },
+          {
+            "g": "https://example.org/project/lab/messages/2026-W51",
+            "m": "https://seeds.local/message/msg-00000000000000000001"
+          }
+        ],
+        "truncated": false,
+        "variables": [
+          "g",
+          "m"
+        ]
+      },
+      "seconds": 0.02400198800023645,
+      "request_headers": {},
+      "substring_index": null
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?g ?m FROM NAMED <https://example.org/project/lab/messages/2026-W52> FROM NAMED <https://example.org/project/lab/messages/2026-W51> FROM NAMED <https://example.org/project/lab#lab-empty> FROM NAMED <https://example.org/project/lab/messages/2026-W50> WHERE { VALUES ?g { <https://example.org/project/lab/messages/2026-W52> <https://example.org/project/lab/messages/2026-W51> <https://example.org/project/lab#lab-empty> <https://example.org/project/lab/messages/2026-W50> } GRAPH ?g { ?m a <https://schema.org/Message> } }"
+      },
+      "status": 200,
+      "body": {
+        "count": 3,
+        "labels": null,
+        "rows": [
+          {
+            "g": "https://example.org/project/lab/messages/2026-W52",
+            "m": "https://seeds.local/message/msg-15c02e24cc490f1ef9d6"
+          },
+          {
+            "g": "https://example.org/project/lab/messages/2026-W52",
+            "m": "https://seeds.local/message/msg-6b9825161fa74a486d82"
+          },
+          {
+            "g": "https://example.org/project/lab/messages/2026-W51",
+            "m": "https://seeds.local/message/msg-00000000000000000001"
+          }
+        ],
+        "truncated": false,
+        "variables": [
+          "g",
+          "m"
+        ]
+      },
+      "seconds": 0.005641396972350776,
+      "request_headers": {},
+      "substring_index": null
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?g ?m FROM NAMED <https://example.org/project/lab/messages/2026-W52> FROM NAMED <https://example.org/project/lab/messages/2026-W51> FROM NAMED <https://example.org/project/lab#lab-empty> FROM NAMED <https://example.org/project/lab/messages/2026-W50> WHERE { VALUES ?g { <https://example.org/project/lab/messages/2026-W52> <https://example.org/project/lab/messages/2026-W51> <https://example.org/project/lab#lab-empty> <https://example.org/project/lab/messages/2026-W50> } GRAPH ?g { ?m a <https://schema.org/Message> } }"
+      },
+      "status": 200,
+      "body": {
+        "count": 3,
+        "labels": null,
+        "rows": [
+          {
+            "g": "https://example.org/project/lab/messages/2026-W52",
+            "m": "https://seeds.local/message/msg-15c02e24cc490f1ef9d6"
+          },
+          {
+            "g": "https://example.org/project/lab/messages/2026-W52",
+            "m": "https://seeds.local/message/msg-6b9825161fa74a486d82"
+          },
+          {
+            "g": "https://example.org/project/lab/messages/2026-W51",
+            "m": "https://seeds.local/message/msg-00000000000000000001"
+          }
+        ],
+        "truncated": false,
+        "variables": [
+          "g",
+          "m"
+        ]
+      },
+      "seconds": 0.03604371310211718,
+      "request_headers": {},
+      "substring_index": null
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?g ?m WHERE { GRAPH <https://example.org/project/lab/messages/2026-W52> { ?m a <https://schema.org/Message> } BIND(<https://example.org/project/lab/messages/2026-W52> AS ?g) }"
+      },
+      "status": 200,
+      "body": {
+        "count": 2,
+        "labels": null,
+        "rows": [
+          {
+            "g": "https://example.org/project/lab/messages/2026-W52",
+            "m": "https://seeds.local/message/msg-15c02e24cc490f1ef9d6"
+          },
+          {
+            "g": "https://example.org/project/lab/messages/2026-W52",
+            "m": "https://seeds.local/message/msg-6b9825161fa74a486d82"
+          }
+        ],
+        "truncated": false,
+        "variables": [
+          "g",
+          "m"
+        ]
+      },
+      "seconds": 0.0048462210688740015,
+      "request_headers": {},
+      "substring_index": null
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?g ?m WHERE { GRAPH <https://example.org/project/lab/messages/2026-W52> { ?m a <https://schema.org/Message> } BIND(<https://example.org/project/lab/messages/2026-W52> AS ?g) }"
+      },
+      "status": 200,
+      "body": {
+        "count": 2,
+        "labels": null,
+        "rows": [
+          {
+            "g": "https://example.org/project/lab/messages/2026-W52",
+            "m": "https://seeds.local/message/msg-15c02e24cc490f1ef9d6"
+          },
+          {
+            "g": "https://example.org/project/lab/messages/2026-W52",
+            "m": "https://seeds.local/message/msg-6b9825161fa74a486d82"
+          }
+        ],
+        "truncated": false,
+        "variables": [
+          "g",
+          "m"
+        ]
+      },
+      "seconds": 0.01653280295431614,
+      "request_headers": {},
+      "substring_index": null
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?g ?m WHERE { GRAPH <https://example.org/project/lab/messages/2026-W51> { ?m a <https://schema.org/Message> } BIND(<https://example.org/project/lab/messages/2026-W51> AS ?g) }"
+      },
+      "status": 200,
+      "body": {
+        "count": 1,
+        "labels": null,
+        "rows": [
+          {
+            "g": "https://example.org/project/lab/messages/2026-W51",
+            "m": "https://seeds.local/message/msg-00000000000000000001"
+          }
+        ],
+        "truncated": false,
+        "variables": [
+          "g",
+          "m"
+        ]
+      },
+      "seconds": 0.004294047015719116,
+      "request_headers": {},
+      "substring_index": null
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?g ?m WHERE { GRAPH <https://example.org/project/lab/messages/2026-W51> { ?m a <https://schema.org/Message> } BIND(<https://example.org/project/lab/messages/2026-W51> AS ?g) }"
+      },
+      "status": 200,
+      "body": {
+        "count": 1,
+        "labels": null,
+        "rows": [
+          {
+            "g": "https://example.org/project/lab/messages/2026-W51",
+            "m": "https://seeds.local/message/msg-00000000000000000001"
+          }
+        ],
+        "truncated": false,
+        "variables": [
+          "g",
+          "m"
+        ]
+      },
+      "seconds": 0.0057138679549098015,
+      "request_headers": {},
+      "substring_index": null
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?g ?m WHERE { GRAPH <https://example.org/project/lab#lab-empty> { ?m a <https://schema.org/Message> } BIND(<https://example.org/project/lab#lab-empty> AS ?g) }"
+      },
+      "status": 200,
+      "body": {
+        "count": 0,
+        "labels": null,
+        "rows": [],
+        "truncated": false,
+        "variables": [
+          "g",
+          "m"
+        ]
+      },
+      "seconds": 0.005016303970478475,
+      "request_headers": {},
+      "substring_index": null
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?g ?m WHERE { GRAPH <https://example.org/project/lab#lab-empty> { ?m a <https://schema.org/Message> } BIND(<https://example.org/project/lab#lab-empty> AS ?g) }"
+      },
+      "status": 200,
+      "body": {
+        "count": 0,
+        "labels": null,
+        "rows": [],
+        "truncated": false,
+        "variables": [
+          "g",
+          "m"
+        ]
+      },
+      "seconds": 0.021093979012221098,
+      "request_headers": {},
+      "substring_index": null
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?g ?m WHERE { GRAPH <https://example.org/project/lab/messages/2026-W50> { ?m a <https://schema.org/Message> } BIND(<https://example.org/project/lab/messages/2026-W50> AS ?g) }"
+      },
+      "status": 200,
+      "body": {
+        "count": 0,
+        "labels": null,
+        "rows": [],
+        "truncated": false,
+        "variables": [
+          "g",
+          "m"
+        ]
+      },
+      "seconds": 0.006177796050906181,
+      "request_headers": {},
+      "substring_index": null
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?g ?m WHERE { GRAPH <https://example.org/project/lab/messages/2026-W50> { ?m a <https://schema.org/Message> } BIND(<https://example.org/project/lab/messages/2026-W50> AS ?g) }"
+      },
+      "status": 200,
+      "body": {
+        "count": 0,
+        "labels": null,
+        "rows": [],
+        "truncated": false,
+        "variables": [
+          "g",
+          "m"
+        ]
+      },
+      "seconds": 0.008319332962855697,
+      "request_headers": {},
+      "substring_index": null
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?g ?m FROM NAMED <https://example.org/project/lab/messages/2026-W52> FROM NAMED <https://example.org/project/lab/messages/2026-W51> FROM NAMED <https://example.org/project/lab#lab-empty> FROM NAMED <https://example.org/project/lab/messages/2026-W50> WHERE { GRAPH ?g { ?m a <https://schema.org/Message> } }"
+      },
+      "status": 200,
+      "body": {
+        "count": 3,
+        "labels": null,
+        "rows": [
+          {
+            "g": "https://example.org/project/lab/messages/2026-W52",
+            "m": "https://seeds.local/message/msg-15c02e24cc490f1ef9d6"
+          },
+          {
+            "g": "https://example.org/project/lab/messages/2026-W52",
+            "m": "https://seeds.local/message/msg-6b9825161fa74a486d82"
+          },
+          {
+            "g": "https://example.org/project/lab/messages/2026-W51",
+            "m": "https://seeds.local/message/msg-00000000000000000001"
+          }
+        ],
+        "truncated": false,
+        "variables": [
+          "g",
+          "m"
+        ]
+      },
+      "seconds": 0.005612254957668483,
+      "request_headers": {},
+      "substring_index": null
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?g ?m FROM NAMED <https://example.org/project/lab/messages/2026-W52> FROM NAMED <https://example.org/project/lab/messages/2026-W51> FROM NAMED <https://example.org/project/lab#lab-empty> FROM NAMED <https://example.org/project/lab/messages/2026-W50> WHERE { GRAPH ?g { ?m a <https://schema.org/Message> } }"
+      },
+      "status": 200,
+      "body": {
+        "count": 3,
+        "labels": null,
+        "rows": [
+          {
+            "g": "https://example.org/project/lab/messages/2026-W52",
+            "m": "https://seeds.local/message/msg-15c02e24cc490f1ef9d6"
+          },
+          {
+            "g": "https://example.org/project/lab/messages/2026-W52",
+            "m": "https://seeds.local/message/msg-6b9825161fa74a486d82"
+          },
+          {
+            "g": "https://example.org/project/lab/messages/2026-W51",
+            "m": "https://seeds.local/message/msg-00000000000000000001"
+          }
+        ],
+        "truncated": false,
+        "variables": [
+          "g",
+          "m"
+        ]
+      },
+      "seconds": 0.017752667074091733,
+      "request_headers": {},
+      "substring_index": null
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?g ?m WHERE { GRAPH ?g { ?m a <https://schema.org/Message> } }"
+      },
+      "status": 200,
+      "body": {
+        "count": 3,
+        "labels": null,
+        "rows": [
+          {
+            "g": "https://example.org/project/lab/messages/2026-W52",
+            "m": "https://seeds.local/message/msg-15c02e24cc490f1ef9d6"
+          },
+          {
+            "g": "https://example.org/project/lab/messages/2026-W52",
+            "m": "https://seeds.local/message/msg-6b9825161fa74a486d82"
+          },
+          {
+            "g": "https://example.org/project/lab/messages/2026-W51",
+            "m": "https://seeds.local/message/msg-00000000000000000001"
+          }
+        ],
+        "truncated": false,
+        "variables": [
+          "g",
+          "m"
+        ]
+      },
+      "seconds": 0.004353585070930421,
+      "request_headers": {},
+      "substring_index": null
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?g ?m WHERE { GRAPH ?g { ?m a <https://schema.org/Message> } }"
+      },
+      "status": 400,
+      "body": {
+        "error": "GRAPH ?g would omit graphs stored in routed owner files; name the graphs it may range with FROM NAMED, or bind the variable with VALUES in the same group"
+      },
+      "seconds": 0.002729133004322648,
+      "request_headers": {},
+      "substring_index": null
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?g ?m  WHERE { VALUES ?g { <https://example.org/project/lab/messages/2026-W52> } GRAPH ?g { ?m a <https://schema.org/Message> } }"
+      },
+      "status": 403,
+      "body": {
+        "error": "policy denied: composed read denied"
+      },
+      "seconds": 0.0028613590402528644,
+      "request_headers": {},
+      "substring_index": null
+    }
+  ],
+  "timings": {
+    "legacy": [],
+    "routed": []
+  },
+  "quipu_sha": "86ebd86c79bb2a00afdabf9eaaad70c8f91def3d",
+  "seeds": {
+    "branch": null,
+    "build": "release",
+    "commit": null,
+    "features": [
+      "native",
+      "shacl"
+    ],
+    "rust_version": null,
+    "target": "x86_64-linux",
+    "tool": "seeds",
+    "version": "0.45.0"
+  },
+  "graphs": {
+    "owned": "https://example.org/project/lab/messages/2026-W52",
+    "central": "https://example.org/project/lab/messages/2026-W51",
+    "owned_empty": "https://example.org/project/lab#lab-empty",
+    "central_empty": "https://example.org/project/lab/messages/2026-W50"
+  },
+  "server_versions": [
+    {
+      "features": {
+        "bundled-onnx": false,
+        "dev-tools": false,
+        "docgen": false,
+        "full": true,
+        "ha-read-profile": false,
+        "jemalloc": true,
+        "lancedb": false,
+        "mcp": true,
+        "merge-benchmark": false,
+        "onnx": true,
+        "owl": true,
+        "ownership-witness-s3": true,
+        "oxicompare": false,
+        "reactive-reasoner": true,
+        "remote": true,
+        "server": true,
+        "shacl": true
+      },
+      "git_dirty": false,
+      "git_sha": "86ebd86c79bb2a00afdabf9eaaad70c8f91def3d",
+      "read_contracts": [
+        "quipu.query/rdf-terms-v2",
+        "quipu-acquisition/v1",
+        "quipu-acquisition/composed-v1",
+        "quipu-eligibility/v1",
+        "quipu-entity-history/main-v1",
+        "quipu-entity-history/observation-v1"
+      ],
+      "routed_update_completion": {
+        "enabled": false,
+        "operation": "/update",
+        "request_contract": "quipu.knot-completion/v2",
+        "seal": "/update/seal",
+        "status": "/update/status",
+        "status_contract": "quipu.update-completion/v1"
+      },
+      "version": "0.19.28",
+      "write_contracts": [
+        "quipu.knot-completion/v1",
+        "quipu.knot-completion/v2",
+        "quipu.episode-addresses/v1",
+        "quipu.episode-strict-new/v1"
+      ]
+    },
+    {
+      "features": {
+        "bundled-onnx": false,
+        "dev-tools": false,
+        "docgen": false,
+        "full": true,
+        "ha-read-profile": false,
+        "jemalloc": true,
+        "lancedb": false,
+        "mcp": true,
+        "merge-benchmark": false,
+        "onnx": true,
+        "owl": true,
+        "ownership-witness-s3": true,
+        "oxicompare": false,
+        "reactive-reasoner": true,
+        "remote": true,
+        "server": true,
+        "shacl": true
+      },
+      "git_dirty": false,
+      "git_sha": "86ebd86c79bb2a00afdabf9eaaad70c8f91def3d",
+      "read_contracts": [
+        "quipu.query/rdf-terms-v2",
+        "quipu-acquisition/v1",
+        "quipu-acquisition/composed-v1",
+        "quipu-eligibility/v1",
+        "quipu-entity-history/main-v1",
+        "quipu-entity-history/observation-v1"
+      ],
+      "routed_update_completion": {
+        "enabled": true,
+        "operation": "/update",
+        "request_contract": "quipu.knot-completion/v2",
+        "seal": "/update/seal",
+        "status": "/update/status",
+        "status_contract": "quipu.update-completion/v1"
+      },
+      "version": "0.19.28",
+      "write_contracts": [
+        "quipu.knot-completion/v1",
+        "quipu.knot-completion/v2",
+        "quipu.episode-addresses/v1",
+        "quipu.episode-strict-new/v1"
+      ]
+    }
+  ],
+  "sends": [
+    {
+      "key": "owned-1",
+      "exit": 0,
+      "output": {
+        "about": [],
+        "from": "lab",
+        "id": "msg-15c02e24cc490f1ef9d6",
+        "key": "owned-1",
+        "kind": "note",
+        "read_at": null,
+        "sent_at": "2026-12-23T11:27:04Z",
+        "text": "Synthetic owned-1",
+        "to": "lab-reader",
+        "tx": 3,
+        "window": "https://example.org/project/lab/messages/2026-W52",
+        "written": true
+      }
+    },
+    {
+      "key": "owned-2",
+      "exit": 0,
+      "output": {
+        "about": [],
+        "from": "lab",
+        "id": "msg-6b9825161fa74a486d82",
+        "key": "owned-2",
+        "kind": "note",
+        "read_at": null,
+        "sent_at": "2026-12-23T11:27:05Z",
+        "text": "Synthetic owned-2",
+        "to": "lab-reader",
+        "tx": 6,
+        "window": "https://example.org/project/lab/messages/2026-W52",
+        "written": true
+      }
+    },
+    {
+      "key": "owned-1",
+      "exit": 8,
+      "output": {
+        "error": {
+          "code": "INDETERMINATE",
+          "message": "message update returned but original delivery binding is unverified (Err(SdError { kind: Failed, message: \"quipu /query failed (HTTP 400): {\\\"error\\\":\\\"GRAPH ?g would omit graphs stored in routed owner files; name the graphs it may range with FROM NAMED, or bind the variable with VALUES in the same group\\\"}\", details: Some(Object {\"http_status\": Number(400)}) })); do not assume delivery"
+        }
+      }
+    },
+    {
+      "key": "owned-2",
+      "exit": 8,
+      "output": {
+        "error": {
+          "code": "INDETERMINATE",
+          "message": "message update returned but original delivery binding is unverified (Err(SdError { kind: Failed, message: \"quipu /query failed (HTTP 400): {\\\"error\\\":\\\"GRAPH ?g would omit graphs stored in routed owner files; name the graphs it may range with FROM NAMED, or bind the variable with VALUES in the same group\\\"}\", details: Some(Object {\"http_status\": Number(400)}) })); do not assume delivery"
+        }
+      }
+    }
+  ],
+  "updates": [
+    {
+      "update": "INSERT DATA { GRAPH <https://example.org/project/lab/messages/2026-W51> { <https://seeds.local/message/msg-00000000000000000001> a <https://schema.org/Message> ; <https://schema.org/identifier> \"msg-00000000000000000001\" ; <http://www.w3.org/2000/01/rdf-schema#label> \"Synthetic central-1\" ; <https://schema.org/text> \"Synthetic central-1\" ; <https://schema.org/recipient> <https://seeds.local/principal/lab-reader> ; <https://schema.org/sender> <https://seeds.local/principal/lab> ; <https://seeds.local/ontology/messageKind> \"note\" ; <https://schema.org/dateSent> \"2026-12-20T23:00:00Z\"^^<http://www.w3.org/2001/XMLSchema#dateTime> } }",
+      "status": 200,
+      "body": "{\"asserted\":8,\"graphs\":[{\"asserted\":8,\"graph\":\"https://example.org/project/lab/messages/2026-W51\",\"retracted\":0,\"tx\":7}],\"retracted\":0,\"tx\":7}"
+    },
+    {
+      "update": "INSERT DATA { GRAPH <https://example.org/project/lab/messages/2026-W51> { <https://seeds.local/message/msg-00000000000000000001> a <https://schema.org/Message> ; <https://schema.org/identifier> \"msg-00000000000000000001\" ; <http://www.w3.org/2000/01/rdf-schema#label> \"Synthetic central-1\" ; <https://schema.org/text> \"Synthetic central-1\" ; <https://schema.org/recipient> <https://seeds.local/principal/lab-reader> ; <https://schema.org/sender> <https://seeds.local/principal/lab> ; <https://seeds.local/ontology/messageKind> \"note\" ; <https://schema.org/dateSent> \"2026-12-20T23:00:00Z\"^^<http://www.w3.org/2001/XMLSchema#dateTime> } }",
+      "status": 200,
+      "body": "{\"asserted\":8,\"graphs\":[{\"asserted\":8,\"graph\":\"https://example.org/project/lab/messages/2026-W51\",\"retracted\":0,\"tx\":1}],\"retracted\":0,\"tx\":1}"
+    }
+  ],
+  "message_ids": {
+    "central-1": "msg-00000000000000000001",
+    "owned-1": "msg-15c02e24cc490f1ef9d6",
+    "owned-2": "msg-6b9825161fa74a486d82"
+  },
+  "pairs": [
+    {
+      "name": "values_owned",
+      "query": "SELECT ?g ?m  WHERE { VALUES ?g { <https://example.org/project/lab/messages/2026-W52> } GRAPH ?g { ?m a <https://schema.org/Message> } }",
+      "expected": [
+        [
+          "https://example.org/project/lab/messages/2026-W52",
+          "msg-15c02e24cc490f1ef9d6"
+        ],
+        [
+          "https://example.org/project/lab/messages/2026-W52",
+          "msg-6b9825161fa74a486d82"
+        ]
+      ],
+      "single": {
+        "status": 200,
+        "body": {
+          "count": 2,
+          "labels": null,
+          "rows": [
+            {
+              "g": "https://example.org/project/lab/messages/2026-W52",
+              "m": "https://seeds.local/message/msg-15c02e24cc490f1ef9d6"
+            },
+            {
+              "g": "https://example.org/project/lab/messages/2026-W52",
+              "m": "https://seeds.local/message/msg-6b9825161fa74a486d82"
+            }
+          ],
+          "truncated": false,
+          "variables": [
+            "g",
+            "m"
+          ]
+        }
+      },
+      "split": {
+        "status": 200,
+        "body": {
+          "count": 2,
+          "labels": null,
+          "rows": [
+            {
+              "g": "https://example.org/project/lab/messages/2026-W52",
+              "m": "https://seeds.local/message/msg-15c02e24cc490f1ef9d6"
+            },
+            {
+              "g": "https://example.org/project/lab/messages/2026-W52",
+              "m": "https://seeds.local/message/msg-6b9825161fa74a486d82"
+            }
+          ],
+          "truncated": false,
+          "variables": [
+            "g",
+            "m"
+          ]
+        }
+      },
+      "single_pass": true,
+      "split_pass": true
+    },
+    {
+      "name": "values_from_named_owned",
+      "query": "SELECT ?g ?m FROM NAMED <https://example.org/project/lab/messages/2026-W52> WHERE { VALUES ?g { <https://example.org/project/lab/messages/2026-W52> } GRAPH ?g { ?m a <https://schema.org/Message> } }",
+      "expected": [
+        [
+          "https://example.org/project/lab/messages/2026-W52",
+          "msg-15c02e24cc490f1ef9d6"
+        ],
+        [
+          "https://example.org/project/lab/messages/2026-W52",
+          "msg-6b9825161fa74a486d82"
+        ]
+      ],
+      "single": {
+        "status": 200,
+        "body": {
+          "count": 2,
+          "labels": null,
+          "rows": [
+            {
+              "g": "https://example.org/project/lab/messages/2026-W52",
+              "m": "https://seeds.local/message/msg-15c02e24cc490f1ef9d6"
+            },
+            {
+              "g": "https://example.org/project/lab/messages/2026-W52",
+              "m": "https://seeds.local/message/msg-6b9825161fa74a486d82"
+            }
+          ],
+          "truncated": false,
+          "variables": [
+            "g",
+            "m"
+          ]
+        }
+      },
+      "split": {
+        "status": 200,
+        "body": {
+          "count": 2,
+          "labels": null,
+          "rows": [
+            {
+              "g": "https://example.org/project/lab/messages/2026-W52",
+              "m": "https://seeds.local/message/msg-15c02e24cc490f1ef9d6"
+            },
+            {
+              "g": "https://example.org/project/lab/messages/2026-W52",
+              "m": "https://seeds.local/message/msg-6b9825161fa74a486d82"
+            }
+          ],
+          "truncated": false,
+          "variables": [
+            "g",
+            "m"
+          ]
+        }
+      },
+      "single_pass": true,
+      "split_pass": true
+    },
+    {
+      "name": "values_central",
+      "query": "SELECT ?g ?m  WHERE { VALUES ?g { <https://example.org/project/lab/messages/2026-W51> } GRAPH ?g { ?m a <https://schema.org/Message> } }",
+      "expected": [
+        [
+          "https://example.org/project/lab/messages/2026-W51",
+          "msg-00000000000000000001"
+        ]
+      ],
+      "single": {
+        "status": 200,
+        "body": {
+          "count": 1,
+          "labels": null,
+          "rows": [
+            {
+              "g": "https://example.org/project/lab/messages/2026-W51",
+              "m": "https://seeds.local/message/msg-00000000000000000001"
+            }
+          ],
+          "truncated": false,
+          "variables": [
+            "g",
+            "m"
+          ]
+        }
+      },
+      "split": {
+        "status": 200,
+        "body": {
+          "count": 1,
+          "labels": null,
+          "rows": [
+            {
+              "g": "https://example.org/project/lab/messages/2026-W51",
+              "m": "https://seeds.local/message/msg-00000000000000000001"
+            }
+          ],
+          "truncated": false,
+          "variables": [
+            "g",
+            "m"
+          ]
+        }
+      },
+      "single_pass": true,
+      "split_pass": true
+    },
+    {
+      "name": "values_from_named_central",
+      "query": "SELECT ?g ?m FROM NAMED <https://example.org/project/lab/messages/2026-W51> WHERE { VALUES ?g { <https://example.org/project/lab/messages/2026-W51> } GRAPH ?g { ?m a <https://schema.org/Message> } }",
+      "expected": [
+        [
+          "https://example.org/project/lab/messages/2026-W51",
+          "msg-00000000000000000001"
+        ]
+      ],
+      "single": {
+        "status": 200,
+        "body": {
+          "count": 1,
+          "labels": null,
+          "rows": [
+            {
+              "g": "https://example.org/project/lab/messages/2026-W51",
+              "m": "https://seeds.local/message/msg-00000000000000000001"
+            }
+          ],
+          "truncated": false,
+          "variables": [
+            "g",
+            "m"
+          ]
+        }
+      },
+      "split": {
+        "status": 200,
+        "body": {
+          "count": 1,
+          "labels": null,
+          "rows": [
+            {
+              "g": "https://example.org/project/lab/messages/2026-W51",
+              "m": "https://seeds.local/message/msg-00000000000000000001"
+            }
+          ],
+          "truncated": false,
+          "variables": [
+            "g",
+            "m"
+          ]
+        }
+      },
+      "single_pass": true,
+      "split_pass": true
+    },
+    {
+      "name": "values_both",
+      "query": "SELECT ?g ?m  WHERE { VALUES ?g { <https://example.org/project/lab/messages/2026-W52> <https://example.org/project/lab/messages/2026-W51> } GRAPH ?g { ?m a <https://schema.org/Message> } }",
+      "expected": [
+        [
+          "https://example.org/project/lab/messages/2026-W52",
+          "msg-15c02e24cc490f1ef9d6"
+        ],
+        [
+          "https://example.org/project/lab/messages/2026-W52",
+          "msg-6b9825161fa74a486d82"
+        ],
+        [
+          "https://example.org/project/lab/messages/2026-W51",
+          "msg-00000000000000000001"
+        ]
+      ],
+      "single": {
+        "status": 200,
+        "body": {
+          "count": 3,
+          "labels": null,
+          "rows": [
+            {
+              "g": "https://example.org/project/lab/messages/2026-W52",
+              "m": "https://seeds.local/message/msg-15c02e24cc490f1ef9d6"
+            },
+            {
+              "g": "https://example.org/project/lab/messages/2026-W52",
+              "m": "https://seeds.local/message/msg-6b9825161fa74a486d82"
+            },
+            {
+              "g": "https://example.org/project/lab/messages/2026-W51",
+              "m": "https://seeds.local/message/msg-00000000000000000001"
+            }
+          ],
+          "truncated": false,
+          "variables": [
+            "g",
+            "m"
+          ]
+        }
+      },
+      "split": {
+        "status": 200,
+        "body": {
+          "count": 3,
+          "labels": null,
+          "rows": [
+            {
+              "g": "https://example.org/project/lab/messages/2026-W52",
+              "m": "https://seeds.local/message/msg-15c02e24cc490f1ef9d6"
+            },
+            {
+              "g": "https://example.org/project/lab/messages/2026-W52",
+              "m": "https://seeds.local/message/msg-6b9825161fa74a486d82"
+            },
+            {
+              "g": "https://example.org/project/lab/messages/2026-W51",
+              "m": "https://seeds.local/message/msg-00000000000000000001"
+            }
+          ],
+          "truncated": false,
+          "variables": [
+            "g",
+            "m"
+          ]
+        }
+      },
+      "single_pass": true,
+      "split_pass": true
+    },
+    {
+      "name": "values_from_named_both",
+      "query": "SELECT ?g ?m FROM NAMED <https://example.org/project/lab/messages/2026-W52> FROM NAMED <https://example.org/project/lab/messages/2026-W51> WHERE { VALUES ?g { <https://example.org/project/lab/messages/2026-W52> <https://example.org/project/lab/messages/2026-W51> } GRAPH ?g { ?m a <https://schema.org/Message> } }",
+      "expected": [
+        [
+          "https://example.org/project/lab/messages/2026-W52",
+          "msg-15c02e24cc490f1ef9d6"
+        ],
+        [
+          "https://example.org/project/lab/messages/2026-W52",
+          "msg-6b9825161fa74a486d82"
+        ],
+        [
+          "https://example.org/project/lab/messages/2026-W51",
+          "msg-00000000000000000001"
+        ]
+      ],
+      "single": {
+        "status": 200,
+        "body": {
+          "count": 3,
+          "labels": null,
+          "rows": [
+            {
+              "g": "https://example.org/project/lab/messages/2026-W52",
+              "m": "https://seeds.local/message/msg-15c02e24cc490f1ef9d6"
+            },
+            {
+              "g": "https://example.org/project/lab/messages/2026-W52",
+              "m": "https://seeds.local/message/msg-6b9825161fa74a486d82"
+            },
+            {
+              "g": "https://example.org/project/lab/messages/2026-W51",
+              "m": "https://seeds.local/message/msg-00000000000000000001"
+            }
+          ],
+          "truncated": false,
+          "variables": [
+            "g",
+            "m"
+          ]
+        }
+      },
+      "split": {
+        "status": 200,
+        "body": {
+          "count": 3,
+          "labels": null,
+          "rows": [
+            {
+              "g": "https://example.org/project/lab/messages/2026-W52",
+              "m": "https://seeds.local/message/msg-15c02e24cc490f1ef9d6"
+            },
+            {
+              "g": "https://example.org/project/lab/messages/2026-W52",
+              "m": "https://seeds.local/message/msg-6b9825161fa74a486d82"
+            },
+            {
+              "g": "https://example.org/project/lab/messages/2026-W51",
+              "m": "https://seeds.local/message/msg-00000000000000000001"
+            }
+          ],
+          "truncated": false,
+          "variables": [
+            "g",
+            "m"
+          ]
+        }
+      },
+      "single_pass": true,
+      "split_pass": true
+    },
+    {
+      "name": "values_owned_empty",
+      "query": "SELECT ?g ?m  WHERE { VALUES ?g { <https://example.org/project/lab#lab-empty> } GRAPH ?g { ?m a <https://schema.org/Message> } }",
+      "expected": [],
+      "single": {
+        "status": 200,
+        "body": {
+          "count": 0,
+          "labels": null,
+          "rows": [],
+          "truncated": false,
+          "variables": [
+            "g",
+            "m"
+          ]
+        }
+      },
+      "split": {
+        "status": 200,
+        "body": {
+          "count": 0,
+          "labels": null,
+          "rows": [],
+          "truncated": false,
+          "variables": [
+            "g",
+            "m"
+          ]
+        }
+      },
+      "single_pass": true,
+      "split_pass": true
+    },
+    {
+      "name": "values_from_named_owned_empty",
+      "query": "SELECT ?g ?m FROM NAMED <https://example.org/project/lab#lab-empty> WHERE { VALUES ?g { <https://example.org/project/lab#lab-empty> } GRAPH ?g { ?m a <https://schema.org/Message> } }",
+      "expected": [],
+      "single": {
+        "status": 200,
+        "body": {
+          "count": 0,
+          "labels": null,
+          "rows": [],
+          "truncated": false,
+          "variables": [
+            "g",
+            "m"
+          ]
+        }
+      },
+      "split": {
+        "status": 200,
+        "body": {
+          "count": 0,
+          "labels": null,
+          "rows": [],
+          "truncated": false,
+          "variables": [
+            "g",
+            "m"
+          ]
+        }
+      },
+      "single_pass": true,
+      "split_pass": true
+    },
+    {
+      "name": "values_central_empty",
+      "query": "SELECT ?g ?m  WHERE { VALUES ?g { <https://example.org/project/lab/messages/2026-W50> } GRAPH ?g { ?m a <https://schema.org/Message> } }",
+      "expected": [],
+      "single": {
+        "status": 200,
+        "body": {
+          "count": 0,
+          "labels": null,
+          "rows": [],
+          "truncated": false,
+          "variables": [
+            "g",
+            "m"
+          ]
+        }
+      },
+      "split": {
+        "status": 200,
+        "body": {
+          "count": 0,
+          "labels": null,
+          "rows": [],
+          "truncated": false,
+          "variables": [
+            "g",
+            "m"
+          ]
+        }
+      },
+      "single_pass": true,
+      "split_pass": true
+    },
+    {
+      "name": "values_from_named_central_empty",
+      "query": "SELECT ?g ?m FROM NAMED <https://example.org/project/lab/messages/2026-W50> WHERE { VALUES ?g { <https://example.org/project/lab/messages/2026-W50> } GRAPH ?g { ?m a <https://schema.org/Message> } }",
+      "expected": [],
+      "single": {
+        "status": 200,
+        "body": {
+          "count": 0,
+          "labels": null,
+          "rows": [],
+          "truncated": false,
+          "variables": [
+            "g",
+            "m"
+          ]
+        }
+      },
+      "split": {
+        "status": 200,
+        "body": {
+          "count": 0,
+          "labels": null,
+          "rows": [],
+          "truncated": false,
+          "variables": [
+            "g",
+            "m"
+          ]
+        }
+      },
+      "single_pass": true,
+      "split_pass": true
+    },
+    {
+      "name": "values_all",
+      "query": "SELECT ?g ?m  WHERE { VALUES ?g { <https://example.org/project/lab/messages/2026-W52> <https://example.org/project/lab/messages/2026-W51> <https://example.org/project/lab#lab-empty> <https://example.org/project/lab/messages/2026-W50> } GRAPH ?g { ?m a <https://schema.org/Message> } }",
+      "expected": [
+        [
+          "https://example.org/project/lab/messages/2026-W52",
+          "msg-15c02e24cc490f1ef9d6"
+        ],
+        [
+          "https://example.org/project/lab/messages/2026-W52",
+          "msg-6b9825161fa74a486d82"
+        ],
+        [
+          "https://example.org/project/lab/messages/2026-W51",
+          "msg-00000000000000000001"
+        ]
+      ],
+      "single": {
+        "status": 200,
+        "body": {
+          "count": 3,
+          "labels": null,
+          "rows": [
+            {
+              "g": "https://example.org/project/lab/messages/2026-W52",
+              "m": "https://seeds.local/message/msg-15c02e24cc490f1ef9d6"
+            },
+            {
+              "g": "https://example.org/project/lab/messages/2026-W52",
+              "m": "https://seeds.local/message/msg-6b9825161fa74a486d82"
+            },
+            {
+              "g": "https://example.org/project/lab/messages/2026-W51",
+              "m": "https://seeds.local/message/msg-00000000000000000001"
+            }
+          ],
+          "truncated": false,
+          "variables": [
+            "g",
+            "m"
+          ]
+        }
+      },
+      "split": {
+        "status": 200,
+        "body": {
+          "count": 3,
+          "labels": null,
+          "rows": [
+            {
+              "g": "https://example.org/project/lab/messages/2026-W52",
+              "m": "https://seeds.local/message/msg-15c02e24cc490f1ef9d6"
+            },
+            {
+              "g": "https://example.org/project/lab/messages/2026-W52",
+              "m": "https://seeds.local/message/msg-6b9825161fa74a486d82"
+            },
+            {
+              "g": "https://example.org/project/lab/messages/2026-W51",
+              "m": "https://seeds.local/message/msg-00000000000000000001"
+            }
+          ],
+          "truncated": false,
+          "variables": [
+            "g",
+            "m"
+          ]
+        }
+      },
+      "single_pass": true,
+      "split_pass": true
+    },
+    {
+      "name": "values_from_named_all",
+      "query": "SELECT ?g ?m FROM NAMED <https://example.org/project/lab/messages/2026-W52> FROM NAMED <https://example.org/project/lab/messages/2026-W51> FROM NAMED <https://example.org/project/lab#lab-empty> FROM NAMED <https://example.org/project/lab/messages/2026-W50> WHERE { VALUES ?g { <https://example.org/project/lab/messages/2026-W52> <https://example.org/project/lab/messages/2026-W51> <https://example.org/project/lab#lab-empty> <https://example.org/project/lab/messages/2026-W50> } GRAPH ?g { ?m a <https://schema.org/Message> } }",
+      "expected": [
+        [
+          "https://example.org/project/lab/messages/2026-W52",
+          "msg-15c02e24cc490f1ef9d6"
+        ],
+        [
+          "https://example.org/project/lab/messages/2026-W52",
+          "msg-6b9825161fa74a486d82"
+        ],
+        [
+          "https://example.org/project/lab/messages/2026-W51",
+          "msg-00000000000000000001"
+        ]
+      ],
+      "single": {
+        "status": 200,
+        "body": {
+          "count": 3,
+          "labels": null,
+          "rows": [
+            {
+              "g": "https://example.org/project/lab/messages/2026-W52",
+              "m": "https://seeds.local/message/msg-15c02e24cc490f1ef9d6"
+            },
+            {
+              "g": "https://example.org/project/lab/messages/2026-W52",
+              "m": "https://seeds.local/message/msg-6b9825161fa74a486d82"
+            },
+            {
+              "g": "https://example.org/project/lab/messages/2026-W51",
+              "m": "https://seeds.local/message/msg-00000000000000000001"
+            }
+          ],
+          "truncated": false,
+          "variables": [
+            "g",
+            "m"
+          ]
+        }
+      },
+      "split": {
+        "status": 200,
+        "body": {
+          "count": 3,
+          "labels": null,
+          "rows": [
+            {
+              "g": "https://example.org/project/lab/messages/2026-W52",
+              "m": "https://seeds.local/message/msg-15c02e24cc490f1ef9d6"
+            },
+            {
+              "g": "https://example.org/project/lab/messages/2026-W52",
+              "m": "https://seeds.local/message/msg-6b9825161fa74a486d82"
+            },
+            {
+              "g": "https://example.org/project/lab/messages/2026-W51",
+              "m": "https://seeds.local/message/msg-00000000000000000001"
+            }
+          ],
+          "truncated": false,
+          "variables": [
+            "g",
+            "m"
+          ]
+        }
+      },
+      "single_pass": true,
+      "split_pass": true
+    },
+    {
+      "name": "fixed_owned",
+      "query": "SELECT ?g ?m WHERE { GRAPH <https://example.org/project/lab/messages/2026-W52> { ?m a <https://schema.org/Message> } BIND(<https://example.org/project/lab/messages/2026-W52> AS ?g) }",
+      "expected": [
+        [
+          "https://example.org/project/lab/messages/2026-W52",
+          "msg-15c02e24cc490f1ef9d6"
+        ],
+        [
+          "https://example.org/project/lab/messages/2026-W52",
+          "msg-6b9825161fa74a486d82"
+        ]
+      ],
+      "single": {
+        "status": 200,
+        "body": {
+          "count": 2,
+          "labels": null,
+          "rows": [
+            {
+              "g": "https://example.org/project/lab/messages/2026-W52",
+              "m": "https://seeds.local/message/msg-15c02e24cc490f1ef9d6"
+            },
+            {
+              "g": "https://example.org/project/lab/messages/2026-W52",
+              "m": "https://seeds.local/message/msg-6b9825161fa74a486d82"
+            }
+          ],
+          "truncated": false,
+          "variables": [
+            "g",
+            "m"
+          ]
+        }
+      },
+      "split": {
+        "status": 200,
+        "body": {
+          "count": 2,
+          "labels": null,
+          "rows": [
+            {
+              "g": "https://example.org/project/lab/messages/2026-W52",
+              "m": "https://seeds.local/message/msg-15c02e24cc490f1ef9d6"
+            },
+            {
+              "g": "https://example.org/project/lab/messages/2026-W52",
+              "m": "https://seeds.local/message/msg-6b9825161fa74a486d82"
+            }
+          ],
+          "truncated": false,
+          "variables": [
+            "g",
+            "m"
+          ]
+        }
+      },
+      "single_pass": true,
+      "split_pass": true
+    },
+    {
+      "name": "fixed_central",
+      "query": "SELECT ?g ?m WHERE { GRAPH <https://example.org/project/lab/messages/2026-W51> { ?m a <https://schema.org/Message> } BIND(<https://example.org/project/lab/messages/2026-W51> AS ?g) }",
+      "expected": [
+        [
+          "https://example.org/project/lab/messages/2026-W51",
+          "msg-00000000000000000001"
+        ]
+      ],
+      "single": {
+        "status": 200,
+        "body": {
+          "count": 1,
+          "labels": null,
+          "rows": [
+            {
+              "g": "https://example.org/project/lab/messages/2026-W51",
+              "m": "https://seeds.local/message/msg-00000000000000000001"
+            }
+          ],
+          "truncated": false,
+          "variables": [
+            "g",
+            "m"
+          ]
+        }
+      },
+      "split": {
+        "status": 200,
+        "body": {
+          "count": 1,
+          "labels": null,
+          "rows": [
+            {
+              "g": "https://example.org/project/lab/messages/2026-W51",
+              "m": "https://seeds.local/message/msg-00000000000000000001"
+            }
+          ],
+          "truncated": false,
+          "variables": [
+            "g",
+            "m"
+          ]
+        }
+      },
+      "single_pass": true,
+      "split_pass": true
+    },
+    {
+      "name": "fixed_owned_empty",
+      "query": "SELECT ?g ?m WHERE { GRAPH <https://example.org/project/lab#lab-empty> { ?m a <https://schema.org/Message> } BIND(<https://example.org/project/lab#lab-empty> AS ?g) }",
+      "expected": [],
+      "single": {
+        "status": 200,
+        "body": {
+          "count": 0,
+          "labels": null,
+          "rows": [],
+          "truncated": false,
+          "variables": [
+            "g",
+            "m"
+          ]
+        }
+      },
+      "split": {
+        "status": 200,
+        "body": {
+          "count": 0,
+          "labels": null,
+          "rows": [],
+          "truncated": false,
+          "variables": [
+            "g",
+            "m"
+          ]
+        }
+      },
+      "single_pass": true,
+      "split_pass": true
+    },
+    {
+      "name": "fixed_central_empty",
+      "query": "SELECT ?g ?m WHERE { GRAPH <https://example.org/project/lab/messages/2026-W50> { ?m a <https://schema.org/Message> } BIND(<https://example.org/project/lab/messages/2026-W50> AS ?g) }",
+      "expected": [],
+      "single": {
+        "status": 200,
+        "body": {
+          "count": 0,
+          "labels": null,
+          "rows": [],
+          "truncated": false,
+          "variables": [
+            "g",
+            "m"
+          ]
+        }
+      },
+      "split": {
+        "status": 200,
+        "body": {
+          "count": 0,
+          "labels": null,
+          "rows": [],
+          "truncated": false,
+          "variables": [
+            "g",
+            "m"
+          ]
+        }
+      },
+      "single_pass": true,
+      "split_pass": true
+    },
+    {
+      "name": "variable_from_named",
+      "query": "SELECT ?g ?m FROM NAMED <https://example.org/project/lab/messages/2026-W52> FROM NAMED <https://example.org/project/lab/messages/2026-W51> FROM NAMED <https://example.org/project/lab#lab-empty> FROM NAMED <https://example.org/project/lab/messages/2026-W50> WHERE { GRAPH ?g { ?m a <https://schema.org/Message> } }",
+      "expected": [
+        [
+          "https://example.org/project/lab/messages/2026-W52",
+          "msg-15c02e24cc490f1ef9d6"
+        ],
+        [
+          "https://example.org/project/lab/messages/2026-W52",
+          "msg-6b9825161fa74a486d82"
+        ],
+        [
+          "https://example.org/project/lab/messages/2026-W51",
+          "msg-00000000000000000001"
+        ]
+      ],
+      "single": {
+        "status": 200,
+        "body": {
+          "count": 3,
+          "labels": null,
+          "rows": [
+            {
+              "g": "https://example.org/project/lab/messages/2026-W52",
+              "m": "https://seeds.local/message/msg-15c02e24cc490f1ef9d6"
+            },
+            {
+              "g": "https://example.org/project/lab/messages/2026-W52",
+              "m": "https://seeds.local/message/msg-6b9825161fa74a486d82"
+            },
+            {
+              "g": "https://example.org/project/lab/messages/2026-W51",
+              "m": "https://seeds.local/message/msg-00000000000000000001"
+            }
+          ],
+          "truncated": false,
+          "variables": [
+            "g",
+            "m"
+          ]
+        }
+      },
+      "split": {
+        "status": 200,
+        "body": {
+          "count": 3,
+          "labels": null,
+          "rows": [
+            {
+              "g": "https://example.org/project/lab/messages/2026-W52",
+              "m": "https://seeds.local/message/msg-15c02e24cc490f1ef9d6"
+            },
+            {
+              "g": "https://example.org/project/lab/messages/2026-W52",
+              "m": "https://seeds.local/message/msg-6b9825161fa74a486d82"
+            },
+            {
+              "g": "https://example.org/project/lab/messages/2026-W51",
+              "m": "https://seeds.local/message/msg-00000000000000000001"
+            }
+          ],
+          "truncated": false,
+          "variables": [
+            "g",
+            "m"
+          ]
+        }
+      },
+      "single_pass": true,
+      "split_pass": true
+    },
+    {
+      "name": "variable_unbounded",
+      "query": "SELECT ?g ?m WHERE { GRAPH ?g { ?m a <https://schema.org/Message> } }",
+      "expected": 400,
+      "single": {
+        "status": 200,
+        "body": {
+          "count": 3,
+          "labels": null,
+          "rows": [
+            {
+              "g": "https://example.org/project/lab/messages/2026-W52",
+              "m": "https://seeds.local/message/msg-15c02e24cc490f1ef9d6"
+            },
+            {
+              "g": "https://example.org/project/lab/messages/2026-W52",
+              "m": "https://seeds.local/message/msg-6b9825161fa74a486d82"
+            },
+            {
+              "g": "https://example.org/project/lab/messages/2026-W51",
+              "m": "https://seeds.local/message/msg-00000000000000000001"
+            }
+          ],
+          "truncated": false,
+          "variables": [
+            "g",
+            "m"
+          ]
+        }
+      },
+      "split": {
+        "status": 400,
+        "body": {
+          "error": "GRAPH ?g would omit graphs stored in routed owner files; name the graphs it may range with FROM NAMED, or bind the variable with VALUES in the same group"
+        }
+      },
+      "single_pass": true,
+      "split_pass": true
+    },
+    {
+      "name": "no_authority",
+      "query": "SELECT ?g ?m  WHERE { VALUES ?g { <https://example.org/project/lab/messages/2026-W52> } GRAPH ?g { ?m a <https://schema.org/Message> } }",
+      "expected": 403,
+      "split": {
+        "status": 403,
+        "body": {
+          "error": "policy denied: composed read denied"
+        }
+      },
+      "single_pass": true,
+      "split_pass": true
+    }
+  ],
+  "inbox": [
+    {
+      "name": "list",
+      "expected": [
+        "msg-00000000000000000001",
+        "msg-15c02e24cc490f1ef9d6",
+        "msg-6b9825161fa74a486d82"
+      ],
+      "single": {
+        "exit": 0,
+        "ids": [
+          "msg-00000000000000000001",
+          "msg-15c02e24cc490f1ef9d6",
+          "msg-6b9825161fa74a486d82"
+        ],
+        "output": [
+          {
+            "about": [],
+            "expires_at": "2026-12-27T23:00:00Z",
+            "from": "lab",
+            "id": "msg-00000000000000000001",
+            "key": null,
+            "kind": "note",
+            "read_at": null,
+            "sent_at": "2026-12-20T23:00:00Z",
+            "text": "Synthetic central-1",
+            "to": "lab-reader"
+          },
+          {
+            "about": [],
+            "expires_at": "2026-12-30T11:27:04Z",
+            "from": "lab",
+            "id": "msg-15c02e24cc490f1ef9d6",
+            "key": "owned-1",
+            "kind": "note",
+            "read_at": null,
+            "sent_at": "2026-12-23T11:27:04Z",
+            "text": "Synthetic owned-1",
+            "to": "lab-reader"
+          },
+          {
+            "about": [],
+            "expires_at": "2026-12-30T11:27:05Z",
+            "from": "lab",
+            "id": "msg-6b9825161fa74a486d82",
+            "key": "owned-2",
+            "kind": "note",
+            "read_at": null,
+            "sent_at": "2026-12-23T11:27:05Z",
+            "text": "Synthetic owned-2",
+            "to": "lab-reader"
+          }
+        ]
+      },
+      "single_pass": true,
+      "split": {
+        "exit": 0,
+        "ids": [
+          "msg-00000000000000000001",
+          "msg-15c02e24cc490f1ef9d6",
+          "msg-6b9825161fa74a486d82"
+        ],
+        "output": [
+          {
+            "about": [],
+            "expires_at": "2026-12-27T23:00:00Z",
+            "from": "lab",
+            "id": "msg-00000000000000000001",
+            "key": null,
+            "kind": "note",
+            "read_at": null,
+            "sent_at": "2026-12-20T23:00:00Z",
+            "text": "Synthetic central-1",
+            "to": "lab-reader"
+          },
+          {
+            "about": [],
+            "expires_at": "2026-12-30T11:27:05Z",
+            "from": "lab",
+            "id": "msg-15c02e24cc490f1ef9d6",
+            "key": "owned-1",
+            "kind": "note",
+            "read_at": null,
+            "sent_at": "2026-12-23T11:27:05Z",
+            "text": "Synthetic owned-1",
+            "to": "lab-reader"
+          },
+          {
+            "about": [],
+            "expires_at": "2026-12-30T11:27:05Z",
+            "from": "lab",
+            "id": "msg-6b9825161fa74a486d82",
+            "key": "owned-2",
+            "kind": "note",
+            "read_at": null,
+            "sent_at": "2026-12-23T11:27:05Z",
+            "text": "Synthetic owned-2",
+            "to": "lab-reader"
+          }
+        ]
+      },
+      "split_pass": true
+    },
+    {
+      "name": "list_unread",
+      "expected": [
+        "msg-00000000000000000001",
+        "msg-15c02e24cc490f1ef9d6",
+        "msg-6b9825161fa74a486d82"
+      ],
+      "single": {
+        "exit": 0,
+        "ids": [
+          "msg-00000000000000000001",
+          "msg-15c02e24cc490f1ef9d6",
+          "msg-6b9825161fa74a486d82"
+        ],
+        "output": [
+          {
+            "about": [],
+            "expires_at": "2026-12-27T23:00:00Z",
+            "from": "lab",
+            "id": "msg-00000000000000000001",
+            "key": null,
+            "kind": "note",
+            "read_at": null,
+            "sent_at": "2026-12-20T23:00:00Z",
+            "text": "Synthetic central-1",
+            "to": "lab-reader"
+          },
+          {
+            "about": [],
+            "expires_at": "2026-12-30T11:27:04Z",
+            "from": "lab",
+            "id": "msg-15c02e24cc490f1ef9d6",
+            "key": "owned-1",
+            "kind": "note",
+            "read_at": null,
+            "sent_at": "2026-12-23T11:27:04Z",
+            "text": "Synthetic owned-1",
+            "to": "lab-reader"
+          },
+          {
+            "about": [],
+            "expires_at": "2026-12-30T11:27:05Z",
+            "from": "lab",
+            "id": "msg-6b9825161fa74a486d82",
+            "key": "owned-2",
+            "kind": "note",
+            "read_at": null,
+            "sent_at": "2026-12-23T11:27:05Z",
+            "text": "Synthetic owned-2",
+            "to": "lab-reader"
+          }
+        ]
+      },
+      "single_pass": true,
+      "split": {
+        "exit": 0,
+        "ids": [
+          "msg-00000000000000000001",
+          "msg-15c02e24cc490f1ef9d6",
+          "msg-6b9825161fa74a486d82"
+        ],
+        "output": [
+          {
+            "about": [],
+            "expires_at": "2026-12-27T23:00:00Z",
+            "from": "lab",
+            "id": "msg-00000000000000000001",
+            "key": null,
+            "kind": "note",
+            "read_at": null,
+            "sent_at": "2026-12-20T23:00:00Z",
+            "text": "Synthetic central-1",
+            "to": "lab-reader"
+          },
+          {
+            "about": [],
+            "expires_at": "2026-12-30T11:27:05Z",
+            "from": "lab",
+            "id": "msg-15c02e24cc490f1ef9d6",
+            "key": "owned-1",
+            "kind": "note",
+            "read_at": null,
+            "sent_at": "2026-12-23T11:27:05Z",
+            "text": "Synthetic owned-1",
+            "to": "lab-reader"
+          },
+          {
+            "about": [],
+            "expires_at": "2026-12-30T11:27:05Z",
+            "from": "lab",
+            "id": "msg-6b9825161fa74a486d82",
+            "key": "owned-2",
+            "kind": "note",
+            "read_at": null,
+            "sent_at": "2026-12-23T11:27:05Z",
+            "text": "Synthetic owned-2",
+            "to": "lab-reader"
+          }
+        ]
+      },
+      "split_pass": true
+    },
+    {
+      "name": "list_unread_no_ttl",
+      "expected": [
+        "msg-00000000000000000001",
+        "msg-15c02e24cc490f1ef9d6",
+        "msg-6b9825161fa74a486d82"
+      ],
+      "single": {
+        "exit": 0,
+        "ids": [
+          "msg-00000000000000000001",
+          "msg-15c02e24cc490f1ef9d6",
+          "msg-6b9825161fa74a486d82"
+        ],
+        "output": [
+          {
+            "about": [],
+            "expires_at": "2026-12-27T23:00:00Z",
+            "from": "lab",
+            "id": "msg-00000000000000000001",
+            "key": null,
+            "kind": "note",
+            "read_at": null,
+            "sent_at": "2026-12-20T23:00:00Z",
+            "text": "Synthetic central-1",
+            "to": "lab-reader"
+          },
+          {
+            "about": [],
+            "expires_at": "2026-12-30T11:27:04Z",
+            "from": "lab",
+            "id": "msg-15c02e24cc490f1ef9d6",
+            "key": "owned-1",
+            "kind": "note",
+            "read_at": null,
+            "sent_at": "2026-12-23T11:27:04Z",
+            "text": "Synthetic owned-1",
+            "to": "lab-reader"
+          },
+          {
+            "about": [],
+            "expires_at": "2026-12-30T11:27:05Z",
+            "from": "lab",
+            "id": "msg-6b9825161fa74a486d82",
+            "key": "owned-2",
+            "kind": "note",
+            "read_at": null,
+            "sent_at": "2026-12-23T11:27:05Z",
+            "text": "Synthetic owned-2",
+            "to": "lab-reader"
+          }
+        ]
+      },
+      "single_pass": true,
+      "split": {
+        "exit": 0,
+        "ids": [
+          "msg-00000000000000000001",
+          "msg-15c02e24cc490f1ef9d6",
+          "msg-6b9825161fa74a486d82"
+        ],
+        "output": [
+          {
+            "about": [],
+            "expires_at": "2026-12-27T23:00:00Z",
+            "from": "lab",
+            "id": "msg-00000000000000000001",
+            "key": null,
+            "kind": "note",
+            "read_at": null,
+            "sent_at": "2026-12-20T23:00:00Z",
+            "text": "Synthetic central-1",
+            "to": "lab-reader"
+          },
+          {
+            "about": [],
+            "expires_at": "2026-12-30T11:27:05Z",
+            "from": "lab",
+            "id": "msg-15c02e24cc490f1ef9d6",
+            "key": "owned-1",
+            "kind": "note",
+            "read_at": null,
+            "sent_at": "2026-12-23T11:27:05Z",
+            "text": "Synthetic owned-1",
+            "to": "lab-reader"
+          },
+          {
+            "about": [],
+            "expires_at": "2026-12-30T11:27:05Z",
+            "from": "lab",
+            "id": "msg-6b9825161fa74a486d82",
+            "key": "owned-2",
+            "kind": "note",
+            "read_at": null,
+            "sent_at": "2026-12-23T11:27:05Z",
+            "text": "Synthetic owned-2",
+            "to": "lab-reader"
+          }
+        ]
+      },
+      "split_pass": true
+    },
+    {
+      "name": "list_everyone",
+      "expected": [
+        "msg-00000000000000000001",
+        "msg-15c02e24cc490f1ef9d6",
+        "msg-6b9825161fa74a486d82"
+      ],
+      "single": {
+        "exit": 0,
+        "ids": [
+          "msg-00000000000000000001",
+          "msg-15c02e24cc490f1ef9d6",
+          "msg-6b9825161fa74a486d82"
+        ],
+        "output": [
+          {
+            "about": [],
+            "expires_at": "2026-12-27T23:00:00Z",
+            "from": "lab",
+            "id": "msg-00000000000000000001",
+            "key": null,
+            "kind": "note",
+            "read_at": null,
+            "sent_at": "2026-12-20T23:00:00Z",
+            "text": "Synthetic central-1",
+            "to": "lab-reader"
+          },
+          {
+            "about": [],
+            "expires_at": "2026-12-30T11:27:04Z",
+            "from": "lab",
+            "id": "msg-15c02e24cc490f1ef9d6",
+            "key": "owned-1",
+            "kind": "note",
+            "read_at": null,
+            "sent_at": "2026-12-23T11:27:04Z",
+            "text": "Synthetic owned-1",
+            "to": "lab-reader"
+          },
+          {
+            "about": [],
+            "expires_at": "2026-12-30T11:27:05Z",
+            "from": "lab",
+            "id": "msg-6b9825161fa74a486d82",
+            "key": "owned-2",
+            "kind": "note",
+            "read_at": null,
+            "sent_at": "2026-12-23T11:27:05Z",
+            "text": "Synthetic owned-2",
+            "to": "lab-reader"
+          }
+        ]
+      },
+      "single_pass": true,
+      "split": {
+        "exit": 0,
+        "ids": [
+          "msg-00000000000000000001",
+          "msg-15c02e24cc490f1ef9d6",
+          "msg-6b9825161fa74a486d82"
+        ],
+        "output": [
+          {
+            "about": [],
+            "expires_at": "2026-12-27T23:00:00Z",
+            "from": "lab",
+            "id": "msg-00000000000000000001",
+            "key": null,
+            "kind": "note",
+            "read_at": null,
+            "sent_at": "2026-12-20T23:00:00Z",
+            "text": "Synthetic central-1",
+            "to": "lab-reader"
+          },
+          {
+            "about": [],
+            "expires_at": "2026-12-30T11:27:05Z",
+            "from": "lab",
+            "id": "msg-15c02e24cc490f1ef9d6",
+            "key": "owned-1",
+            "kind": "note",
+            "read_at": null,
+            "sent_at": "2026-12-23T11:27:05Z",
+            "text": "Synthetic owned-1",
+            "to": "lab-reader"
+          },
+          {
+            "about": [],
+            "expires_at": "2026-12-30T11:27:05Z",
+            "from": "lab",
+            "id": "msg-6b9825161fa74a486d82",
+            "key": "owned-2",
+            "kind": "note",
+            "read_at": null,
+            "sent_at": "2026-12-23T11:27:05Z",
+            "text": "Synthetic owned-2",
+            "to": "lab-reader"
+          }
+        ]
+      },
+      "split_pass": true
+    },
+    {
+      "name": "inbox",
+      "expected": [
+        "msg-00000000000000000001",
+        "msg-15c02e24cc490f1ef9d6",
+        "msg-6b9825161fa74a486d82"
+      ],
+      "single": {
+        "exit": 0,
+        "ids": [
+          "msg-00000000000000000001",
+          "msg-15c02e24cc490f1ef9d6",
+          "msg-6b9825161fa74a486d82"
+        ],
+        "output": {
+          "has_more": false,
+          "messages": [
+            {
+              "about": [],
+              "from": "lab",
+              "id": "msg-00000000000000000001",
+              "key": null,
+              "kind": "note",
+              "read_at": null,
+              "sent_at": "2026-12-20T23:00:00Z",
+              "text": "Synthetic central-1",
+              "to": "lab-reader",
+              "window": "https://example.org/project/lab/messages/2026-W51"
+            },
+            {
+              "about": [],
+              "from": "lab",
+              "id": "msg-15c02e24cc490f1ef9d6",
+              "key": "owned-1",
+              "kind": "note",
+              "read_at": null,
+              "sent_at": "2026-12-23T11:27:04Z",
+              "text": "Synthetic owned-1",
+              "to": "lab-reader",
+              "window": "https://example.org/project/lab/messages/2026-W52"
+            },
+            {
+              "about": [],
+              "from": "lab",
+              "id": "msg-6b9825161fa74a486d82",
+              "key": "owned-2",
+              "kind": "note",
+              "read_at": null,
+              "sent_at": "2026-12-23T11:27:05Z",
+              "text": "Synthetic owned-2",
+              "to": "lab-reader",
+              "window": "https://example.org/project/lab/messages/2026-W52"
+            }
+          ],
+          "returned": 3,
+          "since": "2026-12-16T11:27:07Z",
+          "to": "lab-reader",
+          "total": 3,
+          "windows": [
+            "https://example.org/project/lab/messages/2026-W52",
+            "https://example.org/project/lab/messages/2026-W51"
+          ]
+        }
+      },
+      "single_pass": true,
+      "split": {
+        "exit": 0,
+        "ids": [
+          "msg-00000000000000000001",
+          "msg-15c02e24cc490f1ef9d6",
+          "msg-6b9825161fa74a486d82"
+        ],
+        "output": {
+          "has_more": false,
+          "messages": [
+            {
+              "about": [],
+              "from": "lab",
+              "id": "msg-00000000000000000001",
+              "key": null,
+              "kind": "note",
+              "read_at": null,
+              "sent_at": "2026-12-20T23:00:00Z",
+              "text": "Synthetic central-1",
+              "to": "lab-reader",
+              "window": "https://example.org/project/lab/messages/2026-W51"
+            },
+            {
+              "about": [],
+              "from": "lab",
+              "id": "msg-15c02e24cc490f1ef9d6",
+              "key": "owned-1",
+              "kind": "note",
+              "read_at": null,
+              "sent_at": "2026-12-23T11:27:05Z",
+              "text": "Synthetic owned-1",
+              "to": "lab-reader",
+              "window": "https://example.org/project/lab/messages/2026-W52"
+            },
+            {
+              "about": [],
+              "from": "lab",
+              "id": "msg-6b9825161fa74a486d82",
+              "key": "owned-2",
+              "kind": "note",
+              "read_at": null,
+              "sent_at": "2026-12-23T11:27:05Z",
+              "text": "Synthetic owned-2",
+              "to": "lab-reader",
+              "window": "https://example.org/project/lab/messages/2026-W52"
+            }
+          ],
+          "returned": 3,
+          "since": "2026-12-16T11:27:07Z",
+          "to": "lab-reader",
+          "total": 3,
+          "windows": [
+            "https://example.org/project/lab/messages/2026-W52",
+            "https://example.org/project/lab/messages/2026-W51"
+          ]
+        }
+      },
+      "split_pass": true
+    },
+    {
+      "name": "count",
+      "expected": 3,
+      "single": {
+        "exit": 0,
+        "ids": [],
+        "output": {
+          "count": 3
+        }
+      },
+      "single_pass": true,
+      "split": {
+        "exit": 0,
+        "ids": [],
+        "output": {
+          "count": 3
+        }
+      },
+      "split_pass": true
+    },
+    {
+      "name": "nobody",
+      "expected": [],
+      "single": {
+        "exit": 0,
+        "ids": [],
+        "output": []
+      },
+      "single_pass": true,
+      "split": {
+        "exit": 0,
+        "ids": [],
+        "output": []
+      },
+      "split_pass": true
+    }
+  ],
+  "refused": [
+    {
+      "name": "send_receipt",
+      "single_pass": true,
+      "split_pass": true
+    }
+  ],
+  "failed": [],
+  "startup_evidence": [
+    "graph sets ENABLED: 1 enrolled owner(s) admitted at catalog revision 1; /update routes their members; /graph-sets/query reads them"
+  ]
+}

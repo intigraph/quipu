@@ -143,14 +143,15 @@ def pins(database):
     return store, epoch
 
 
-def prepare(lab, witness, *, owner_history=False):
+def prepare(lab, witness, *, owner_history=False, central=()):
+    """Start both arms. `central` graphs stay in the legacy file as set members."""
     root = lab.root
     owners = root / "owners"
     owners.mkdir(mode=0o700)
     for name in ("legacy", "control", "seeds"):
         db = owners / (name + ".db")
         source = root / "unspaced.db" if name == "seeds" else db
-        for graph in GRAPHS:
+        for graph in [*GRAPHS, *(() if name == "seeds" else central)]:
             lab.qp("graph", "create", graph, "--db", source)
         if name == "seeds":
             lab.qp("db", "respace", "--db", source, "--into", "3", "--out", db)
@@ -167,7 +168,7 @@ def prepare(lab, witness, *, owner_history=False):
                "legacy": {"participant": {"graph": "urn:quipu:graph:root", "file_id": "legacy",
                                            "store_id": legacy, "log_epoch": legacy_epoch,
                                            "generation": 1, "policy": "lab-v1"},
-                          "graphs": ["urn:quipu:graph:root"]}}
+                          "graphs": ["urn:quipu:graph:root", *central]}}
     lab.write(owners / "catalog.json", catalog)
     lab.write(owners / "credentials.json", {
         "access_key_id": "AKIAIOSFODNN7EXAMPLE",

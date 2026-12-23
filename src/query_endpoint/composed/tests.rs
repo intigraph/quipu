@@ -749,6 +749,9 @@ mod history_tests;
 #[path = "acceptance_tests.rs"]
 mod acceptance_tests;
 
+#[path = "graph_variable_tests.rs"]
+mod graph_variable_tests;
+
 #[path = "github_tests.rs"]
 mod github_tests;
 

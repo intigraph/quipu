@@ -288,6 +288,8 @@ async fn answer_query(
         // meaning the same thing — time spent acquiring — which is what makes
         // the before/after curve comparable rather than merely different.
         let relay = store.relay.clone();
+        #[cfg(unix)]
+        let central = store.central_reads.get().cloned();
         let store = if point {
             store.point_read()
         } else {
@@ -299,6 +301,10 @@ async fn answer_query(
 
         let run = |store: &quipu::Store| -> Result<axum::response::Response, AppError> {
             quipu::sparql::cancellation::check()?;
+            #[cfg(unix)]
+            if let Some(serving) = &central {
+                composed::legacy_scope::refuse_routed_datasets(serving, store, &input)?;
+            }
             // quipu-tkh: `"federated": true` fans the WHOLE query text out
             // through the federated provider — the local store plus every
             // configured remote — and reports who answered (`providers` /

@@ -1,0 +1,3665 @@
+{
+  "status": "FAIL",
+  "commands": [
+    {
+      "argv": [
+        "/usr/bin/sd",
+        "version",
+        "--json"
+      ],
+      "exit": 0,
+      "seconds": 0.002809311030432582,
+      "stdout": "{\"branch\":null,\"build\":\"release\",\"commit\":null,\"features\":[\"native\",\"shacl\"],\"rust_version\":null,\"target\":\"x86_64-linux\",\"tool\":\"seeds\",\"version\":\"0.45.0\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab",
+        "--db",
+        "$LAB/owners/legacy.db"
+      ],
+      "exit": 0,
+      "seconds": 4.640825810027309,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-23T11:26:47Z\"},\"g\":2,\"graph\":\"https://example.org/project/lab\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab#seeds-ephemeral",
+        "--db",
+        "$LAB/owners/legacy.db"
+      ],
+      "exit": 0,
+      "seconds": 0.06502684100996703,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-23T11:26:51Z\"},\"g\":3,\"graph\":\"https://example.org/project/lab#seeds-ephemeral\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab#seeds-provenance",
+        "--db",
+        "$LAB/owners/legacy.db"
+      ],
+      "exit": 0,
+      "seconds": 0.06238666793797165,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-23T11:26:51Z\"},\"g\":4,\"graph\":\"https://example.org/project/lab#seeds-provenance\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab#seeds-archive",
+        "--db",
+        "$LAB/owners/legacy.db"
+      ],
+      "exit": 0,
+      "seconds": 0.07309480593539774,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-23T11:26:51Z\"},\"g\":5,\"graph\":\"https://example.org/project/lab#seeds-archive\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab#operations-log",
+        "--db",
+        "$LAB/owners/legacy.db"
+      ],
+      "exit": 0,
+      "seconds": 0.06878395099192858,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-23T11:26:51Z\"},\"g\":6,\"graph\":\"https://example.org/project/lab#operations-log\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab#operations-log-seeds-archive",
+        "--db",
+        "$LAB/owners/legacy.db"
+      ],
+      "exit": 0,
+      "seconds": 0.05310138291679323,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-23T11:26:51Z\"},\"g\":7,\"graph\":\"https://example.org/project/lab#operations-log-seeds-archive\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab#operations-log-seeds-ephemeral",
+        "--db",
+        "$LAB/owners/legacy.db"
+      ],
+      "exit": 0,
+      "seconds": 0.060833767987787724,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-23T11:26:51Z\"},\"g\":8,\"graph\":\"https://example.org/project/lab#operations-log-seeds-ephemeral\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab/messages/2026-W52",
+        "--db",
+        "$LAB/owners/legacy.db"
+      ],
+      "exit": 0,
+      "seconds": 0.0560240070335567,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-23T11:26:51Z\"},\"g\":9,\"graph\":\"https://example.org/project/lab/messages/2026-W52\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab/messages/2026-W52#seeds-provenance",
+        "--db",
+        "$LAB/owners/legacy.db"
+      ],
+      "exit": 0,
+      "seconds": 0.07106504193507135,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-23T11:26:51Z\"},\"g\":10,\"graph\":\"https://example.org/project/lab/messages/2026-W52#seeds-provenance\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab/message-bindings",
+        "--db",
+        "$LAB/owners/legacy.db"
+      ],
+      "exit": 0,
+      "seconds": 0.061989216948859394,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-23T11:26:51Z\"},\"g\":11,\"graph\":\"https://example.org/project/lab/message-bindings\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab#lab-empty",
+        "--db",
+        "$LAB/owners/legacy.db"
+      ],
+      "exit": 0,
+      "seconds": 0.06323798501398414,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-23T11:26:51Z\"},\"g\":12,\"graph\":\"https://example.org/project/lab#lab-empty\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab/messages/2026-W51",
+        "--db",
+        "$LAB/owners/legacy.db"
+      ],
+      "exit": 0,
+      "seconds": 0.0668000599835068,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-23T11:26:51Z\"},\"g\":13,\"graph\":\"https://example.org/project/lab/messages/2026-W51\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab/messages/2026-W50",
+        "--db",
+        "$LAB/owners/legacy.db"
+      ],
+      "exit": 0,
+      "seconds": 0.06354932906106114,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-23T11:26:52Z\"},\"g\":14,\"graph\":\"https://example.org/project/lab/messages/2026-W50\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "store",
+        "adopt",
+        "--db",
+        "$LAB/owners/legacy.db"
+      ],
+      "exit": 0,
+      "seconds": 0.16893285606056452,
+      "stdout": "{\"log_epoch\":\"urn:uuid:194e6f50-e2f5-4030-bb11-429145a46b93\",\"owned\":true}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "search-index",
+        "backfill",
+        "--kind",
+        "substring",
+        "--batch-size",
+        "10000",
+        "--db",
+        "$LAB/owners/legacy.db"
+      ],
+      "exit": 0,
+      "seconds": 0.09773656399920583,
+      "stdout": "{\n  \"index\": {\n    \"complete\": true,\n    \"cursor\": 0,\n    \"highwater\": 0\n  }\n}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab",
+        "--db",
+        "$LAB/owners/control.db"
+      ],
+      "exit": 0,
+      "seconds": 1.6819208919769153,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-23T11:26:52Z\"},\"g\":2,\"graph\":\"https://example.org/project/lab\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab#seeds-ephemeral",
+        "--db",
+        "$LAB/owners/control.db"
+      ],
+      "exit": 0,
+      "seconds": 0.07473789702635258,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-23T11:26:54Z\"},\"g\":3,\"graph\":\"https://example.org/project/lab#seeds-ephemeral\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab#seeds-provenance",
+        "--db",
+        "$LAB/owners/control.db"
+      ],
+      "exit": 0,
+      "seconds": 0.06572262896224856,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-23T11:26:54Z\"},\"g\":4,\"graph\":\"https://example.org/project/lab#seeds-provenance\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab#seeds-archive",
+        "--db",
+        "$LAB/owners/control.db"
+      ],
+      "exit": 0,
+      "seconds": 0.06033473298884928,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-23T11:26:54Z\"},\"g\":5,\"graph\":\"https://example.org/project/lab#seeds-archive\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab#operations-log",
+        "--db",
+        "$LAB/owners/control.db"
+      ],
+      "exit": 0,
+      "seconds": 0.06271031603682786,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-23T11:26:54Z\"},\"g\":6,\"graph\":\"https://example.org/project/lab#operations-log\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab#operations-log-seeds-archive",
+        "--db",
+        "$LAB/owners/control.db"
+      ],
+      "exit": 0,
+      "seconds": 0.05757559998892248,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-23T11:26:54Z\"},\"g\":7,\"graph\":\"https://example.org/project/lab#operations-log-seeds-archive\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab#operations-log-seeds-ephemeral",
+        "--db",
+        "$LAB/owners/control.db"
+      ],
+      "exit": 0,
+      "seconds": 0.07477924798149616,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-23T11:26:54Z\"},\"g\":8,\"graph\":\"https://example.org/project/lab#operations-log-seeds-ephemeral\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab/messages/2026-W52",
+        "--db",
+        "$LAB/owners/control.db"
+      ],
+      "exit": 0,
+      "seconds": 0.08580846502445638,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-23T11:26:54Z\"},\"g\":9,\"graph\":\"https://example.org/project/lab/messages/2026-W52\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab/messages/2026-W52#seeds-provenance",
+        "--db",
+        "$LAB/owners/control.db"
+      ],
+      "exit": 0,
+      "seconds": 0.08093707193620503,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-23T11:26:54Z\"},\"g\":10,\"graph\":\"https://example.org/project/lab/messages/2026-W52#seeds-provenance\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab/message-bindings",
+        "--db",
+        "$LAB/owners/control.db"
+      ],
+      "exit": 0,
+      "seconds": 0.08989703503903002,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-23T11:26:54Z\"},\"g\":11,\"graph\":\"https://example.org/project/lab/message-bindings\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab#lab-empty",
+        "--db",
+        "$LAB/owners/control.db"
+      ],
+      "exit": 0,
+      "seconds": 0.06029050704091787,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-23T11:26:54Z\"},\"g\":12,\"graph\":\"https://example.org/project/lab#lab-empty\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab/messages/2026-W51",
+        "--db",
+        "$LAB/owners/control.db"
+      ],
+      "exit": 0,
+      "seconds": 0.08944978890940547,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-23T11:26:54Z\"},\"g\":13,\"graph\":\"https://example.org/project/lab/messages/2026-W51\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab/messages/2026-W50",
+        "--db",
+        "$LAB/owners/control.db"
+      ],
+      "exit": 0,
+      "seconds": 0.0669103330001235,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-23T11:26:54Z\"},\"g\":14,\"graph\":\"https://example.org/project/lab/messages/2026-W50\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "store",
+        "adopt",
+        "--db",
+        "$LAB/owners/control.db"
+      ],
+      "exit": 0,
+      "seconds": 0.10522682499140501,
+      "stdout": "{\"log_epoch\":\"urn:uuid:8b7cff19-57a0-4c3e-b7f6-3a2e7cdb7b4b\",\"owned\":true}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "search-index",
+        "backfill",
+        "--kind",
+        "substring",
+        "--batch-size",
+        "10000",
+        "--db",
+        "$LAB/owners/control.db"
+      ],
+      "exit": 0,
+      "seconds": 0.08300328196492046,
+      "stdout": "{\n  \"index\": {\n    \"complete\": true,\n    \"cursor\": 0,\n    \"highwater\": 0\n  }\n}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab",
+        "--db",
+        "$LAB/unspaced.db"
+      ],
+      "exit": 0,
+      "seconds": 3.6745081460103393,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-23T11:26:55Z\"},\"g\":2,\"graph\":\"https://example.org/project/lab\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab#seeds-ephemeral",
+        "--db",
+        "$LAB/unspaced.db"
+      ],
+      "exit": 0,
+      "seconds": 0.1263105079997331,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-23T11:26:58Z\"},\"g\":3,\"graph\":\"https://example.org/project/lab#seeds-ephemeral\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab#seeds-provenance",
+        "--db",
+        "$LAB/unspaced.db"
+      ],
+      "exit": 0,
+      "seconds": 0.1110042060026899,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-23T11:26:58Z\"},\"g\":4,\"graph\":\"https://example.org/project/lab#seeds-provenance\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab#seeds-archive",
+        "--db",
+        "$LAB/unspaced.db"
+      ],
+      "exit": 0,
+      "seconds": 0.13604973594192415,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-23T11:26:59Z\"},\"g\":5,\"graph\":\"https://example.org/project/lab#seeds-archive\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab#operations-log",
+        "--db",
+        "$LAB/unspaced.db"
+      ],
+      "exit": 0,
+      "seconds": 0.09524908300954849,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-23T11:26:59Z\"},\"g\":6,\"graph\":\"https://example.org/project/lab#operations-log\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab#operations-log-seeds-archive",
+        "--db",
+        "$LAB/unspaced.db"
+      ],
+      "exit": 0,
+      "seconds": 0.1245495550101623,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-23T11:26:59Z\"},\"g\":7,\"graph\":\"https://example.org/project/lab#operations-log-seeds-archive\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab#operations-log-seeds-ephemeral",
+        "--db",
+        "$LAB/unspaced.db"
+      ],
+      "exit": 0,
+      "seconds": 0.11773611197713763,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-23T11:26:59Z\"},\"g\":8,\"graph\":\"https://example.org/project/lab#operations-log-seeds-ephemeral\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab/messages/2026-W52",
+        "--db",
+        "$LAB/unspaced.db"
+      ],
+      "exit": 0,
+      "seconds": 0.09237837593536824,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-23T11:26:59Z\"},\"g\":9,\"graph\":\"https://example.org/project/lab/messages/2026-W52\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab/messages/2026-W52#seeds-provenance",
+        "--db",
+        "$LAB/unspaced.db"
+      ],
+      "exit": 0,
+      "seconds": 0.08675511903129518,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-23T11:26:59Z\"},\"g\":10,\"graph\":\"https://example.org/project/lab/messages/2026-W52#seeds-provenance\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab/message-bindings",
+        "--db",
+        "$LAB/unspaced.db"
+      ],
+      "exit": 0,
+      "seconds": 0.12706272199284285,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-23T11:26:59Z\"},\"g\":11,\"graph\":\"https://example.org/project/lab/message-bindings\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab#lab-empty",
+        "--db",
+        "$LAB/unspaced.db"
+      ],
+      "exit": 0,
+      "seconds": 0.09961082902736962,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-23T11:26:59Z\"},\"g\":12,\"graph\":\"https://example.org/project/lab#lab-empty\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "db",
+        "respace",
+        "--db",
+        "$LAB/unspaced.db",
+        "--into",
+        "3",
+        "--out",
+        "$LAB/owners/seeds.db"
+      ],
+      "exit": 0,
+      "seconds": 1.3940687410067767,
+      "stdout": "respaced $LAB/unspaced.db -> $LAB/owners/seeds.db\n  space: 0 -> 3\n  rows touched: 50\n    claim_owners.e: 0\n    claim_owners.a: 0\n    claim_owners.g: 0\n    facts.e: 0\n    facts.a: 0\n    facts.g: 0\n    fluent_config_receipts.g: 0\n    fluent_config_receipts.e: 0\n    fluent_origin_receipts.g: 0\n    fluent_origin_receipts.e: 0\n    fluent_type_codes.id: 0\n    fluent_write_permits.g: 0\n    fluent_write_permits.e: 0\n    forks.g: 0\n    forks.parent_branch: 0\n    graph_creators.g: 12\n    graphs.g: 13\n    graphs.parent_branch: 13\n    search_graph_members.g: 0\n    search_graph_members.e: 0\n    terms.id: 12\n    vectors.entity_id: 0\n    writer_graph_instances.g: 0\n    facts.v (Ref blobs): 0\n  the original is untouched: $LAB/unspaced.db was opened read-only and still owns space 0\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "store",
+        "adopt",
+        "--db",
+        "$LAB/owners/seeds.db"
+      ],
+      "exit": 0,
+      "seconds": 0.18409729294944555,
+      "stdout": "{\"log_epoch\":\"urn:uuid:abc2a5bc-14f4-4b43-8081-dedfed7b8748\",\"owned\":true}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "search-index",
+        "backfill",
+        "--kind",
+        "substring",
+        "--batch-size",
+        "10000",
+        "--db",
+        "$LAB/owners/seeds.db"
+      ],
+      "exit": 0,
+      "seconds": 0.14113776595331728,
+      "stdout": "{\n  \"index\": {\n    \"complete\": true,\n    \"cursor\": 0,\n    \"highwater\": 0\n  }\n}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "pilot",
+        "enroll",
+        "--db",
+        "$LAB/owners/seeds.db",
+        "--journal",
+        "$LAB/owners/seeds.journal",
+        "--unit",
+        "full-store",
+        "--principal",
+        "urn:lab:owner",
+        "--witness-config",
+        "$LAB/owners/enroll.toml",
+        "--execute"
+      ],
+      "exit": 0,
+      "seconds": 0.9204128800192848,
+      "stdout": "{\n  \"after\": {\n    \"database\": {\n      \"device\": 2083,\n      \"exists\": true,\n      \"inode\": 76292491,\n      \"len\": 856064,\n      \"mode\": \"644\",\n      \"path\": \"$LAB/owners/seeds.db\",\n      \"sha256\": \"$SHA256\",\n      \"wal_sha256\": null\n    },\n    \"inventory\": {\n      \"device\": 2083,\n      \"exists\": true,\n      \"inode\": 76294076,\n      \"len\": 382,\n      \"mode\": \"600\",\n      \"path\": \"$LAB/owners/seeds.inventory\",\n      \"sha256\": \"$SHA256\",\n      \"wal_sha256\": null\n    },\n    \"journal\": {\n      \"device\": 2083,\n      \"exists\": true,\n      \"inode\": 76293342,\n      \"len\": 508,\n      \"mode\": \"600\",\n      \"path\": \"$LAB/owners/seeds.journal\",\n      \"sha256\": \"$SHA256\",\n      \"wal_sha256\": null\n    }\n  },\n  \"before\": {\n    \"database\": {\n      \"device\": 2083,\n      \"exists\": true,\n      \"inode\": 76292491,\n      \"len\": 851968,\n      \"mode\": \"644\",\n      \"path\": \"$LAB/owners/seeds.db\",\n      \"sha256\": \"$SHA256\",\n      \"wal_sha256\": null\n    },\n    \"inventory\": {\n      \"exists\": false,\n      \"path\": \"$LAB/owners/seeds.inventory\"\n    },\n    \"journal\": {\n      \"exists\": false,\n      \"path\": \"$LAB/owners/seeds.journal\"\n    }\n  },\n  \"enrollment\": {\n    \"mode\": \"executed\",\n    \"receipt\": {\n      \"database\": {\n        \"device\": 2083,\n        \"inode\": 76292491,\n        \"path\": \"$LAB/owners/seeds.db\"\n      },\n      \"generation\": 0,\n      \"inventory_digest\": \"$SHA256\",\n      \"store_id\": \"urn:uuid:32cb0d4c-921d-4405-ac4f-df6d4321a8ce\",\n      \"witness_key\": \"active/00\"\n    }\n  },\n  \"mode\": \"execute\",\n  \"principal_verification\": {\n    \"note\": \"principal unverified: no infrastructure-identity scoped registry is enabled, so the CLI principal strings were accepted as given and were not checked against any registry\",\n    \"principals\": {\n      \"--principal\": \"urn:lab:owner\"\n    },\n    \"state\": \"unverified\"\n  },\n  \"verb\": \"enroll\"\n}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "pilot",
+        "fence",
+        "--db",
+        "$LAB/owners/legacy.db",
+        "--graph",
+        "https://example.org/project/lab",
+        "--revision",
+        "1",
+        "--generation",
+        "1",
+        "--execute"
+      ],
+      "exit": 0,
+      "seconds": 0.27401348191779107,
+      "stdout": "{\n  \"after\": {\n    \"device\": 2083,\n    \"exists\": true,\n    \"inode\": 76293233,\n    \"len\": 868352,\n    \"mode\": \"644\",\n    \"path\": \"$LAB/owners/legacy.db\",\n    \"sha256\": \"$SHA256\",\n    \"wal_sha256\": null\n  },\n  \"before\": {\n    \"device\": 2083,\n    \"exists\": true,\n    \"inode\": 76293233,\n    \"len\": 843776,\n    \"mode\": \"644\",\n    \"path\": \"$LAB/owners/legacy.db\",\n    \"sha256\": \"$SHA256\",\n    \"wal_sha256\": null\n  },\n  \"fence\": {\n    \"graphs\": [\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab\"\n      }\n    ],\n    \"sources\": []\n  },\n  \"mode\": \"execute\",\n  \"plan\": {\n    \"catalog_revision\": 1,\n    \"generation\": 1,\n    \"graph\": \"https://example.org/project/lab\"\n  },\n  \"verb\": \"fence\"\n}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "pilot",
+        "fence",
+        "--db",
+        "$LAB/owners/legacy.db",
+        "--graph",
+        "https://example.org/project/lab#seeds-ephemeral",
+        "--revision",
+        "1",
+        "--generation",
+        "1",
+        "--execute"
+      ],
+      "exit": 0,
+      "seconds": 0.1529495039721951,
+      "stdout": "{\n  \"after\": {\n    \"device\": 2083,\n    \"exists\": true,\n    \"inode\": 76293233,\n    \"len\": 868352,\n    \"mode\": \"644\",\n    \"path\": \"$LAB/owners/legacy.db\",\n    \"sha256\": \"$SHA256\",\n    \"wal_sha256\": null\n  },\n  \"before\": {\n    \"device\": 2083,\n    \"exists\": true,\n    \"inode\": 76293233,\n    \"len\": 868352,\n    \"mode\": \"644\",\n    \"path\": \"$LAB/owners/legacy.db\",\n    \"sha256\": \"$SHA256\",\n    \"wal_sha256\": null\n  },\n  \"fence\": {\n    \"graphs\": [\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#seeds-ephemeral\"\n      }\n    ],\n    \"sources\": []\n  },\n  \"mode\": \"execute\",\n  \"plan\": {\n    \"catalog_revision\": 1,\n    \"generation\": 1,\n    \"graph\": \"https://example.org/project/lab#seeds-ephemeral\"\n  },\n  \"verb\": \"fence\"\n}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "pilot",
+        "fence",
+        "--db",
+        "$LAB/owners/legacy.db",
+        "--graph",
+        "https://example.org/project/lab#seeds-provenance",
+        "--revision",
+        "1",
+        "--generation",
+        "1",
+        "--execute"
+      ],
+      "exit": 0,
+      "seconds": 0.12054974399507046,
+      "stdout": "{\n  \"after\": {\n    \"device\": 2083,\n    \"exists\": true,\n    \"inode\": 76293233,\n    \"len\": 868352,\n    \"mode\": \"644\",\n    \"path\": \"$LAB/owners/legacy.db\",\n    \"sha256\": \"$SHA256\",\n    \"wal_sha256\": null\n  },\n  \"before\": {\n    \"device\": 2083,\n    \"exists\": true,\n    \"inode\": 76293233,\n    \"len\": 868352,\n    \"mode\": \"644\",\n    \"path\": \"$LAB/owners/legacy.db\",\n    \"sha256\": \"$SHA256\",\n    \"wal_sha256\": null\n  },\n  \"fence\": {\n    \"graphs\": [\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#seeds-ephemeral\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#seeds-provenance\"\n      }\n    ],\n    \"sources\": []\n  },\n  \"mode\": \"execute\",\n  \"plan\": {\n    \"catalog_revision\": 1,\n    \"generation\": 1,\n    \"graph\": \"https://example.org/project/lab#seeds-provenance\"\n  },\n  \"verb\": \"fence\"\n}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "pilot",
+        "fence",
+        "--db",
+        "$LAB/owners/legacy.db",
+        "--graph",
+        "https://example.org/project/lab#seeds-archive",
+        "--revision",
+        "1",
+        "--generation",
+        "1",
+        "--execute"
+      ],
+      "exit": 0,
+      "seconds": 0.13534605398308486,
+      "stdout": "{\n  \"after\": {\n    \"device\": 2083,\n    \"exists\": true,\n    \"inode\": 76293233,\n    \"len\": 868352,\n    \"mode\": \"644\",\n    \"path\": \"$LAB/owners/legacy.db\",\n    \"sha256\": \"$SHA256\",\n    \"wal_sha256\": null\n  },\n  \"before\": {\n    \"device\": 2083,\n    \"exists\": true,\n    \"inode\": 76293233,\n    \"len\": 868352,\n    \"mode\": \"644\",\n    \"path\": \"$LAB/owners/legacy.db\",\n    \"sha256\": \"$SHA256\",\n    \"wal_sha256\": null\n  },\n  \"fence\": {\n    \"graphs\": [\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#seeds-archive\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#seeds-ephemeral\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#seeds-provenance\"\n      }\n    ],\n    \"sources\": []\n  },\n  \"mode\": \"execute\",\n  \"plan\": {\n    \"catalog_revision\": 1,\n    \"generation\": 1,\n    \"graph\": \"https://example.org/project/lab#seeds-archive\"\n  },\n  \"verb\": \"fence\"\n}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "pilot",
+        "fence",
+        "--db",
+        "$LAB/owners/legacy.db",
+        "--graph",
+        "https://example.org/project/lab#operations-log",
+        "--revision",
+        "1",
+        "--generation",
+        "1",
+        "--execute"
+      ],
+      "exit": 0,
+      "seconds": 0.12504915101453662,
+      "stdout": "{\n  \"after\": {\n    \"device\": 2083,\n    \"exists\": true,\n    \"inode\": 76293233,\n    \"len\": 868352,\n    \"mode\": \"644\",\n    \"path\": \"$LAB/owners/legacy.db\",\n    \"sha256\": \"$SHA256\",\n    \"wal_sha256\": null\n  },\n  \"before\": {\n    \"device\": 2083,\n    \"exists\": true,\n    \"inode\": 76293233,\n    \"len\": 868352,\n    \"mode\": \"644\",\n    \"path\": \"$LAB/owners/legacy.db\",\n    \"sha256\": \"$SHA256\",\n    \"wal_sha256\": null\n  },\n  \"fence\": {\n    \"graphs\": [\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#operations-log\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#seeds-archive\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#seeds-ephemeral\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#seeds-provenance\"\n      }\n    ],\n    \"sources\": []\n  },\n  \"mode\": \"execute\",\n  \"plan\": {\n    \"catalog_revision\": 1,\n    \"generation\": 1,\n    \"graph\": \"https://example.org/project/lab#operations-log\"\n  },\n  \"verb\": \"fence\"\n}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "pilot",
+        "fence",
+        "--db",
+        "$LAB/owners/legacy.db",
+        "--graph",
+        "https://example.org/project/lab#operations-log-seeds-archive",
+        "--revision",
+        "1",
+        "--generation",
+        "1",
+        "--execute"
+      ],
+      "exit": 0,
+      "seconds": 0.11565643409267068,
+      "stdout": "{\n  \"after\": {\n    \"device\": 2083,\n    \"exists\": true,\n    \"inode\": 76293233,\n    \"len\": 868352,\n    \"mode\": \"644\",\n    \"path\": \"$LAB/owners/legacy.db\",\n    \"sha256\": \"$SHA256\",\n    \"wal_sha256\": null\n  },\n  \"before\": {\n    \"device\": 2083,\n    \"exists\": true,\n    \"inode\": 76293233,\n    \"len\": 868352,\n    \"mode\": \"644\",\n    \"path\": \"$LAB/owners/legacy.db\",\n    \"sha256\": \"$SHA256\",\n    \"wal_sha256\": null\n  },\n  \"fence\": {\n    \"graphs\": [\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#operations-log\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#operations-log-seeds-archive\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#seeds-archive\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#seeds-ephemeral\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#seeds-provenance\"\n      }\n    ],\n    \"sources\": []\n  },\n  \"mode\": \"execute\",\n  \"plan\": {\n    \"catalog_revision\": 1,\n    \"generation\": 1,\n    \"graph\": \"https://example.org/project/lab#operations-log-seeds-archive\"\n  },\n  \"verb\": \"fence\"\n}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "pilot",
+        "fence",
+        "--db",
+        "$LAB/owners/legacy.db",
+        "--graph",
+        "https://example.org/project/lab#operations-log-seeds-ephemeral",
+        "--revision",
+        "1",
+        "--generation",
+        "1",
+        "--execute"
+      ],
+      "exit": 0,
+      "seconds": 0.07376849302090704,
+      "stdout": "{\n  \"after\": {\n    \"device\": 2083,\n    \"exists\": true,\n    \"inode\": 76293233,\n    \"len\": 868352,\n    \"mode\": \"644\",\n    \"path\": \"$LAB/owners/legacy.db\",\n    \"sha256\": \"$SHA256\",\n    \"wal_sha256\": null\n  },\n  \"before\": {\n    \"device\": 2083,\n    \"exists\": true,\n    \"inode\": 76293233,\n    \"len\": 868352,\n    \"mode\": \"644\",\n    \"path\": \"$LAB/owners/legacy.db\",\n    \"sha256\": \"$SHA256\",\n    \"wal_sha256\": null\n  },\n  \"fence\": {\n    \"graphs\": [\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#operations-log\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#operations-log-seeds-archive\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#operations-log-seeds-ephemeral\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#seeds-archive\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#seeds-ephemeral\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#seeds-provenance\"\n      }\n    ],\n    \"sources\": []\n  },\n  \"mode\": \"execute\",\n  \"plan\": {\n    \"catalog_revision\": 1,\n    \"generation\": 1,\n    \"graph\": \"https://example.org/project/lab#operations-log-seeds-ephemeral\"\n  },\n  \"verb\": \"fence\"\n}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "pilot",
+        "fence",
+        "--db",
+        "$LAB/owners/legacy.db",
+        "--graph",
+        "https://example.org/project/lab/messages/2026-W52",
+        "--revision",
+        "1",
+        "--generation",
+        "1",
+        "--execute"
+      ],
+      "exit": 0,
+      "seconds": 0.07712735992390662,
+      "stdout": "{\n  \"after\": {\n    \"device\": 2083,\n    \"exists\": true,\n    \"inode\": 76293233,\n    \"len\": 868352,\n    \"mode\": \"644\",\n    \"path\": \"$LAB/owners/legacy.db\",\n    \"sha256\": \"$SHA256\",\n    \"wal_sha256\": null\n  },\n  \"before\": {\n    \"device\": 2083,\n    \"exists\": true,\n    \"inode\": 76293233,\n    \"len\": 868352,\n    \"mode\": \"644\",\n    \"path\": \"$LAB/owners/legacy.db\",\n    \"sha256\": \"$SHA256\",\n    \"wal_sha256\": null\n  },\n  \"fence\": {\n    \"graphs\": [\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#operations-log\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#operations-log-seeds-archive\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#operations-log-seeds-ephemeral\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#seeds-archive\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#seeds-ephemeral\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#seeds-provenance\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab/messages/2026-W52\"\n      }\n    ],\n    \"sources\": []\n  },\n  \"mode\": \"execute\",\n  \"plan\": {\n    \"catalog_revision\": 1,\n    \"generation\": 1,\n    \"graph\": \"https://example.org/project/lab/messages/2026-W52\"\n  },\n  \"verb\": \"fence\"\n}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "pilot",
+        "fence",
+        "--db",
+        "$LAB/owners/legacy.db",
+        "--graph",
+        "https://example.org/project/lab/messages/2026-W52#seeds-provenance",
+        "--revision",
+        "1",
+        "--generation",
+        "1",
+        "--execute"
+      ],
+      "exit": 0,
+      "seconds": 0.07046111393719912,
+      "stdout": "{\n  \"after\": {\n    \"device\": 2083,\n    \"exists\": true,\n    \"inode\": 76293233,\n    \"len\": 868352,\n    \"mode\": \"644\",\n    \"path\": \"$LAB/owners/legacy.db\",\n    \"sha256\": \"$SHA256\",\n    \"wal_sha256\": null\n  },\n  \"before\": {\n    \"device\": 2083,\n    \"exists\": true,\n    \"inode\": 76293233,\n    \"len\": 868352,\n    \"mode\": \"644\",\n    \"path\": \"$LAB/owners/legacy.db\",\n    \"sha256\": \"$SHA256\",\n    \"wal_sha256\": null\n  },\n  \"fence\": {\n    \"graphs\": [\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#operations-log\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#operations-log-seeds-archive\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#operations-log-seeds-ephemeral\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#seeds-archive\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#seeds-ephemeral\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#seeds-provenance\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab/messages/2026-W52\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab/messages/2026-W52#seeds-provenance\"\n      }\n    ],\n    \"sources\": []\n  },\n  \"mode\": \"execute\",\n  \"plan\": {\n    \"catalog_revision\": 1,\n    \"generation\": 1,\n    \"graph\": \"https://example.org/project/lab/messages/2026-W52#seeds-provenance\"\n  },\n  \"verb\": \"fence\"\n}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "pilot",
+        "fence",
+        "--db",
+        "$LAB/owners/legacy.db",
+        "--graph",
+        "https://example.org/project/lab/message-bindings",
+        "--revision",
+        "1",
+        "--generation",
+        "1",
+        "--execute"
+      ],
+      "exit": 0,
+      "seconds": 0.08403386909049004,
+      "stdout": "{\n  \"after\": {\n    \"device\": 2083,\n    \"exists\": true,\n    \"inode\": 76293233,\n    \"len\": 868352,\n    \"mode\": \"644\",\n    \"path\": \"$LAB/owners/legacy.db\",\n    \"sha256\": \"$SHA256\",\n    \"wal_sha256\": null\n  },\n  \"before\": {\n    \"device\": 2083,\n    \"exists\": true,\n    \"inode\": 76293233,\n    \"len\": 868352,\n    \"mode\": \"644\",\n    \"path\": \"$LAB/owners/legacy.db\",\n    \"sha256\": \"$SHA256\",\n    \"wal_sha256\": null\n  },\n  \"fence\": {\n    \"graphs\": [\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#operations-log\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#operations-log-seeds-archive\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#operations-log-seeds-ephemeral\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#seeds-archive\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#seeds-ephemeral\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#seeds-provenance\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab/message-bindings\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab/messages/2026-W52\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab/messages/2026-W52#seeds-provenance\"\n      }\n    ],\n    \"sources\": []\n  },\n  \"mode\": \"execute\",\n  \"plan\": {\n    \"catalog_revision\": 1,\n    \"generation\": 1,\n    \"graph\": \"https://example.org/project/lab/message-bindings\"\n  },\n  \"verb\": \"fence\"\n}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "pilot",
+        "fence",
+        "--db",
+        "$LAB/owners/legacy.db",
+        "--graph",
+        "https://example.org/project/lab#lab-empty",
+        "--revision",
+        "1",
+        "--generation",
+        "1",
+        "--execute"
+      ],
+      "exit": 0,
+      "seconds": 0.08490519900806248,
+      "stdout": "{\n  \"after\": {\n    \"device\": 2083,\n    \"exists\": true,\n    \"inode\": 76293233,\n    \"len\": 868352,\n    \"mode\": \"644\",\n    \"path\": \"$LAB/owners/legacy.db\",\n    \"sha256\": \"$SHA256\",\n    \"wal_sha256\": null\n  },\n  \"before\": {\n    \"device\": 2083,\n    \"exists\": true,\n    \"inode\": 76293233,\n    \"len\": 868352,\n    \"mode\": \"644\",\n    \"path\": \"$LAB/owners/legacy.db\",\n    \"sha256\": \"$SHA256\",\n    \"wal_sha256\": null\n  },\n  \"fence\": {\n    \"graphs\": [\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#lab-empty\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#operations-log\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#operations-log-seeds-archive\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#operations-log-seeds-ephemeral\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#seeds-archive\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#seeds-ephemeral\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#seeds-provenance\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab/message-bindings\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab/messages/2026-W52\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab/messages/2026-W52#seeds-provenance\"\n      }\n    ],\n    \"sources\": []\n  },\n  \"mode\": \"execute\",\n  \"plan\": {\n    \"catalog_revision\": 1,\n    \"generation\": 1,\n    \"graph\": \"https://example.org/project/lab#lab-empty\"\n  },\n  \"verb\": \"fence\"\n}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "pilot",
+        "read-policy",
+        "--file",
+        "$LAB/owners/policy.db",
+        "--owner",
+        "urn:lab:owner",
+        "--grant-file",
+        "$LAB/owners/grant.json",
+        "--source",
+        "disposable lab",
+        "--execute"
+      ],
+      "exit": 0,
+      "seconds": 1.8443066229810938,
+      "stdout": "{\n  \"after\": {\n    \"device\": 2083,\n    \"exists\": true,\n    \"inode\": 76315419,\n    \"len\": 778240,\n    \"mode\": \"600\",\n    \"path\": \"$LAB/owners/policy.db\",\n    \"sha256\": \"$SHA256\",\n    \"wal_sha256\": null\n  },\n  \"before\": {\n    \"exists\": false,\n    \"path\": \"$LAB/owners/policy.db\"\n  },\n  \"before_generation\": 0,\n  \"generation\": 1,\n  \"grant_id\": \"urn:lab:grant\",\n  \"mode\": \"execute\",\n  \"revision\": 1,\n  \"revoked\": false,\n  \"verb\": \"read-policy\"\n}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "/usr/bin/sd",
+        "--quipu",
+        "http://127.0.0.1:59483",
+        "--graph",
+        "https://example.org/project/lab",
+        "--actor",
+        "lab",
+        "--json",
+        "msg",
+        "send",
+        "--to",
+        "lab-reader",
+        "--key",
+        "owned-1",
+        "Synthetic owned-1"
+      ],
+      "exit": 0,
+      "seconds": 0.8549443500814959,
+      "stdout": "{\"about\":[],\"from\":\"lab\",\"id\":\"msg-15c02e24cc490f1ef9d6\",\"key\":\"owned-1\",\"kind\":\"note\",\"read_at\":null,\"sent_at\":\"2026-12-23T11:27:09Z\",\"text\":\"Synthetic owned-1\",\"to\":\"lab-reader\",\"tx\":3,\"window\":\"https://example.org/project/lab/messages/2026-W52\",\"written\":true}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "/usr/bin/sd",
+        "--quipu",
+        "http://127.0.0.1:59483",
+        "--graph",
+        "https://example.org/project/lab",
+        "--actor",
+        "lab",
+        "--json",
+        "msg",
+        "send",
+        "--to",
+        "lab-reader",
+        "--key",
+        "owned-2",
+        "Synthetic owned-2"
+      ],
+      "exit": 0,
+      "seconds": 0.08599995099939406,
+      "stdout": "{\"about\":[],\"from\":\"lab\",\"id\":\"msg-6b9825161fa74a486d82\",\"key\":\"owned-2\",\"kind\":\"note\",\"read_at\":null,\"sent_at\":\"2026-12-23T11:27:10Z\",\"text\":\"Synthetic owned-2\",\"to\":\"lab-reader\",\"tx\":6,\"window\":\"https://example.org/project/lab/messages/2026-W52\",\"written\":true}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "/usr/bin/sd",
+        "--quipu",
+        "http://127.0.0.1:47075",
+        "--graph",
+        "https://example.org/project/lab",
+        "--actor",
+        "lab",
+        "--json",
+        "msg",
+        "send",
+        "--to",
+        "lab-reader",
+        "--key",
+        "owned-1",
+        "Synthetic owned-1"
+      ],
+      "exit": 8,
+      "seconds": 0.6435067349812016,
+      "stdout": "{\"error\":{\"code\":\"INDETERMINATE\",\"message\":\"message update returned but original delivery binding is unverified (Err(SdError { kind: Failed, message: \\\"quipu /query failed (HTTP 400): {\\\\\\\"error\\\\\\\":\\\\\\\"GRAPH ?g would omit graphs stored in routed owner files; name the graphs it may range with FROM NAMED\\\\\\\"}\\\", details: Some(Object {\\\"http_status\\\": Number(400)}) })); do not assume delivery\"}}\n",
+      "stderr": "sd: message update returned but original delivery binding is unverified (Err(SdError { kind: Failed, message: \"quipu /query failed (HTTP 400): {\\\"error\\\":\\\"GRAPH ?g would omit graphs stored in routed owner files; name the graphs it may range with FROM NAMED\\\"}\", details: Some(Object {\"http_status\": Number(400)}) })); do not assume delivery\n"
+    },
+    {
+      "argv": [
+        "/usr/bin/sd",
+        "--quipu",
+        "http://127.0.0.1:47075",
+        "--graph",
+        "https://example.org/project/lab",
+        "--actor",
+        "lab",
+        "--json",
+        "msg",
+        "send",
+        "--to",
+        "lab-reader",
+        "--key",
+        "owned-2",
+        "Synthetic owned-2"
+      ],
+      "exit": 8,
+      "seconds": 0.10249429405666888,
+      "stdout": "{\"error\":{\"code\":\"INDETERMINATE\",\"message\":\"message update returned but original delivery binding is unverified (Err(SdError { kind: Failed, message: \\\"quipu /query failed (HTTP 400): {\\\\\\\"error\\\\\\\":\\\\\\\"GRAPH ?g would omit graphs stored in routed owner files; name the graphs it may range with FROM NAMED\\\\\\\"}\\\", details: Some(Object {\\\"http_status\\\": Number(400)}) })); do not assume delivery\"}}\n",
+      "stderr": "sd: message update returned but original delivery binding is unverified (Err(SdError { kind: Failed, message: \"quipu /query failed (HTTP 400): {\\\"error\\\":\\\"GRAPH ?g would omit graphs stored in routed owner files; name the graphs it may range with FROM NAMED\\\"}\", details: Some(Object {\"http_status\": Number(400)}) })); do not assume delivery\n"
+    },
+    {
+      "argv": [
+        "/usr/bin/sd",
+        "--quipu",
+        "http://127.0.0.1:59483",
+        "--graph",
+        "https://example.org/project/lab",
+        "--actor",
+        "lab",
+        "--json",
+        "msg",
+        "list",
+        "--to",
+        "lab-reader"
+      ],
+      "exit": 0,
+      "seconds": 0.04557240509893745,
+      "stdout": "[{\"about\":[],\"expires_at\":\"2026-12-27T23:00:00Z\",\"from\":\"lab\",\"id\":\"msg-00000000000000000001\",\"key\":null,\"kind\":\"note\",\"read_at\":null,\"sent_at\":\"2026-12-20T23:00:00Z\",\"text\":\"Synthetic central-1\",\"to\":\"lab-reader\"},{\"about\":[],\"expires_at\":\"2026-12-30T11:27:09Z\",\"from\":\"lab\",\"id\":\"msg-15c02e24cc490f1ef9d6\",\"key\":\"owned-1\",\"kind\":\"note\",\"read_at\":null,\"sent_at\":\"2026-12-23T11:27:09Z\",\"text\":\"Synthetic owned-1\",\"to\":\"lab-reader\"},{\"about\":[],\"expires_at\":\"2026-12-30T11:27:10Z\",\"from\":\"lab\",\"id\":\"msg-6b9825161fa74a486d82\",\"key\":\"owned-2\",\"kind\":\"note\",\"read_at\":null,\"sent_at\":\"2026-12-23T11:27:10Z\",\"text\":\"Synthetic owned-2\",\"to\":\"lab-reader\"}]\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "/usr/bin/sd",
+        "--quipu",
+        "http://127.0.0.1:47075",
+        "--graph",
+        "https://example.org/project/lab",
+        "--actor",
+        "lab",
+        "--json",
+        "msg",
+        "list",
+        "--to",
+        "lab-reader"
+      ],
+      "exit": 1,
+      "seconds": 0.029989094007760286,
+      "stdout": "{\"error\":{\"code\":\"FAILED\",\"details\":{\"http_status\":400},\"message\":\"quipu /query failed (HTTP 400): {\\\"error\\\":\\\"GRAPH ?g would omit graphs stored in routed owner files; name the graphs it may range with FROM NAMED\\\"}\"}}\n",
+      "stderr": "sd: quipu /query failed (HTTP 400): {\"error\":\"GRAPH ?g would omit graphs stored in routed owner files; name the graphs it may range with FROM NAMED\"}\n"
+    },
+    {
+      "argv": [
+        "/usr/bin/sd",
+        "--quipu",
+        "http://127.0.0.1:59483",
+        "--graph",
+        "https://example.org/project/lab",
+        "--actor",
+        "lab",
+        "--json",
+        "msg",
+        "list",
+        "--unread",
+        "--to",
+        "lab-reader"
+      ],
+      "exit": 0,
+      "seconds": 0.034860534011386335,
+      "stdout": "[{\"about\":[],\"expires_at\":\"2026-12-27T23:00:00Z\",\"from\":\"lab\",\"id\":\"msg-00000000000000000001\",\"key\":null,\"kind\":\"note\",\"read_at\":null,\"sent_at\":\"2026-12-20T23:00:00Z\",\"text\":\"Synthetic central-1\",\"to\":\"lab-reader\"},{\"about\":[],\"expires_at\":\"2026-12-30T11:27:09Z\",\"from\":\"lab\",\"id\":\"msg-15c02e24cc490f1ef9d6\",\"key\":\"owned-1\",\"kind\":\"note\",\"read_at\":null,\"sent_at\":\"2026-12-23T11:27:09Z\",\"text\":\"Synthetic owned-1\",\"to\":\"lab-reader\"},{\"about\":[],\"expires_at\":\"2026-12-30T11:27:10Z\",\"from\":\"lab\",\"id\":\"msg-6b9825161fa74a486d82\",\"key\":\"owned-2\",\"kind\":\"note\",\"read_at\":null,\"sent_at\":\"2026-12-23T11:27:10Z\",\"text\":\"Synthetic owned-2\",\"to\":\"lab-reader\"}]\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "/usr/bin/sd",
+        "--quipu",
+        "http://127.0.0.1:47075",
+        "--graph",
+        "https://example.org/project/lab",
+        "--actor",
+        "lab",
+        "--json",
+        "msg",
+        "list",
+        "--unread",
+        "--to",
+        "lab-reader"
+      ],
+      "exit": 0,
+      "seconds": 0.07477113604545593,
+      "stdout": "[{\"about\":[],\"expires_at\":\"2026-12-27T23:00:00Z\",\"from\":\"lab\",\"id\":\"msg-00000000000000000001\",\"key\":null,\"kind\":\"note\",\"read_at\":null,\"sent_at\":\"2026-12-20T23:00:00Z\",\"text\":\"Synthetic central-1\",\"to\":\"lab-reader\"},{\"about\":[],\"expires_at\":\"2026-12-30T11:27:10Z\",\"from\":\"lab\",\"id\":\"msg-15c02e24cc490f1ef9d6\",\"key\":\"owned-1\",\"kind\":\"note\",\"read_at\":null,\"sent_at\":\"2026-12-23T11:27:10Z\",\"text\":\"Synthetic owned-1\",\"to\":\"lab-reader\"},{\"about\":[],\"expires_at\":\"2026-12-30T11:27:10Z\",\"from\":\"lab\",\"id\":\"msg-6b9825161fa74a486d82\",\"key\":\"owned-2\",\"kind\":\"note\",\"read_at\":null,\"sent_at\":\"2026-12-23T11:27:10Z\",\"text\":\"Synthetic owned-2\",\"to\":\"lab-reader\"}]\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "/usr/bin/sd",
+        "--quipu",
+        "http://127.0.0.1:59483",
+        "--graph",
+        "https://example.org/project/lab",
+        "--actor",
+        "lab",
+        "--json",
+        "msg",
+        "list",
+        "--unread",
+        "--to",
+        "lab-reader",
+        "--ttl",
+        "0",
+        "--weeks",
+        "3"
+      ],
+      "exit": 0,
+      "seconds": 0.0407843190478161,
+      "stdout": "[{\"about\":[],\"expires_at\":\"2026-12-27T23:00:00Z\",\"from\":\"lab\",\"id\":\"msg-00000000000000000001\",\"key\":null,\"kind\":\"note\",\"read_at\":null,\"sent_at\":\"2026-12-20T23:00:00Z\",\"text\":\"Synthetic central-1\",\"to\":\"lab-reader\"},{\"about\":[],\"expires_at\":\"2026-12-30T11:27:09Z\",\"from\":\"lab\",\"id\":\"msg-15c02e24cc490f1ef9d6\",\"key\":\"owned-1\",\"kind\":\"note\",\"read_at\":null,\"sent_at\":\"2026-12-23T11:27:09Z\",\"text\":\"Synthetic owned-1\",\"to\":\"lab-reader\"},{\"about\":[],\"expires_at\":\"2026-12-30T11:27:10Z\",\"from\":\"lab\",\"id\":\"msg-6b9825161fa74a486d82\",\"key\":\"owned-2\",\"kind\":\"note\",\"read_at\":null,\"sent_at\":\"2026-12-23T11:27:10Z\",\"text\":\"Synthetic owned-2\",\"to\":\"lab-reader\"}]\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "/usr/bin/sd",
+        "--quipu",
+        "http://127.0.0.1:47075",
+        "--graph",
+        "https://example.org/project/lab",
+        "--actor",
+        "lab",
+        "--json",
+        "msg",
+        "list",
+        "--unread",
+        "--to",
+        "lab-reader",
+        "--ttl",
+        "0",
+        "--weeks",
+        "3"
+      ],
+      "exit": 1,
+      "seconds": 0.024169130017980933,
+      "stdout": "{\"error\":{\"code\":\"FAILED\",\"details\":{\"http_status\":400},\"message\":\"quipu /query failed (HTTP 400): {\\\"error\\\":\\\"GRAPH ?g would omit graphs stored in routed owner files; name the graphs it may range with FROM NAMED\\\"}\"}}\n",
+      "stderr": "sd: quipu /query failed (HTTP 400): {\"error\":\"GRAPH ?g would omit graphs stored in routed owner files; name the graphs it may range with FROM NAMED\"}\n"
+    },
+    {
+      "argv": [
+        "/usr/bin/sd",
+        "--quipu",
+        "http://127.0.0.1:59483",
+        "--graph",
+        "https://example.org/project/lab",
+        "--actor",
+        "lab",
+        "--json",
+        "msg",
+        "list"
+      ],
+      "exit": 0,
+      "seconds": 0.03766769403591752,
+      "stdout": "[{\"about\":[],\"expires_at\":\"2026-12-27T23:00:00Z\",\"from\":\"lab\",\"id\":\"msg-00000000000000000001\",\"key\":null,\"kind\":\"note\",\"read_at\":null,\"sent_at\":\"2026-12-20T23:00:00Z\",\"text\":\"Synthetic central-1\",\"to\":\"lab-reader\"},{\"about\":[],\"expires_at\":\"2026-12-30T11:27:09Z\",\"from\":\"lab\",\"id\":\"msg-15c02e24cc490f1ef9d6\",\"key\":\"owned-1\",\"kind\":\"note\",\"read_at\":null,\"sent_at\":\"2026-12-23T11:27:09Z\",\"text\":\"Synthetic owned-1\",\"to\":\"lab-reader\"},{\"about\":[],\"expires_at\":\"2026-12-30T11:27:10Z\",\"from\":\"lab\",\"id\":\"msg-6b9825161fa74a486d82\",\"key\":\"owned-2\",\"kind\":\"note\",\"read_at\":null,\"sent_at\":\"2026-12-23T11:27:10Z\",\"text\":\"Synthetic owned-2\",\"to\":\"lab-reader\"}]\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "/usr/bin/sd",
+        "--quipu",
+        "http://127.0.0.1:47075",
+        "--graph",
+        "https://example.org/project/lab",
+        "--actor",
+        "lab",
+        "--json",
+        "msg",
+        "list"
+      ],
+      "exit": 1,
+      "seconds": 0.030720430077053607,
+      "stdout": "{\"error\":{\"code\":\"FAILED\",\"details\":{\"http_status\":400},\"message\":\"quipu /query failed (HTTP 400): {\\\"error\\\":\\\"GRAPH ?g would omit graphs stored in routed owner files; name the graphs it may range with FROM NAMED\\\"}\"}}\n",
+      "stderr": "sd: quipu /query failed (HTTP 400): {\"error\":\"GRAPH ?g would omit graphs stored in routed owner files; name the graphs it may range with FROM NAMED\"}\n"
+    },
+    {
+      "argv": [
+        "/usr/bin/sd",
+        "--quipu",
+        "http://127.0.0.1:59483",
+        "--graph",
+        "https://example.org/project/lab",
+        "--actor",
+        "lab",
+        "--json",
+        "msg",
+        "inbox",
+        "--to",
+        "lab-reader"
+      ],
+      "exit": 0,
+      "seconds": 0.020842842990532517,
+      "stdout": "{\"has_more\":false,\"messages\":[{\"about\":[],\"from\":\"lab\",\"id\":\"msg-00000000000000000001\",\"key\":null,\"kind\":\"note\",\"read_at\":null,\"sent_at\":\"2026-12-20T23:00:00Z\",\"text\":\"Synthetic central-1\",\"to\":\"lab-reader\",\"window\":\"https://example.org/project/lab/messages/2026-W51\"},{\"about\":[],\"from\":\"lab\",\"id\":\"msg-15c02e24cc490f1ef9d6\",\"key\":\"owned-1\",\"kind\":\"note\",\"read_at\":null,\"sent_at\":\"2026-12-23T11:27:09Z\",\"text\":\"Synthetic owned-1\",\"to\":\"lab-reader\",\"window\":\"https://example.org/project/lab/messages/2026-W52\"},{\"about\":[],\"from\":\"lab\",\"id\":\"msg-6b9825161fa74a486d82\",\"key\":\"owned-2\",\"kind\":\"note\",\"read_at\":null,\"sent_at\":\"2026-12-23T11:27:10Z\",\"text\":\"Synthetic owned-2\",\"to\":\"lab-reader\",\"window\":\"https://example.org/project/lab/messages/2026-W52\"}],\"returned\":3,\"since\":\"2026-12-16T11:27:11Z\",\"to\":\"lab-reader\",\"total\":3,\"windows\":[\"https://example.org/project/lab/messages/2026-W52\",\"https://example.org/project/lab/messages/2026-W51\"]}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "/usr/bin/sd",
+        "--quipu",
+        "http://127.0.0.1:47075",
+        "--graph",
+        "https://example.org/project/lab",
+        "--actor",
+        "lab",
+        "--json",
+        "msg",
+        "inbox",
+        "--to",
+        "lab-reader"
+      ],
+      "exit": 0,
+      "seconds": 0.07176163792610168,
+      "stdout": "{\"has_more\":false,\"messages\":[{\"about\":[],\"from\":\"lab\",\"id\":\"msg-00000000000000000001\",\"key\":null,\"kind\":\"note\",\"read_at\":null,\"sent_at\":\"2026-12-20T23:00:00Z\",\"text\":\"Synthetic central-1\",\"to\":\"lab-reader\",\"window\":\"https://example.org/project/lab/messages/2026-W51\"},{\"about\":[],\"from\":\"lab\",\"id\":\"msg-15c02e24cc490f1ef9d6\",\"key\":\"owned-1\",\"kind\":\"note\",\"read_at\":null,\"sent_at\":\"2026-12-23T11:27:10Z\",\"text\":\"Synthetic owned-1\",\"to\":\"lab-reader\",\"window\":\"https://example.org/project/lab/messages/2026-W52\"},{\"about\":[],\"from\":\"lab\",\"id\":\"msg-6b9825161fa74a486d82\",\"key\":\"owned-2\",\"kind\":\"note\",\"read_at\":null,\"sent_at\":\"2026-12-23T11:27:10Z\",\"text\":\"Synthetic owned-2\",\"to\":\"lab-reader\",\"window\":\"https://example.org/project/lab/messages/2026-W52\"}],\"returned\":3,\"since\":\"2026-12-16T11:27:11Z\",\"to\":\"lab-reader\",\"total\":3,\"windows\":[\"https://example.org/project/lab/messages/2026-W52\",\"https://example.org/project/lab/messages/2026-W51\"]}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "/usr/bin/sd",
+        "--quipu",
+        "http://127.0.0.1:59483",
+        "--graph",
+        "https://example.org/project/lab",
+        "--actor",
+        "lab",
+        "--json",
+        "msg",
+        "count",
+        "--to",
+        "lab-reader"
+      ],
+      "exit": 0,
+      "seconds": 0.038061922998167574,
+      "stdout": "{\"count\":3}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "/usr/bin/sd",
+        "--quipu",
+        "http://127.0.0.1:47075",
+        "--graph",
+        "https://example.org/project/lab",
+        "--actor",
+        "lab",
+        "--json",
+        "msg",
+        "count",
+        "--to",
+        "lab-reader"
+      ],
+      "exit": 1,
+      "seconds": 0.024985515046864748,
+      "stdout": "{\"error\":{\"code\":\"FAILED\",\"details\":{\"http_status\":400},\"message\":\"quipu /query failed (HTTP 400): {\\\"error\\\":\\\"GRAPH ?g would omit graphs stored in routed owner files; name the graphs it may range with FROM NAMED\\\"}\"}}\n",
+      "stderr": "sd: quipu /query failed (HTTP 400): {\"error\":\"GRAPH ?g would omit graphs stored in routed owner files; name the graphs it may range with FROM NAMED\"}\n"
+    },
+    {
+      "argv": [
+        "/usr/bin/sd",
+        "--quipu",
+        "http://127.0.0.1:59483",
+        "--graph",
+        "https://example.org/project/lab",
+        "--actor",
+        "lab",
+        "--json",
+        "msg",
+        "list",
+        "--to",
+        "lab-nobody"
+      ],
+      "exit": 0,
+      "seconds": 0.021803320036269724,
+      "stdout": "[]\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "/usr/bin/sd",
+        "--quipu",
+        "http://127.0.0.1:47075",
+        "--graph",
+        "https://example.org/project/lab",
+        "--actor",
+        "lab",
+        "--json",
+        "msg",
+        "list",
+        "--to",
+        "lab-nobody"
+      ],
+      "exit": 1,
+      "seconds": 0.03318408108316362,
+      "stdout": "{\"error\":{\"code\":\"FAILED\",\"details\":{\"http_status\":400},\"message\":\"quipu /query failed (HTTP 400): {\\\"error\\\":\\\"GRAPH ?g would omit graphs stored in routed owner files; name the graphs it may range with FROM NAMED\\\"}\"}}\n",
+      "stderr": "sd: quipu /query failed (HTTP 400): {\"error\":\"GRAPH ?g would omit graphs stored in routed owner files; name the graphs it may range with FROM NAMED\"}\n"
+    }
+  ],
+  "requests": [
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?g ?m  WHERE { VALUES ?g { <https://example.org/project/lab/messages/2026-W52> } GRAPH ?g { ?m a <https://schema.org/Message> } }"
+      },
+      "status": 200,
+      "body": {
+        "count": 2,
+        "labels": null,
+        "rows": [
+          {
+            "g": "https://example.org/project/lab/messages/2026-W52",
+            "m": "https://seeds.local/message/msg-15c02e24cc490f1ef9d6"
+          },
+          {
+            "g": "https://example.org/project/lab/messages/2026-W52",
+            "m": "https://seeds.local/message/msg-6b9825161fa74a486d82"
+          }
+        ],
+        "truncated": false,
+        "variables": [
+          "g",
+          "m"
+        ]
+      },
+      "seconds": 0.011801671935245395,
+      "request_headers": {},
+      "substring_index": null
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?g ?m  WHERE { VALUES ?g { <https://example.org/project/lab/messages/2026-W52> } GRAPH ?g { ?m a <https://schema.org/Message> } }"
+      },
+      "status": 400,
+      "body": {
+        "error": "GRAPH ?g would omit graphs stored in routed owner files; name the graphs it may range with FROM NAMED"
+      },
+      "seconds": 0.003099619993008673,
+      "request_headers": {},
+      "substring_index": null
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?g ?m FROM NAMED <https://example.org/project/lab/messages/2026-W52> WHERE { VALUES ?g { <https://example.org/project/lab/messages/2026-W52> } GRAPH ?g { ?m a <https://schema.org/Message> } }"
+      },
+      "status": 200,
+      "body": {
+        "count": 2,
+        "labels": null,
+        "rows": [
+          {
+            "g": "https://example.org/project/lab/messages/2026-W52",
+            "m": "https://seeds.local/message/msg-15c02e24cc490f1ef9d6"
+          },
+          {
+            "g": "https://example.org/project/lab/messages/2026-W52",
+            "m": "https://seeds.local/message/msg-6b9825161fa74a486d82"
+          }
+        ],
+        "truncated": false,
+        "variables": [
+          "g",
+          "m"
+        ]
+      },
+      "seconds": 0.005504795000888407,
+      "request_headers": {},
+      "substring_index": null
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?g ?m FROM NAMED <https://example.org/project/lab/messages/2026-W52> WHERE { VALUES ?g { <https://example.org/project/lab/messages/2026-W52> } GRAPH ?g { ?m a <https://schema.org/Message> } }"
+      },
+      "status": 200,
+      "body": {
+        "count": 0,
+        "labels": null,
+        "rows": [],
+        "truncated": false,
+        "variables": [
+          "g",
+          "m"
+        ]
+      },
+      "seconds": 0.02063567203003913,
+      "request_headers": {},
+      "substring_index": null
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?g ?m  WHERE { VALUES ?g { <https://example.org/project/lab/messages/2026-W51> } GRAPH ?g { ?m a <https://schema.org/Message> } }"
+      },
+      "status": 200,
+      "body": {
+        "count": 1,
+        "labels": null,
+        "rows": [
+          {
+            "g": "https://example.org/project/lab/messages/2026-W51",
+            "m": "https://seeds.local/message/msg-00000000000000000001"
+          }
+        ],
+        "truncated": false,
+        "variables": [
+          "g",
+          "m"
+        ]
+      },
+      "seconds": 0.0067942849127575755,
+      "request_headers": {},
+      "substring_index": null
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?g ?m  WHERE { VALUES ?g { <https://example.org/project/lab/messages/2026-W51> } GRAPH ?g { ?m a <https://schema.org/Message> } }"
+      },
+      "status": 400,
+      "body": {
+        "error": "GRAPH ?g would omit graphs stored in routed owner files; name the graphs it may range with FROM NAMED"
+      },
+      "seconds": 0.0021338609512895346,
+      "request_headers": {},
+      "substring_index": null
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?g ?m FROM NAMED <https://example.org/project/lab/messages/2026-W51> WHERE { VALUES ?g { <https://example.org/project/lab/messages/2026-W51> } GRAPH ?g { ?m a <https://schema.org/Message> } }"
+      },
+      "status": 200,
+      "body": {
+        "count": 1,
+        "labels": null,
+        "rows": [
+          {
+            "g": "https://example.org/project/lab/messages/2026-W51",
+            "m": "https://seeds.local/message/msg-00000000000000000001"
+          }
+        ],
+        "truncated": false,
+        "variables": [
+          "g",
+          "m"
+        ]
+      },
+      "seconds": 0.009370967978611588,
+      "request_headers": {},
+      "substring_index": null
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?g ?m FROM NAMED <https://example.org/project/lab/messages/2026-W51> WHERE { VALUES ?g { <https://example.org/project/lab/messages/2026-W51> } GRAPH ?g { ?m a <https://schema.org/Message> } }"
+      },
+      "status": 200,
+      "body": {
+        "count": 1,
+        "labels": null,
+        "rows": [
+          {
+            "g": "https://example.org/project/lab/messages/2026-W51",
+            "m": "https://seeds.local/message/msg-00000000000000000001"
+          }
+        ],
+        "truncated": false,
+        "variables": [
+          "g",
+          "m"
+        ]
+      },
+      "seconds": 0.0062579859513789415,
+      "request_headers": {},
+      "substring_index": null
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?g ?m  WHERE { VALUES ?g { <https://example.org/project/lab/messages/2026-W52> <https://example.org/project/lab/messages/2026-W51> } GRAPH ?g { ?m a <https://schema.org/Message> } }"
+      },
+      "status": 200,
+      "body": {
+        "count": 3,
+        "labels": null,
+        "rows": [
+          {
+            "g": "https://example.org/project/lab/messages/2026-W52",
+            "m": "https://seeds.local/message/msg-15c02e24cc490f1ef9d6"
+          },
+          {
+            "g": "https://example.org/project/lab/messages/2026-W52",
+            "m": "https://seeds.local/message/msg-6b9825161fa74a486d82"
+          },
+          {
+            "g": "https://example.org/project/lab/messages/2026-W51",
+            "m": "https://seeds.local/message/msg-00000000000000000001"
+          }
+        ],
+        "truncated": false,
+        "variables": [
+          "g",
+          "m"
+        ]
+      },
+      "seconds": 0.008777378941886127,
+      "request_headers": {},
+      "substring_index": null
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?g ?m  WHERE { VALUES ?g { <https://example.org/project/lab/messages/2026-W52> <https://example.org/project/lab/messages/2026-W51> } GRAPH ?g { ?m a <https://schema.org/Message> } }"
+      },
+      "status": 400,
+      "body": {
+        "error": "GRAPH ?g would omit graphs stored in routed owner files; name the graphs it may range with FROM NAMED"
+      },
+      "seconds": 0.0027129030786454678,
+      "request_headers": {},
+      "substring_index": null
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?g ?m FROM NAMED <https://example.org/project/lab/messages/2026-W52> FROM NAMED <https://example.org/project/lab/messages/2026-W51> WHERE { VALUES ?g { <https://example.org/project/lab/messages/2026-W52> <https://example.org/project/lab/messages/2026-W51> } GRAPH ?g { ?m a <https://schema.org/Message> } }"
+      },
+      "status": 200,
+      "body": {
+        "count": 3,
+        "labels": null,
+        "rows": [
+          {
+            "g": "https://example.org/project/lab/messages/2026-W52",
+            "m": "https://seeds.local/message/msg-15c02e24cc490f1ef9d6"
+          },
+          {
+            "g": "https://example.org/project/lab/messages/2026-W52",
+            "m": "https://seeds.local/message/msg-6b9825161fa74a486d82"
+          },
+          {
+            "g": "https://example.org/project/lab/messages/2026-W51",
+            "m": "https://seeds.local/message/msg-00000000000000000001"
+          }
+        ],
+        "truncated": false,
+        "variables": [
+          "g",
+          "m"
+        ]
+      },
+      "seconds": 0.011325550964102149,
+      "request_headers": {},
+      "substring_index": null
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?g ?m FROM NAMED <https://example.org/project/lab/messages/2026-W52> FROM NAMED <https://example.org/project/lab/messages/2026-W51> WHERE { VALUES ?g { <https://example.org/project/lab/messages/2026-W52> <https://example.org/project/lab/messages/2026-W51> } GRAPH ?g { ?m a <https://schema.org/Message> } }"
+      },
+      "status": 200,
+      "body": {
+        "count": 1,
+        "labels": null,
+        "rows": [
+          {
+            "g": "https://example.org/project/lab/messages/2026-W51",
+            "m": "https://seeds.local/message/msg-00000000000000000001"
+          }
+        ],
+        "truncated": false,
+        "variables": [
+          "g",
+          "m"
+        ]
+      },
+      "seconds": 0.01798250200226903,
+      "request_headers": {},
+      "substring_index": null
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?g ?m  WHERE { VALUES ?g { <https://example.org/project/lab#lab-empty> } GRAPH ?g { ?m a <https://schema.org/Message> } }"
+      },
+      "status": 200,
+      "body": {
+        "count": 0,
+        "labels": null,
+        "rows": [],
+        "truncated": false,
+        "variables": [
+          "g",
+          "m"
+        ]
+      },
+      "seconds": 0.0044124010019004345,
+      "request_headers": {},
+      "substring_index": null
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?g ?m  WHERE { VALUES ?g { <https://example.org/project/lab#lab-empty> } GRAPH ?g { ?m a <https://schema.org/Message> } }"
+      },
+      "status": 400,
+      "body": {
+        "error": "GRAPH ?g would omit graphs stored in routed owner files; name the graphs it may range with FROM NAMED"
+      },
+      "seconds": 0.00232367601711303,
+      "request_headers": {},
+      "substring_index": null
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?g ?m FROM NAMED <https://example.org/project/lab#lab-empty> WHERE { VALUES ?g { <https://example.org/project/lab#lab-empty> } GRAPH ?g { ?m a <https://schema.org/Message> } }"
+      },
+      "status": 200,
+      "body": {
+        "count": 0,
+        "labels": null,
+        "rows": [],
+        "truncated": false,
+        "variables": [
+          "g",
+          "m"
+        ]
+      },
+      "seconds": 0.005501281935721636,
+      "request_headers": {},
+      "substring_index": null
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?g ?m FROM NAMED <https://example.org/project/lab#lab-empty> WHERE { VALUES ?g { <https://example.org/project/lab#lab-empty> } GRAPH ?g { ?m a <https://schema.org/Message> } }"
+      },
+      "status": 200,
+      "body": {
+        "count": 0,
+        "labels": null,
+        "rows": [],
+        "truncated": false,
+        "variables": [
+          "g",
+          "m"
+        ]
+      },
+      "seconds": 0.017749746097251773,
+      "request_headers": {},
+      "substring_index": null
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?g ?m  WHERE { VALUES ?g { <https://example.org/project/lab/messages/2026-W50> } GRAPH ?g { ?m a <https://schema.org/Message> } }"
+      },
+      "status": 200,
+      "body": {
+        "count": 0,
+        "labels": null,
+        "rows": [],
+        "truncated": false,
+        "variables": [
+          "g",
+          "m"
+        ]
+      },
+      "seconds": 0.0040645579574629664,
+      "request_headers": {},
+      "substring_index": null
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?g ?m  WHERE { VALUES ?g { <https://example.org/project/lab/messages/2026-W50> } GRAPH ?g { ?m a <https://schema.org/Message> } }"
+      },
+      "status": 400,
+      "body": {
+        "error": "GRAPH ?g would omit graphs stored in routed owner files; name the graphs it may range with FROM NAMED"
+      },
+      "seconds": 0.002272112062200904,
+      "request_headers": {},
+      "substring_index": null
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?g ?m FROM NAMED <https://example.org/project/lab/messages/2026-W50> WHERE { VALUES ?g { <https://example.org/project/lab/messages/2026-W50> } GRAPH ?g { ?m a <https://schema.org/Message> } }"
+      },
+      "status": 200,
+      "body": {
+        "count": 0,
+        "labels": null,
+        "rows": [],
+        "truncated": false,
+        "variables": [
+          "g",
+          "m"
+        ]
+      },
+      "seconds": 0.008177511976100504,
+      "request_headers": {},
+      "substring_index": null
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?g ?m FROM NAMED <https://example.org/project/lab/messages/2026-W50> WHERE { VALUES ?g { <https://example.org/project/lab/messages/2026-W50> } GRAPH ?g { ?m a <https://schema.org/Message> } }"
+      },
+      "status": 200,
+      "body": {
+        "count": 0,
+        "labels": null,
+        "rows": [],
+        "truncated": false,
+        "variables": [
+          "g",
+          "m"
+        ]
+      },
+      "seconds": 0.008500154945068061,
+      "request_headers": {},
+      "substring_index": null
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?g ?m  WHERE { VALUES ?g { <https://example.org/project/lab/messages/2026-W52> <https://example.org/project/lab/messages/2026-W51> <https://example.org/project/lab#lab-empty> <https://example.org/project/lab/messages/2026-W50> } GRAPH ?g { ?m a <https://schema.org/Message> } }"
+      },
+      "status": 200,
+      "body": {
+        "count": 3,
+        "labels": null,
+        "rows": [
+          {
+            "g": "https://example.org/project/lab/messages/2026-W52",
+            "m": "https://seeds.local/message/msg-15c02e24cc490f1ef9d6"
+          },
+          {
+            "g": "https://example.org/project/lab/messages/2026-W52",
+            "m": "https://seeds.local/message/msg-6b9825161fa74a486d82"
+          },
+          {
+            "g": "https://example.org/project/lab/messages/2026-W51",
+            "m": "https://seeds.local/message/msg-00000000000000000001"
+          }
+        ],
+        "truncated": false,
+        "variables": [
+          "g",
+          "m"
+        ]
+      },
+      "seconds": 0.0057175710098817945,
+      "request_headers": {},
+      "substring_index": null
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?g ?m  WHERE { VALUES ?g { <https://example.org/project/lab/messages/2026-W52> <https://example.org/project/lab/messages/2026-W51> <https://example.org/project/lab#lab-empty> <https://example.org/project/lab/messages/2026-W50> } GRAPH ?g { ?m a <https://schema.org/Message> } }"
+      },
+      "status": 400,
+      "body": {
+        "error": "GRAPH ?g would omit graphs stored in routed owner files; name the graphs it may range with FROM NAMED"
+      },
+      "seconds": 0.0030478659318760037,
+      "request_headers": {},
+      "substring_index": null
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?g ?m FROM NAMED <https://example.org/project/lab/messages/2026-W52> FROM NAMED <https://example.org/project/lab/messages/2026-W51> FROM NAMED <https://example.org/project/lab#lab-empty> FROM NAMED <https://example.org/project/lab/messages/2026-W50> WHERE { VALUES ?g { <https://example.org/project/lab/messages/2026-W52> <https://example.org/project/lab/messages/2026-W51> <https://example.org/project/lab#lab-empty> <https://example.org/project/lab/messages/2026-W50> } GRAPH ?g { ?m a <https://schema.org/Message> } }"
+      },
+      "status": 200,
+      "body": {
+        "count": 3,
+        "labels": null,
+        "rows": [
+          {
+            "g": "https://example.org/project/lab/messages/2026-W52",
+            "m": "https://seeds.local/message/msg-15c02e24cc490f1ef9d6"
+          },
+          {
+            "g": "https://example.org/project/lab/messages/2026-W52",
+            "m": "https://seeds.local/message/msg-6b9825161fa74a486d82"
+          },
+          {
+            "g": "https://example.org/project/lab/messages/2026-W51",
+            "m": "https://seeds.local/message/msg-00000000000000000001"
+          }
+        ],
+        "truncated": false,
+        "variables": [
+          "g",
+          "m"
+        ]
+      },
+      "seconds": 0.008307078969664872,
+      "request_headers": {},
+      "substring_index": null
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?g ?m FROM NAMED <https://example.org/project/lab/messages/2026-W52> FROM NAMED <https://example.org/project/lab/messages/2026-W51> FROM NAMED <https://example.org/project/lab#lab-empty> FROM NAMED <https://example.org/project/lab/messages/2026-W50> WHERE { VALUES ?g { <https://example.org/project/lab/messages/2026-W52> <https://example.org/project/lab/messages/2026-W51> <https://example.org/project/lab#lab-empty> <https://example.org/project/lab/messages/2026-W50> } GRAPH ?g { ?m a <https://schema.org/Message> } }"
+      },
+      "status": 200,
+      "body": {
+        "count": 1,
+        "labels": null,
+        "rows": [
+          {
+            "g": "https://example.org/project/lab/messages/2026-W51",
+            "m": "https://seeds.local/message/msg-00000000000000000001"
+          }
+        ],
+        "truncated": false,
+        "variables": [
+          "g",
+          "m"
+        ]
+      },
+      "seconds": 0.019738617935217917,
+      "request_headers": {},
+      "substring_index": null
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?g ?m WHERE { GRAPH <https://example.org/project/lab/messages/2026-W52> { ?m a <https://schema.org/Message> } BIND(<https://example.org/project/lab/messages/2026-W52> AS ?g) }"
+      },
+      "status": 200,
+      "body": {
+        "count": 2,
+        "labels": null,
+        "rows": [
+          {
+            "g": "https://example.org/project/lab/messages/2026-W52",
+            "m": "https://seeds.local/message/msg-15c02e24cc490f1ef9d6"
+          },
+          {
+            "g": "https://example.org/project/lab/messages/2026-W52",
+            "m": "https://seeds.local/message/msg-6b9825161fa74a486d82"
+          }
+        ],
+        "truncated": false,
+        "variables": [
+          "g",
+          "m"
+        ]
+      },
+      "seconds": 0.003985174000263214,
+      "request_headers": {},
+      "substring_index": null
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?g ?m WHERE { GRAPH <https://example.org/project/lab/messages/2026-W52> { ?m a <https://schema.org/Message> } BIND(<https://example.org/project/lab/messages/2026-W52> AS ?g) }"
+      },
+      "status": 200,
+      "body": {
+        "count": 2,
+        "labels": null,
+        "rows": [
+          {
+            "g": "https://example.org/project/lab/messages/2026-W52",
+            "m": "https://seeds.local/message/msg-15c02e24cc490f1ef9d6"
+          },
+          {
+            "g": "https://example.org/project/lab/messages/2026-W52",
+            "m": "https://seeds.local/message/msg-6b9825161fa74a486d82"
+          }
+        ],
+        "truncated": false,
+        "variables": [
+          "g",
+          "m"
+        ]
+      },
+      "seconds": 0.0174549650400877,
+      "request_headers": {},
+      "substring_index": null
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?g ?m WHERE { GRAPH <https://example.org/project/lab/messages/2026-W51> { ?m a <https://schema.org/Message> } BIND(<https://example.org/project/lab/messages/2026-W51> AS ?g) }"
+      },
+      "status": 200,
+      "body": {
+        "count": 1,
+        "labels": null,
+        "rows": [
+          {
+            "g": "https://example.org/project/lab/messages/2026-W51",
+            "m": "https://seeds.local/message/msg-00000000000000000001"
+          }
+        ],
+        "truncated": false,
+        "variables": [
+          "g",
+          "m"
+        ]
+      },
+      "seconds": 0.004698170931078494,
+      "request_headers": {},
+      "substring_index": null
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?g ?m WHERE { GRAPH <https://example.org/project/lab/messages/2026-W51> { ?m a <https://schema.org/Message> } BIND(<https://example.org/project/lab/messages/2026-W51> AS ?g) }"
+      },
+      "status": 200,
+      "body": {
+        "count": 1,
+        "labels": null,
+        "rows": [
+          {
+            "g": "https://example.org/project/lab/messages/2026-W51",
+            "m": "https://seeds.local/message/msg-00000000000000000001"
+          }
+        ],
+        "truncated": false,
+        "variables": [
+          "g",
+          "m"
+        ]
+      },
+      "seconds": 0.0155158779816702,
+      "request_headers": {},
+      "substring_index": null
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?g ?m WHERE { GRAPH <https://example.org/project/lab#lab-empty> { ?m a <https://schema.org/Message> } BIND(<https://example.org/project/lab#lab-empty> AS ?g) }"
+      },
+      "status": 200,
+      "body": {
+        "count": 0,
+        "labels": null,
+        "rows": [],
+        "truncated": false,
+        "variables": [
+          "g",
+          "m"
+        ]
+      },
+      "seconds": 0.003724138019606471,
+      "request_headers": {},
+      "substring_index": null
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?g ?m WHERE { GRAPH <https://example.org/project/lab#lab-empty> { ?m a <https://schema.org/Message> } BIND(<https://example.org/project/lab#lab-empty> AS ?g) }"
+      },
+      "status": 200,
+      "body": {
+        "count": 0,
+        "labels": null,
+        "rows": [],
+        "truncated": false,
+        "variables": [
+          "g",
+          "m"
+        ]
+      },
+      "seconds": 0.01752330595627427,
+      "request_headers": {},
+      "substring_index": null
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?g ?m WHERE { GRAPH <https://example.org/project/lab/messages/2026-W50> { ?m a <https://schema.org/Message> } BIND(<https://example.org/project/lab/messages/2026-W50> AS ?g) }"
+      },
+      "status": 200,
+      "body": {
+        "count": 0,
+        "labels": null,
+        "rows": [],
+        "truncated": false,
+        "variables": [
+          "g",
+          "m"
+        ]
+      },
+      "seconds": 0.004364017979241908,
+      "request_headers": {},
+      "substring_index": null
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?g ?m WHERE { GRAPH <https://example.org/project/lab/messages/2026-W50> { ?m a <https://schema.org/Message> } BIND(<https://example.org/project/lab/messages/2026-W50> AS ?g) }"
+      },
+      "status": 200,
+      "body": {
+        "count": 0,
+        "labels": null,
+        "rows": [],
+        "truncated": false,
+        "variables": [
+          "g",
+          "m"
+        ]
+      },
+      "seconds": 0.004929468035697937,
+      "request_headers": {},
+      "substring_index": null
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?g ?m FROM NAMED <https://example.org/project/lab/messages/2026-W52> FROM NAMED <https://example.org/project/lab/messages/2026-W51> FROM NAMED <https://example.org/project/lab#lab-empty> FROM NAMED <https://example.org/project/lab/messages/2026-W50> WHERE { GRAPH ?g { ?m a <https://schema.org/Message> } }"
+      },
+      "status": 200,
+      "body": {
+        "count": 3,
+        "labels": null,
+        "rows": [
+          {
+            "g": "https://example.org/project/lab/messages/2026-W52",
+            "m": "https://seeds.local/message/msg-15c02e24cc490f1ef9d6"
+          },
+          {
+            "g": "https://example.org/project/lab/messages/2026-W52",
+            "m": "https://seeds.local/message/msg-6b9825161fa74a486d82"
+          },
+          {
+            "g": "https://example.org/project/lab/messages/2026-W51",
+            "m": "https://seeds.local/message/msg-00000000000000000001"
+          }
+        ],
+        "truncated": false,
+        "variables": [
+          "g",
+          "m"
+        ]
+      },
+      "seconds": 0.005314475973136723,
+      "request_headers": {},
+      "substring_index": null
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?g ?m FROM NAMED <https://example.org/project/lab/messages/2026-W52> FROM NAMED <https://example.org/project/lab/messages/2026-W51> FROM NAMED <https://example.org/project/lab#lab-empty> FROM NAMED <https://example.org/project/lab/messages/2026-W50> WHERE { GRAPH ?g { ?m a <https://schema.org/Message> } }"
+      },
+      "status": 200,
+      "body": {
+        "count": 3,
+        "labels": null,
+        "rows": [
+          {
+            "g": "https://example.org/project/lab/messages/2026-W51",
+            "m": "https://seeds.local/message/msg-00000000000000000001"
+          },
+          {
+            "g": "https://example.org/project/lab/messages/2026-W52",
+            "m": "https://seeds.local/message/msg-15c02e24cc490f1ef9d6"
+          },
+          {
+            "g": "https://example.org/project/lab/messages/2026-W52",
+            "m": "https://seeds.local/message/msg-6b9825161fa74a486d82"
+          }
+        ],
+        "truncated": false,
+        "variables": [
+          "g",
+          "m"
+        ]
+      },
+      "seconds": 0.023595697013661265,
+      "request_headers": {},
+      "substring_index": null
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?g ?m WHERE { GRAPH ?g { ?m a <https://schema.org/Message> } }"
+      },
+      "status": 200,
+      "body": {
+        "count": 3,
+        "labels": null,
+        "rows": [
+          {
+            "g": "https://example.org/project/lab/messages/2026-W52",
+            "m": "https://seeds.local/message/msg-15c02e24cc490f1ef9d6"
+          },
+          {
+            "g": "https://example.org/project/lab/messages/2026-W52",
+            "m": "https://seeds.local/message/msg-6b9825161fa74a486d82"
+          },
+          {
+            "g": "https://example.org/project/lab/messages/2026-W51",
+            "m": "https://seeds.local/message/msg-00000000000000000001"
+          }
+        ],
+        "truncated": false,
+        "variables": [
+          "g",
+          "m"
+        ]
+      },
+      "seconds": 0.006238483008928597,
+      "request_headers": {},
+      "substring_index": null
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?g ?m WHERE { GRAPH ?g { ?m a <https://schema.org/Message> } }"
+      },
+      "status": 400,
+      "body": {
+        "error": "GRAPH ?g would omit graphs stored in routed owner files; name the graphs it may range with FROM NAMED"
+      },
+      "seconds": 0.0027567760553210974,
+      "request_headers": {},
+      "substring_index": null
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?g ?m  WHERE { VALUES ?g { <https://example.org/project/lab/messages/2026-W52> } GRAPH ?g { ?m a <https://schema.org/Message> } }"
+      },
+      "status": 400,
+      "body": {
+        "error": "GRAPH ?g would omit graphs stored in routed owner files; name the graphs it may range with FROM NAMED"
+      },
+      "seconds": 0.0023913199547678232,
+      "request_headers": {},
+      "substring_index": null
+    }
+  ],
+  "timings": {
+    "legacy": [],
+    "routed": []
+  },
+  "quipu_sha": "0867ad69b624ab2292db1d901d4d2d4b1cfd5d68",
+  "seeds": {
+    "branch": null,
+    "build": "release",
+    "commit": null,
+    "features": [
+      "native",
+      "shacl"
+    ],
+    "rust_version": null,
+    "target": "x86_64-linux",
+    "tool": "seeds",
+    "version": "0.45.0"
+  },
+  "graphs": {
+    "owned": "https://example.org/project/lab/messages/2026-W52",
+    "central": "https://example.org/project/lab/messages/2026-W51",
+    "owned_empty": "https://example.org/project/lab#lab-empty",
+    "central_empty": "https://example.org/project/lab/messages/2026-W50"
+  },
+  "server_versions": [
+    {
+      "features": {
+        "bundled-onnx": false,
+        "dev-tools": false,
+        "docgen": false,
+        "full": true,
+        "ha-read-profile": false,
+        "jemalloc": true,
+        "lancedb": false,
+        "mcp": true,
+        "merge-benchmark": false,
+        "onnx": true,
+        "owl": true,
+        "ownership-witness-s3": true,
+        "oxicompare": false,
+        "reactive-reasoner": true,
+        "remote": true,
+        "server": true,
+        "shacl": true
+      },
+      "git_dirty": true,
+      "git_sha": "0867ad69b624ab2292db1d901d4d2d4b1cfd5d68",
+      "read_contracts": [
+        "quipu.query/rdf-terms-v2",
+        "quipu-acquisition/v1",
+        "quipu-acquisition/composed-v1",
+        "quipu-eligibility/v1",
+        "quipu-entity-history/main-v1",
+        "quipu-entity-history/observation-v1"
+      ],
+      "routed_update_completion": {
+        "enabled": false,
+        "operation": "/update",
+        "request_contract": "quipu.knot-completion/v2",
+        "seal": "/update/seal",
+        "status": "/update/status",
+        "status_contract": "quipu.update-completion/v1"
+      },
+      "version": "0.19.28",
+      "write_contracts": [
+        "quipu.knot-completion/v1",
+        "quipu.knot-completion/v2",
+        "quipu.episode-addresses/v1",
+        "quipu.episode-strict-new/v1"
+      ]
+    },
+    {
+      "features": {
+        "bundled-onnx": false,
+        "dev-tools": false,
+        "docgen": false,
+        "full": true,
+        "ha-read-profile": false,
+        "jemalloc": true,
+        "lancedb": false,
+        "mcp": true,
+        "merge-benchmark": false,
+        "onnx": true,
+        "owl": true,
+        "ownership-witness-s3": true,
+        "oxicompare": false,
+        "reactive-reasoner": true,
+        "remote": true,
+        "server": true,
+        "shacl": true
+      },
+      "git_dirty": true,
+      "git_sha": "0867ad69b624ab2292db1d901d4d2d4b1cfd5d68",
+      "read_contracts": [
+        "quipu.query/rdf-terms-v2",
+        "quipu-acquisition/v1",
+        "quipu-acquisition/composed-v1",
+        "quipu-eligibility/v1",
+        "quipu-entity-history/main-v1",
+        "quipu-entity-history/observation-v1"
+      ],
+      "routed_update_completion": {
+        "enabled": true,
+        "operation": "/update",
+        "request_contract": "quipu.knot-completion/v2",
+        "seal": "/update/seal",
+        "status": "/update/status",
+        "status_contract": "quipu.update-completion/v1"
+      },
+      "version": "0.19.28",
+      "write_contracts": [
+        "quipu.knot-completion/v1",
+        "quipu.knot-completion/v2",
+        "quipu.episode-addresses/v1",
+        "quipu.episode-strict-new/v1"
+      ]
+    }
+  ],
+  "sends": [
+    {
+      "key": "owned-1",
+      "exit": 0,
+      "output": {
+        "about": [],
+        "from": "lab",
+        "id": "msg-15c02e24cc490f1ef9d6",
+        "key": "owned-1",
+        "kind": "note",
+        "read_at": null,
+        "sent_at": "2026-12-23T11:27:09Z",
+        "text": "Synthetic owned-1",
+        "to": "lab-reader",
+        "tx": 3,
+        "window": "https://example.org/project/lab/messages/2026-W52",
+        "written": true
+      }
+    },
+    {
+      "key": "owned-2",
+      "exit": 0,
+      "output": {
+        "about": [],
+        "from": "lab",
+        "id": "msg-6b9825161fa74a486d82",
+        "key": "owned-2",
+        "kind": "note",
+        "read_at": null,
+        "sent_at": "2026-12-23T11:27:10Z",
+        "text": "Synthetic owned-2",
+        "to": "lab-reader",
+        "tx": 6,
+        "window": "https://example.org/project/lab/messages/2026-W52",
+        "written": true
+      }
+    },
+    {
+      "key": "owned-1",
+      "exit": 8,
+      "output": {
+        "error": {
+          "code": "INDETERMINATE",
+          "message": "message update returned but original delivery binding is unverified (Err(SdError { kind: Failed, message: \"quipu /query failed (HTTP 400): {\\\"error\\\":\\\"GRAPH ?g would omit graphs stored in routed owner files; name the graphs it may range with FROM NAMED\\\"}\", details: Some(Object {\"http_status\": Number(400)}) })); do not assume delivery"
+        }
+      }
+    },
+    {
+      "key": "owned-2",
+      "exit": 8,
+      "output": {
+        "error": {
+          "code": "INDETERMINATE",
+          "message": "message update returned but original delivery binding is unverified (Err(SdError { kind: Failed, message: \"quipu /query failed (HTTP 400): {\\\"error\\\":\\\"GRAPH ?g would omit graphs stored in routed owner files; name the graphs it may range with FROM NAMED\\\"}\", details: Some(Object {\"http_status\": Number(400)}) })); do not assume delivery"
+        }
+      }
+    }
+  ],
+  "updates": [
+    {
+      "update": "INSERT DATA { GRAPH <https://example.org/project/lab/messages/2026-W51> { <https://seeds.local/message/msg-00000000000000000001> a <https://schema.org/Message> ; <https://schema.org/identifier> \"msg-00000000000000000001\" ; <http://www.w3.org/2000/01/rdf-schema#label> \"Synthetic central-1\" ; <https://schema.org/text> \"Synthetic central-1\" ; <https://schema.org/recipient> <https://seeds.local/principal/lab-reader> ; <https://schema.org/sender> <https://seeds.local/principal/lab> ; <https://seeds.local/ontology/messageKind> \"note\" ; <https://schema.org/dateSent> \"2026-12-20T23:00:00Z\"^^<http://www.w3.org/2001/XMLSchema#dateTime> } }",
+      "status": 200,
+      "body": "{\"asserted\":8,\"graphs\":[{\"asserted\":8,\"graph\":\"https://example.org/project/lab/messages/2026-W51\",\"retracted\":0,\"tx\":7}],\"retracted\":0,\"tx\":7}"
+    },
+    {
+      "update": "INSERT DATA { GRAPH <https://example.org/project/lab/messages/2026-W51> { <https://seeds.local/message/msg-00000000000000000001> a <https://schema.org/Message> ; <https://schema.org/identifier> \"msg-00000000000000000001\" ; <http://www.w3.org/2000/01/rdf-schema#label> \"Synthetic central-1\" ; <https://schema.org/text> \"Synthetic central-1\" ; <https://schema.org/recipient> <https://seeds.local/principal/lab-reader> ; <https://schema.org/sender> <https://seeds.local/principal/lab> ; <https://seeds.local/ontology/messageKind> \"note\" ; <https://schema.org/dateSent> \"2026-12-20T23:00:00Z\"^^<http://www.w3.org/2001/XMLSchema#dateTime> } }",
+      "status": 200,
+      "body": "{\"asserted\":8,\"graphs\":[{\"asserted\":8,\"graph\":\"https://example.org/project/lab/messages/2026-W51\",\"retracted\":0,\"tx\":1}],\"retracted\":0,\"tx\":1}"
+    }
+  ],
+  "message_ids": {
+    "central-1": "msg-00000000000000000001",
+    "owned-1": "msg-15c02e24cc490f1ef9d6",
+    "owned-2": "msg-6b9825161fa74a486d82"
+  },
+  "pairs": [
+    {
+      "name": "values_owned",
+      "query": "SELECT ?g ?m  WHERE { VALUES ?g { <https://example.org/project/lab/messages/2026-W52> } GRAPH ?g { ?m a <https://schema.org/Message> } }",
+      "expected": [
+        [
+          "https://example.org/project/lab/messages/2026-W52",
+          "msg-15c02e24cc490f1ef9d6"
+        ],
+        [
+          "https://example.org/project/lab/messages/2026-W52",
+          "msg-6b9825161fa74a486d82"
+        ]
+      ],
+      "single": {
+        "status": 200,
+        "body": {
+          "count": 2,
+          "labels": null,
+          "rows": [
+            {
+              "g": "https://example.org/project/lab/messages/2026-W52",
+              "m": "https://seeds.local/message/msg-15c02e24cc490f1ef9d6"
+            },
+            {
+              "g": "https://example.org/project/lab/messages/2026-W52",
+              "m": "https://seeds.local/message/msg-6b9825161fa74a486d82"
+            }
+          ],
+          "truncated": false,
+          "variables": [
+            "g",
+            "m"
+          ]
+        }
+      },
+      "split": {
+        "status": 400,
+        "body": {
+          "error": "GRAPH ?g would omit graphs stored in routed owner files; name the graphs it may range with FROM NAMED"
+        }
+      },
+      "single_pass": true,
+      "split_pass": false
+    },
+    {
+      "name": "values_from_named_owned",
+      "query": "SELECT ?g ?m FROM NAMED <https://example.org/project/lab/messages/2026-W52> WHERE { VALUES ?g { <https://example.org/project/lab/messages/2026-W52> } GRAPH ?g { ?m a <https://schema.org/Message> } }",
+      "expected": [
+        [
+          "https://example.org/project/lab/messages/2026-W52",
+          "msg-15c02e24cc490f1ef9d6"
+        ],
+        [
+          "https://example.org/project/lab/messages/2026-W52",
+          "msg-6b9825161fa74a486d82"
+        ]
+      ],
+      "single": {
+        "status": 200,
+        "body": {
+          "count": 2,
+          "labels": null,
+          "rows": [
+            {
+              "g": "https://example.org/project/lab/messages/2026-W52",
+              "m": "https://seeds.local/message/msg-15c02e24cc490f1ef9d6"
+            },
+            {
+              "g": "https://example.org/project/lab/messages/2026-W52",
+              "m": "https://seeds.local/message/msg-6b9825161fa74a486d82"
+            }
+          ],
+          "truncated": false,
+          "variables": [
+            "g",
+            "m"
+          ]
+        }
+      },
+      "split": {
+        "status": 200,
+        "body": {
+          "count": 0,
+          "labels": null,
+          "rows": [],
+          "truncated": false,
+          "variables": [
+            "g",
+            "m"
+          ]
+        }
+      },
+      "single_pass": true,
+      "split_pass": false
+    },
+    {
+      "name": "values_central",
+      "query": "SELECT ?g ?m  WHERE { VALUES ?g { <https://example.org/project/lab/messages/2026-W51> } GRAPH ?g { ?m a <https://schema.org/Message> } }",
+      "expected": [
+        [
+          "https://example.org/project/lab/messages/2026-W51",
+          "msg-00000000000000000001"
+        ]
+      ],
+      "single": {
+        "status": 200,
+        "body": {
+          "count": 1,
+          "labels": null,
+          "rows": [
+            {
+              "g": "https://example.org/project/lab/messages/2026-W51",
+              "m": "https://seeds.local/message/msg-00000000000000000001"
+            }
+          ],
+          "truncated": false,
+          "variables": [
+            "g",
+            "m"
+          ]
+        }
+      },
+      "split": {
+        "status": 400,
+        "body": {
+          "error": "GRAPH ?g would omit graphs stored in routed owner files; name the graphs it may range with FROM NAMED"
+        }
+      },
+      "single_pass": true,
+      "split_pass": false
+    },
+    {
+      "name": "values_from_named_central",
+      "query": "SELECT ?g ?m FROM NAMED <https://example.org/project/lab/messages/2026-W51> WHERE { VALUES ?g { <https://example.org/project/lab/messages/2026-W51> } GRAPH ?g { ?m a <https://schema.org/Message> } }",
+      "expected": [
+        [
+          "https://example.org/project/lab/messages/2026-W51",
+          "msg-00000000000000000001"
+        ]
+      ],
+      "single": {
+        "status": 200,
+        "body": {
+          "count": 1,
+          "labels": null,
+          "rows": [
+            {
+              "g": "https://example.org/project/lab/messages/2026-W51",
+              "m": "https://seeds.local/message/msg-00000000000000000001"
+            }
+          ],
+          "truncated": false,
+          "variables": [
+            "g",
+            "m"
+          ]
+        }
+      },
+      "split": {
+        "status": 200,
+        "body": {
+          "count": 1,
+          "labels": null,
+          "rows": [
+            {
+              "g": "https://example.org/project/lab/messages/2026-W51",
+              "m": "https://seeds.local/message/msg-00000000000000000001"
+            }
+          ],
+          "truncated": false,
+          "variables": [
+            "g",
+            "m"
+          ]
+        }
+      },
+      "single_pass": true,
+      "split_pass": true
+    },
+    {
+      "name": "values_both",
+      "query": "SELECT ?g ?m  WHERE { VALUES ?g { <https://example.org/project/lab/messages/2026-W52> <https://example.org/project/lab/messages/2026-W51> } GRAPH ?g { ?m a <https://schema.org/Message> } }",
+      "expected": [
+        [
+          "https://example.org/project/lab/messages/2026-W52",
+          "msg-15c02e24cc490f1ef9d6"
+        ],
+        [
+          "https://example.org/project/lab/messages/2026-W52",
+          "msg-6b9825161fa74a486d82"
+        ],
+        [
+          "https://example.org/project/lab/messages/2026-W51",
+          "msg-00000000000000000001"
+        ]
+      ],
+      "single": {
+        "status": 200,
+        "body": {
+          "count": 3,
+          "labels": null,
+          "rows": [
+            {
+              "g": "https://example.org/project/lab/messages/2026-W52",
+              "m": "https://seeds.local/message/msg-15c02e24cc490f1ef9d6"
+            },
+            {
+              "g": "https://example.org/project/lab/messages/2026-W52",
+              "m": "https://seeds.local/message/msg-6b9825161fa74a486d82"
+            },
+            {
+              "g": "https://example.org/project/lab/messages/2026-W51",
+              "m": "https://seeds.local/message/msg-00000000000000000001"
+            }
+          ],
+          "truncated": false,
+          "variables": [
+            "g",
+            "m"
+          ]
+        }
+      },
+      "split": {
+        "status": 400,
+        "body": {
+          "error": "GRAPH ?g would omit graphs stored in routed owner files; name the graphs it may range with FROM NAMED"
+        }
+      },
+      "single_pass": true,
+      "split_pass": false
+    },
+    {
+      "name": "values_from_named_both",
+      "query": "SELECT ?g ?m FROM NAMED <https://example.org/project/lab/messages/2026-W52> FROM NAMED <https://example.org/project/lab/messages/2026-W51> WHERE { VALUES ?g { <https://example.org/project/lab/messages/2026-W52> <https://example.org/project/lab/messages/2026-W51> } GRAPH ?g { ?m a <https://schema.org/Message> } }",
+      "expected": [
+        [
+          "https://example.org/project/lab/messages/2026-W52",
+          "msg-15c02e24cc490f1ef9d6"
+        ],
+        [
+          "https://example.org/project/lab/messages/2026-W52",
+          "msg-6b9825161fa74a486d82"
+        ],
+        [
+          "https://example.org/project/lab/messages/2026-W51",
+          "msg-00000000000000000001"
+        ]
+      ],
+      "single": {
+        "status": 200,
+        "body": {
+          "count": 3,
+          "labels": null,
+          "rows": [
+            {
+              "g": "https://example.org/project/lab/messages/2026-W52",
+              "m": "https://seeds.local/message/msg-15c02e24cc490f1ef9d6"
+            },
+            {
+              "g": "https://example.org/project/lab/messages/2026-W52",
+              "m": "https://seeds.local/message/msg-6b9825161fa74a486d82"
+            },
+            {
+              "g": "https://example.org/project/lab/messages/2026-W51",
+              "m": "https://seeds.local/message/msg-00000000000000000001"
+            }
+          ],
+          "truncated": false,
+          "variables": [
+            "g",
+            "m"
+          ]
+        }
+      },
+      "split": {
+        "status": 200,
+        "body": {
+          "count": 1,
+          "labels": null,
+          "rows": [
+            {
+              "g": "https://example.org/project/lab/messages/2026-W51",
+              "m": "https://seeds.local/message/msg-00000000000000000001"
+            }
+          ],
+          "truncated": false,
+          "variables": [
+            "g",
+            "m"
+          ]
+        }
+      },
+      "single_pass": true,
+      "split_pass": false
+    },
+    {
+      "name": "values_owned_empty",
+      "query": "SELECT ?g ?m  WHERE { VALUES ?g { <https://example.org/project/lab#lab-empty> } GRAPH ?g { ?m a <https://schema.org/Message> } }",
+      "expected": [],
+      "single": {
+        "status": 200,
+        "body": {
+          "count": 0,
+          "labels": null,
+          "rows": [],
+          "truncated": false,
+          "variables": [
+            "g",
+            "m"
+          ]
+        }
+      },
+      "split": {
+        "status": 400,
+        "body": {
+          "error": "GRAPH ?g would omit graphs stored in routed owner files; name the graphs it may range with FROM NAMED"
+        }
+      },
+      "single_pass": true,
+      "split_pass": false
+    },
+    {
+      "name": "values_from_named_owned_empty",
+      "query": "SELECT ?g ?m FROM NAMED <https://example.org/project/lab#lab-empty> WHERE { VALUES ?g { <https://example.org/project/lab#lab-empty> } GRAPH ?g { ?m a <https://schema.org/Message> } }",
+      "expected": [],
+      "single": {
+        "status": 200,
+        "body": {
+          "count": 0,
+          "labels": null,
+          "rows": [],
+          "truncated": false,
+          "variables": [
+            "g",
+            "m"
+          ]
+        }
+      },
+      "split": {
+        "status": 200,
+        "body": {
+          "count": 0,
+          "labels": null,
+          "rows": [],
+          "truncated": false,
+          "variables": [
+            "g",
+            "m"
+          ]
+        }
+      },
+      "single_pass": true,
+      "split_pass": true
+    },
+    {
+      "name": "values_central_empty",
+      "query": "SELECT ?g ?m  WHERE { VALUES ?g { <https://example.org/project/lab/messages/2026-W50> } GRAPH ?g { ?m a <https://schema.org/Message> } }",
+      "expected": [],
+      "single": {
+        "status": 200,
+        "body": {
+          "count": 0,
+          "labels": null,
+          "rows": [],
+          "truncated": false,
+          "variables": [
+            "g",
+            "m"
+          ]
+        }
+      },
+      "split": {
+        "status": 400,
+        "body": {
+          "error": "GRAPH ?g would omit graphs stored in routed owner files; name the graphs it may range with FROM NAMED"
+        }
+      },
+      "single_pass": true,
+      "split_pass": false
+    },
+    {
+      "name": "values_from_named_central_empty",
+      "query": "SELECT ?g ?m FROM NAMED <https://example.org/project/lab/messages/2026-W50> WHERE { VALUES ?g { <https://example.org/project/lab/messages/2026-W50> } GRAPH ?g { ?m a <https://schema.org/Message> } }",
+      "expected": [],
+      "single": {
+        "status": 200,
+        "body": {
+          "count": 0,
+          "labels": null,
+          "rows": [],
+          "truncated": false,
+          "variables": [
+            "g",
+            "m"
+          ]
+        }
+      },
+      "split": {
+        "status": 200,
+        "body": {
+          "count": 0,
+          "labels": null,
+          "rows": [],
+          "truncated": false,
+          "variables": [
+            "g",
+            "m"
+          ]
+        }
+      },
+      "single_pass": true,
+      "split_pass": true
+    },
+    {
+      "name": "values_all",
+      "query": "SELECT ?g ?m  WHERE { VALUES ?g { <https://example.org/project/lab/messages/2026-W52> <https://example.org/project/lab/messages/2026-W51> <https://example.org/project/lab#lab-empty> <https://example.org/project/lab/messages/2026-W50> } GRAPH ?g { ?m a <https://schema.org/Message> } }",
+      "expected": [
+        [
+          "https://example.org/project/lab/messages/2026-W52",
+          "msg-15c02e24cc490f1ef9d6"
+        ],
+        [
+          "https://example.org/project/lab/messages/2026-W52",
+          "msg-6b9825161fa74a486d82"
+        ],
+        [
+          "https://example.org/project/lab/messages/2026-W51",
+          "msg-00000000000000000001"
+        ]
+      ],
+      "single": {
+        "status": 200,
+        "body": {
+          "count": 3,
+          "labels": null,
+          "rows": [
+            {
+              "g": "https://example.org/project/lab/messages/2026-W52",
+              "m": "https://seeds.local/message/msg-15c02e24cc490f1ef9d6"
+            },
+            {
+              "g": "https://example.org/project/lab/messages/2026-W52",
+              "m": "https://seeds.local/message/msg-6b9825161fa74a486d82"
+            },
+            {
+              "g": "https://example.org/project/lab/messages/2026-W51",
+              "m": "https://seeds.local/message/msg-00000000000000000001"
+            }
+          ],
+          "truncated": false,
+          "variables": [
+            "g",
+            "m"
+          ]
+        }
+      },
+      "split": {
+        "status": 400,
+        "body": {
+          "error": "GRAPH ?g would omit graphs stored in routed owner files; name the graphs it may range with FROM NAMED"
+        }
+      },
+      "single_pass": true,
+      "split_pass": false
+    },
+    {
+      "name": "values_from_named_all",
+      "query": "SELECT ?g ?m FROM NAMED <https://example.org/project/lab/messages/2026-W52> FROM NAMED <https://example.org/project/lab/messages/2026-W51> FROM NAMED <https://example.org/project/lab#lab-empty> FROM NAMED <https://example.org/project/lab/messages/2026-W50> WHERE { VALUES ?g { <https://example.org/project/lab/messages/2026-W52> <https://example.org/project/lab/messages/2026-W51> <https://example.org/project/lab#lab-empty> <https://example.org/project/lab/messages/2026-W50> } GRAPH ?g { ?m a <https://schema.org/Message> } }",
+      "expected": [
+        [
+          "https://example.org/project/lab/messages/2026-W52",
+          "msg-15c02e24cc490f1ef9d6"
+        ],
+        [
+          "https://example.org/project/lab/messages/2026-W52",
+          "msg-6b9825161fa74a486d82"
+        ],
+        [
+          "https://example.org/project/lab/messages/2026-W51",
+          "msg-00000000000000000001"
+        ]
+      ],
+      "single": {
+        "status": 200,
+        "body": {
+          "count": 3,
+          "labels": null,
+          "rows": [
+            {
+              "g": "https://example.org/project/lab/messages/2026-W52",
+              "m": "https://seeds.local/message/msg-15c02e24cc490f1ef9d6"
+            },
+            {
+              "g": "https://example.org/project/lab/messages/2026-W52",
+              "m": "https://seeds.local/message/msg-6b9825161fa74a486d82"
+            },
+            {
+              "g": "https://example.org/project/lab/messages/2026-W51",
+              "m": "https://seeds.local/message/msg-00000000000000000001"
+            }
+          ],
+          "truncated": false,
+          "variables": [
+            "g",
+            "m"
+          ]
+        }
+      },
+      "split": {
+        "status": 200,
+        "body": {
+          "count": 1,
+          "labels": null,
+          "rows": [
+            {
+              "g": "https://example.org/project/lab/messages/2026-W51",
+              "m": "https://seeds.local/message/msg-00000000000000000001"
+            }
+          ],
+          "truncated": false,
+          "variables": [
+            "g",
+            "m"
+          ]
+        }
+      },
+      "single_pass": true,
+      "split_pass": false
+    },
+    {
+      "name": "fixed_owned",
+      "query": "SELECT ?g ?m WHERE { GRAPH <https://example.org/project/lab/messages/2026-W52> { ?m a <https://schema.org/Message> } BIND(<https://example.org/project/lab/messages/2026-W52> AS ?g) }",
+      "expected": [
+        [
+          "https://example.org/project/lab/messages/2026-W52",
+          "msg-15c02e24cc490f1ef9d6"
+        ],
+        [
+          "https://example.org/project/lab/messages/2026-W52",
+          "msg-6b9825161fa74a486d82"
+        ]
+      ],
+      "single": {
+        "status": 200,
+        "body": {
+          "count": 2,
+          "labels": null,
+          "rows": [
+            {
+              "g": "https://example.org/project/lab/messages/2026-W52",
+              "m": "https://seeds.local/message/msg-15c02e24cc490f1ef9d6"
+            },
+            {
+              "g": "https://example.org/project/lab/messages/2026-W52",
+              "m": "https://seeds.local/message/msg-6b9825161fa74a486d82"
+            }
+          ],
+          "truncated": false,
+          "variables": [
+            "g",
+            "m"
+          ]
+        }
+      },
+      "split": {
+        "status": 200,
+        "body": {
+          "count": 2,
+          "labels": null,
+          "rows": [
+            {
+              "g": "https://example.org/project/lab/messages/2026-W52",
+              "m": "https://seeds.local/message/msg-15c02e24cc490f1ef9d6"
+            },
+            {
+              "g": "https://example.org/project/lab/messages/2026-W52",
+              "m": "https://seeds.local/message/msg-6b9825161fa74a486d82"
+            }
+          ],
+          "truncated": false,
+          "variables": [
+            "g",
+            "m"
+          ]
+        }
+      },
+      "single_pass": true,
+      "split_pass": true
+    },
+    {
+      "name": "fixed_central",
+      "query": "SELECT ?g ?m WHERE { GRAPH <https://example.org/project/lab/messages/2026-W51> { ?m a <https://schema.org/Message> } BIND(<https://example.org/project/lab/messages/2026-W51> AS ?g) }",
+      "expected": [
+        [
+          "https://example.org/project/lab/messages/2026-W51",
+          "msg-00000000000000000001"
+        ]
+      ],
+      "single": {
+        "status": 200,
+        "body": {
+          "count": 1,
+          "labels": null,
+          "rows": [
+            {
+              "g": "https://example.org/project/lab/messages/2026-W51",
+              "m": "https://seeds.local/message/msg-00000000000000000001"
+            }
+          ],
+          "truncated": false,
+          "variables": [
+            "g",
+            "m"
+          ]
+        }
+      },
+      "split": {
+        "status": 200,
+        "body": {
+          "count": 1,
+          "labels": null,
+          "rows": [
+            {
+              "g": "https://example.org/project/lab/messages/2026-W51",
+              "m": "https://seeds.local/message/msg-00000000000000000001"
+            }
+          ],
+          "truncated": false,
+          "variables": [
+            "g",
+            "m"
+          ]
+        }
+      },
+      "single_pass": true,
+      "split_pass": true
+    },
+    {
+      "name": "fixed_owned_empty",
+      "query": "SELECT ?g ?m WHERE { GRAPH <https://example.org/project/lab#lab-empty> { ?m a <https://schema.org/Message> } BIND(<https://example.org/project/lab#lab-empty> AS ?g) }",
+      "expected": [],
+      "single": {
+        "status": 200,
+        "body": {
+          "count": 0,
+          "labels": null,
+          "rows": [],
+          "truncated": false,
+          "variables": [
+            "g",
+            "m"
+          ]
+        }
+      },
+      "split": {
+        "status": 200,
+        "body": {
+          "count": 0,
+          "labels": null,
+          "rows": [],
+          "truncated": false,
+          "variables": [
+            "g",
+            "m"
+          ]
+        }
+      },
+      "single_pass": true,
+      "split_pass": true
+    },
+    {
+      "name": "fixed_central_empty",
+      "query": "SELECT ?g ?m WHERE { GRAPH <https://example.org/project/lab/messages/2026-W50> { ?m a <https://schema.org/Message> } BIND(<https://example.org/project/lab/messages/2026-W50> AS ?g) }",
+      "expected": [],
+      "single": {
+        "status": 200,
+        "body": {
+          "count": 0,
+          "labels": null,
+          "rows": [],
+          "truncated": false,
+          "variables": [
+            "g",
+            "m"
+          ]
+        }
+      },
+      "split": {
+        "status": 200,
+        "body": {
+          "count": 0,
+          "labels": null,
+          "rows": [],
+          "truncated": false,
+          "variables": [
+            "g",
+            "m"
+          ]
+        }
+      },
+      "single_pass": true,
+      "split_pass": true
+    },
+    {
+      "name": "variable_from_named",
+      "query": "SELECT ?g ?m FROM NAMED <https://example.org/project/lab/messages/2026-W52> FROM NAMED <https://example.org/project/lab/messages/2026-W51> FROM NAMED <https://example.org/project/lab#lab-empty> FROM NAMED <https://example.org/project/lab/messages/2026-W50> WHERE { GRAPH ?g { ?m a <https://schema.org/Message> } }",
+      "expected": [
+        [
+          "https://example.org/project/lab/messages/2026-W52",
+          "msg-15c02e24cc490f1ef9d6"
+        ],
+        [
+          "https://example.org/project/lab/messages/2026-W52",
+          "msg-6b9825161fa74a486d82"
+        ],
+        [
+          "https://example.org/project/lab/messages/2026-W51",
+          "msg-00000000000000000001"
+        ]
+      ],
+      "single": {
+        "status": 200,
+        "body": {
+          "count": 3,
+          "labels": null,
+          "rows": [
+            {
+              "g": "https://example.org/project/lab/messages/2026-W52",
+              "m": "https://seeds.local/message/msg-15c02e24cc490f1ef9d6"
+            },
+            {
+              "g": "https://example.org/project/lab/messages/2026-W52",
+              "m": "https://seeds.local/message/msg-6b9825161fa74a486d82"
+            },
+            {
+              "g": "https://example.org/project/lab/messages/2026-W51",
+              "m": "https://seeds.local/message/msg-00000000000000000001"
+            }
+          ],
+          "truncated": false,
+          "variables": [
+            "g",
+            "m"
+          ]
+        }
+      },
+      "split": {
+        "status": 200,
+        "body": {
+          "count": 3,
+          "labels": null,
+          "rows": [
+            {
+              "g": "https://example.org/project/lab/messages/2026-W51",
+              "m": "https://seeds.local/message/msg-00000000000000000001"
+            },
+            {
+              "g": "https://example.org/project/lab/messages/2026-W52",
+              "m": "https://seeds.local/message/msg-15c02e24cc490f1ef9d6"
+            },
+            {
+              "g": "https://example.org/project/lab/messages/2026-W52",
+              "m": "https://seeds.local/message/msg-6b9825161fa74a486d82"
+            }
+          ],
+          "truncated": false,
+          "variables": [
+            "g",
+            "m"
+          ]
+        }
+      },
+      "single_pass": true,
+      "split_pass": true
+    },
+    {
+      "name": "variable_unbounded",
+      "query": "SELECT ?g ?m WHERE { GRAPH ?g { ?m a <https://schema.org/Message> } }",
+      "expected": 400,
+      "single": {
+        "status": 200,
+        "body": {
+          "count": 3,
+          "labels": null,
+          "rows": [
+            {
+              "g": "https://example.org/project/lab/messages/2026-W52",
+              "m": "https://seeds.local/message/msg-15c02e24cc490f1ef9d6"
+            },
+            {
+              "g": "https://example.org/project/lab/messages/2026-W52",
+              "m": "https://seeds.local/message/msg-6b9825161fa74a486d82"
+            },
+            {
+              "g": "https://example.org/project/lab/messages/2026-W51",
+              "m": "https://seeds.local/message/msg-00000000000000000001"
+            }
+          ],
+          "truncated": false,
+          "variables": [
+            "g",
+            "m"
+          ]
+        }
+      },
+      "split": {
+        "status": 400,
+        "body": {
+          "error": "GRAPH ?g would omit graphs stored in routed owner files; name the graphs it may range with FROM NAMED"
+        }
+      },
+      "single_pass": true,
+      "split_pass": true
+    },
+    {
+      "name": "no_authority",
+      "query": "SELECT ?g ?m  WHERE { VALUES ?g { <https://example.org/project/lab/messages/2026-W52> } GRAPH ?g { ?m a <https://schema.org/Message> } }",
+      "expected": 403,
+      "split": {
+        "status": 400,
+        "body": {
+          "error": "GRAPH ?g would omit graphs stored in routed owner files; name the graphs it may range with FROM NAMED"
+        }
+      },
+      "single_pass": true,
+      "split_pass": false
+    }
+  ],
+  "inbox": [
+    {
+      "name": "list",
+      "expected": [
+        "msg-00000000000000000001",
+        "msg-15c02e24cc490f1ef9d6",
+        "msg-6b9825161fa74a486d82"
+      ],
+      "single": {
+        "exit": 0,
+        "ids": [
+          "msg-00000000000000000001",
+          "msg-15c02e24cc490f1ef9d6",
+          "msg-6b9825161fa74a486d82"
+        ],
+        "output": [
+          {
+            "about": [],
+            "expires_at": "2026-12-27T23:00:00Z",
+            "from": "lab",
+            "id": "msg-00000000000000000001",
+            "key": null,
+            "kind": "note",
+            "read_at": null,
+            "sent_at": "2026-12-20T23:00:00Z",
+            "text": "Synthetic central-1",
+            "to": "lab-reader"
+          },
+          {
+            "about": [],
+            "expires_at": "2026-12-30T11:27:09Z",
+            "from": "lab",
+            "id": "msg-15c02e24cc490f1ef9d6",
+            "key": "owned-1",
+            "kind": "note",
+            "read_at": null,
+            "sent_at": "2026-12-23T11:27:09Z",
+            "text": "Synthetic owned-1",
+            "to": "lab-reader"
+          },
+          {
+            "about": [],
+            "expires_at": "2026-12-30T11:27:10Z",
+            "from": "lab",
+            "id": "msg-6b9825161fa74a486d82",
+            "key": "owned-2",
+            "kind": "note",
+            "read_at": null,
+            "sent_at": "2026-12-23T11:27:10Z",
+            "text": "Synthetic owned-2",
+            "to": "lab-reader"
+          }
+        ]
+      },
+      "single_pass": true,
+      "split": {
+        "exit": 1,
+        "ids": [],
+        "output": {
+          "error": {
+            "code": "FAILED",
+            "details": {
+              "http_status": 400
+            },
+            "message": "quipu /query failed (HTTP 400): {\"error\":\"GRAPH ?g would omit graphs stored in routed owner files; name the graphs it may range with FROM NAMED\"}"
+          }
+        }
+      },
+      "split_pass": false
+    },
+    {
+      "name": "list_unread",
+      "expected": [
+        "msg-00000000000000000001",
+        "msg-15c02e24cc490f1ef9d6",
+        "msg-6b9825161fa74a486d82"
+      ],
+      "single": {
+        "exit": 0,
+        "ids": [
+          "msg-00000000000000000001",
+          "msg-15c02e24cc490f1ef9d6",
+          "msg-6b9825161fa74a486d82"
+        ],
+        "output": [
+          {
+            "about": [],
+            "expires_at": "2026-12-27T23:00:00Z",
+            "from": "lab",
+            "id": "msg-00000000000000000001",
+            "key": null,
+            "kind": "note",
+            "read_at": null,
+            "sent_at": "2026-12-20T23:00:00Z",
+            "text": "Synthetic central-1",
+            "to": "lab-reader"
+          },
+          {
+            "about": [],
+            "expires_at": "2026-12-30T11:27:09Z",
+            "from": "lab",
+            "id": "msg-15c02e24cc490f1ef9d6",
+            "key": "owned-1",
+            "kind": "note",
+            "read_at": null,
+            "sent_at": "2026-12-23T11:27:09Z",
+            "text": "Synthetic owned-1",
+            "to": "lab-reader"
+          },
+          {
+            "about": [],
+            "expires_at": "2026-12-30T11:27:10Z",
+            "from": "lab",
+            "id": "msg-6b9825161fa74a486d82",
+            "key": "owned-2",
+            "kind": "note",
+            "read_at": null,
+            "sent_at": "2026-12-23T11:27:10Z",
+            "text": "Synthetic owned-2",
+            "to": "lab-reader"
+          }
+        ]
+      },
+      "single_pass": true,
+      "split": {
+        "exit": 0,
+        "ids": [
+          "msg-00000000000000000001",
+          "msg-15c02e24cc490f1ef9d6",
+          "msg-6b9825161fa74a486d82"
+        ],
+        "output": [
+          {
+            "about": [],
+            "expires_at": "2026-12-27T23:00:00Z",
+            "from": "lab",
+            "id": "msg-00000000000000000001",
+            "key": null,
+            "kind": "note",
+            "read_at": null,
+            "sent_at": "2026-12-20T23:00:00Z",
+            "text": "Synthetic central-1",
+            "to": "lab-reader"
+          },
+          {
+            "about": [],
+            "expires_at": "2026-12-30T11:27:10Z",
+            "from": "lab",
+            "id": "msg-15c02e24cc490f1ef9d6",
+            "key": "owned-1",
+            "kind": "note",
+            "read_at": null,
+            "sent_at": "2026-12-23T11:27:10Z",
+            "text": "Synthetic owned-1",
+            "to": "lab-reader"
+          },
+          {
+            "about": [],
+            "expires_at": "2026-12-30T11:27:10Z",
+            "from": "lab",
+            "id": "msg-6b9825161fa74a486d82",
+            "key": "owned-2",
+            "kind": "note",
+            "read_at": null,
+            "sent_at": "2026-12-23T11:27:10Z",
+            "text": "Synthetic owned-2",
+            "to": "lab-reader"
+          }
+        ]
+      },
+      "split_pass": true
+    },
+    {
+      "name": "list_unread_no_ttl",
+      "expected": [
+        "msg-00000000000000000001",
+        "msg-15c02e24cc490f1ef9d6",
+        "msg-6b9825161fa74a486d82"
+      ],
+      "single": {
+        "exit": 0,
+        "ids": [
+          "msg-00000000000000000001",
+          "msg-15c02e24cc490f1ef9d6",
+          "msg-6b9825161fa74a486d82"
+        ],
+        "output": [
+          {
+            "about": [],
+            "expires_at": "2026-12-27T23:00:00Z",
+            "from": "lab",
+            "id": "msg-00000000000000000001",
+            "key": null,
+            "kind": "note",
+            "read_at": null,
+            "sent_at": "2026-12-20T23:00:00Z",
+            "text": "Synthetic central-1",
+            "to": "lab-reader"
+          },
+          {
+            "about": [],
+            "expires_at": "2026-12-30T11:27:09Z",
+            "from": "lab",
+            "id": "msg-15c02e24cc490f1ef9d6",
+            "key": "owned-1",
+            "kind": "note",
+            "read_at": null,
+            "sent_at": "2026-12-23T11:27:09Z",
+            "text": "Synthetic owned-1",
+            "to": "lab-reader"
+          },
+          {
+            "about": [],
+            "expires_at": "2026-12-30T11:27:10Z",
+            "from": "lab",
+            "id": "msg-6b9825161fa74a486d82",
+            "key": "owned-2",
+            "kind": "note",
+            "read_at": null,
+            "sent_at": "2026-12-23T11:27:10Z",
+            "text": "Synthetic owned-2",
+            "to": "lab-reader"
+          }
+        ]
+      },
+      "single_pass": true,
+      "split": {
+        "exit": 1,
+        "ids": [],
+        "output": {
+          "error": {
+            "code": "FAILED",
+            "details": {
+              "http_status": 400
+            },
+            "message": "quipu /query failed (HTTP 400): {\"error\":\"GRAPH ?g would omit graphs stored in routed owner files; name the graphs it may range with FROM NAMED\"}"
+          }
+        }
+      },
+      "split_pass": false
+    },
+    {
+      "name": "list_everyone",
+      "expected": [
+        "msg-00000000000000000001",
+        "msg-15c02e24cc490f1ef9d6",
+        "msg-6b9825161fa74a486d82"
+      ],
+      "single": {
+        "exit": 0,
+        "ids": [
+          "msg-00000000000000000001",
+          "msg-15c02e24cc490f1ef9d6",
+          "msg-6b9825161fa74a486d82"
+        ],
+        "output": [
+          {
+            "about": [],
+            "expires_at": "2026-12-27T23:00:00Z",
+            "from": "lab",
+            "id": "msg-00000000000000000001",
+            "key": null,
+            "kind": "note",
+            "read_at": null,
+            "sent_at": "2026-12-20T23:00:00Z",
+            "text": "Synthetic central-1",
+            "to": "lab-reader"
+          },
+          {
+            "about": [],
+            "expires_at": "2026-12-30T11:27:09Z",
+            "from": "lab",
+            "id": "msg-15c02e24cc490f1ef9d6",
+            "key": "owned-1",
+            "kind": "note",
+            "read_at": null,
+            "sent_at": "2026-12-23T11:27:09Z",
+            "text": "Synthetic owned-1",
+            "to": "lab-reader"
+          },
+          {
+            "about": [],
+            "expires_at": "2026-12-30T11:27:10Z",
+            "from": "lab",
+            "id": "msg-6b9825161fa74a486d82",
+            "key": "owned-2",
+            "kind": "note",
+            "read_at": null,
+            "sent_at": "2026-12-23T11:27:10Z",
+            "text": "Synthetic owned-2",
+            "to": "lab-reader"
+          }
+        ]
+      },
+      "single_pass": true,
+      "split": {
+        "exit": 1,
+        "ids": [],
+        "output": {
+          "error": {
+            "code": "FAILED",
+            "details": {
+              "http_status": 400
+            },
+            "message": "quipu /query failed (HTTP 400): {\"error\":\"GRAPH ?g would omit graphs stored in routed owner files; name the graphs it may range with FROM NAMED\"}"
+          }
+        }
+      },
+      "split_pass": false
+    },
+    {
+      "name": "inbox",
+      "expected": [
+        "msg-00000000000000000001",
+        "msg-15c02e24cc490f1ef9d6",
+        "msg-6b9825161fa74a486d82"
+      ],
+      "single": {
+        "exit": 0,
+        "ids": [
+          "msg-00000000000000000001",
+          "msg-15c02e24cc490f1ef9d6",
+          "msg-6b9825161fa74a486d82"
+        ],
+        "output": {
+          "has_more": false,
+          "messages": [
+            {
+              "about": [],
+              "from": "lab",
+              "id": "msg-00000000000000000001",
+              "key": null,
+              "kind": "note",
+              "read_at": null,
+              "sent_at": "2026-12-20T23:00:00Z",
+              "text": "Synthetic central-1",
+              "to": "lab-reader",
+              "window": "https://example.org/project/lab/messages/2026-W51"
+            },
+            {
+              "about": [],
+              "from": "lab",
+              "id": "msg-15c02e24cc490f1ef9d6",
+              "key": "owned-1",
+              "kind": "note",
+              "read_at": null,
+              "sent_at": "2026-12-23T11:27:09Z",
+              "text": "Synthetic owned-1",
+              "to": "lab-reader",
+              "window": "https://example.org/project/lab/messages/2026-W52"
+            },
+            {
+              "about": [],
+              "from": "lab",
+              "id": "msg-6b9825161fa74a486d82",
+              "key": "owned-2",
+              "kind": "note",
+              "read_at": null,
+              "sent_at": "2026-12-23T11:27:10Z",
+              "text": "Synthetic owned-2",
+              "to": "lab-reader",
+              "window": "https://example.org/project/lab/messages/2026-W52"
+            }
+          ],
+          "returned": 3,
+          "since": "2026-12-16T11:27:11Z",
+          "to": "lab-reader",
+          "total": 3,
+          "windows": [
+            "https://example.org/project/lab/messages/2026-W52",
+            "https://example.org/project/lab/messages/2026-W51"
+          ]
+        }
+      },
+      "single_pass": true,
+      "split": {
+        "exit": 0,
+        "ids": [
+          "msg-00000000000000000001",
+          "msg-15c02e24cc490f1ef9d6",
+          "msg-6b9825161fa74a486d82"
+        ],
+        "output": {
+          "has_more": false,
+          "messages": [
+            {
+              "about": [],
+              "from": "lab",
+              "id": "msg-00000000000000000001",
+              "key": null,
+              "kind": "note",
+              "read_at": null,
+              "sent_at": "2026-12-20T23:00:00Z",
+              "text": "Synthetic central-1",
+              "to": "lab-reader",
+              "window": "https://example.org/project/lab/messages/2026-W51"
+            },
+            {
+              "about": [],
+              "from": "lab",
+              "id": "msg-15c02e24cc490f1ef9d6",
+              "key": "owned-1",
+              "kind": "note",
+              "read_at": null,
+              "sent_at": "2026-12-23T11:27:10Z",
+              "text": "Synthetic owned-1",
+              "to": "lab-reader",
+              "window": "https://example.org/project/lab/messages/2026-W52"
+            },
+            {
+              "about": [],
+              "from": "lab",
+              "id": "msg-6b9825161fa74a486d82",
+              "key": "owned-2",
+              "kind": "note",
+              "read_at": null,
+              "sent_at": "2026-12-23T11:27:10Z",
+              "text": "Synthetic owned-2",
+              "to": "lab-reader",
+              "window": "https://example.org/project/lab/messages/2026-W52"
+            }
+          ],
+          "returned": 3,
+          "since": "2026-12-16T11:27:11Z",
+          "to": "lab-reader",
+          "total": 3,
+          "windows": [
+            "https://example.org/project/lab/messages/2026-W52",
+            "https://example.org/project/lab/messages/2026-W51"
+          ]
+        }
+      },
+      "split_pass": true
+    },
+    {
+      "name": "count",
+      "expected": 3,
+      "single": {
+        "exit": 0,
+        "ids": [],
+        "output": {
+          "count": 3
+        }
+      },
+      "single_pass": true,
+      "split": {
+        "exit": 1,
+        "ids": [],
+        "output": {
+          "error": {
+            "code": "FAILED",
+            "details": {
+              "http_status": 400
+            },
+            "message": "quipu /query failed (HTTP 400): {\"error\":\"GRAPH ?g would omit graphs stored in routed owner files; name the graphs it may range with FROM NAMED\"}"
+          }
+        }
+      },
+      "split_pass": false
+    },
+    {
+      "name": "nobody",
+      "expected": [],
+      "single": {
+        "exit": 0,
+        "ids": [],
+        "output": []
+      },
+      "single_pass": true,
+      "split": {
+        "exit": 1,
+        "ids": [],
+        "output": {
+          "error": {
+            "code": "FAILED",
+            "details": {
+              "http_status": 400
+            },
+            "message": "quipu /query failed (HTTP 400): {\"error\":\"GRAPH ?g would omit graphs stored in routed owner files; name the graphs it may range with FROM NAMED\"}"
+          }
+        }
+      },
+      "split_pass": false
+    }
+  ],
+  "refused": [
+    {
+      "name": "send_receipt",
+      "single_pass": true,
+      "split_pass": true
+    }
+  ],
+  "failed": [
+    "values_owned",
+    "values_from_named_owned",
+    "values_central",
+    "values_both",
+    "values_from_named_both",
+    "values_owned_empty",
+    "values_central_empty",
+    "values_all",
+    "values_from_named_all",
+    "no_authority",
+    "list",
+    "list_unread_no_ttl",
+    "list_everyone",
+    "count",
+    "nobody"
+  ],
+  "startup_evidence": [
+    "graph sets ENABLED: 1 enrolled owner(s) admitted at catalog revision 1; /update routes their members; /graph-sets/query reads them"
+  ]
+}

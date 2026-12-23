@@ -59,8 +59,8 @@ before publishing the result.
 
 Use explicit `GRAPH <iri>`, `FROM`, or `FROM NAMED` clauses to select routed
 graphs. The implicit default graph stays ROOT. A query that selects only legacy
-graphs takes the existing path. With routed members configured, `GRAPH ?g`
-requires `FROM NAMED` so that it cannot silently omit routed graphs.
+graphs takes the existing path. See [graph variables](#graph-variables) for
+`GRAPH ?g`.
 
 Fixed object IRIs are resolved across the selected owners' dictionaries, even
 when the legacy file has never interned them. For example, a comment-family
@@ -81,7 +81,7 @@ successful answer.
 One composed read selects at most the catalog's `max_graphs` logical graphs
 and attaches at most the configured number of physical owner files (graphs
 that share a file count once). A selection over either bound is refused with
-400 and names the bound. `GRAPH ?g` without `FROM NAMED`, a graph that is not
+400 and names the bound. A `GRAPH ?g` with no known range, a graph that is not
 a graph-set member, and `SERVICE` are refused the same way.
 
 Both current and owner-pinned queries accept at most 65,536 UTF-8 bytes of
@@ -89,6 +89,47 @@ SPARQL text. Count the decoded `query` string, excluding the JSON envelope.
 For an otherwise valid request over this limit, the current view returns
 403 and the owner history handler returns 400. The response reservation
 limits output separately.
+
+## Graph variables
+
+With routed members configured, `GRAPH ?g` is answered only when the query
+itself says which graphs the variable can take. Name them in one of two ways:
+
+- `FROM NAMED <iri>` for each graph.
+- `VALUES` in the same group as the `GRAPH` clause:
+
+```sparql
+SELECT ?g ?s WHERE {
+  VALUES ?g { <urn:app> <urn:refs> }
+  GRAPH ?g { ?s ?p ?o }
+}
+```
+
+The answer has the same rows as one store holding all the data, whichever file
+keeps each graph. A graph listed in `VALUES` counts as selected, so it must be
+a graph-set member and it counts toward `max_graphs`. When a query has both,
+`FROM NAMED` decides which graphs exist and `VALUES` picks among them.
+
+`VALUES` also covers a `GRAPH ?g` inside `OPTIONAL`, `UNION`, `FILTER EXISTS`,
+`FILTER NOT EXISTS`, or a subselect that projects `?g`, when that `VALUES`
+always binds the variable.
+
+These forms are refused with 400, because the server cannot prove which graphs
+they need:
+
+| Form | What to do |
+| --- | --- |
+| `GRAPH ?g` with neither `FROM NAMED` nor `VALUES` | Add either one |
+| `?g` bound by data, such as `?m <urn:in> ?g . GRAPH ?g { … }` | Add `FROM NAMED` |
+| `UNDEF` in the `VALUES` column, or `VALUES` in only one `UNION` branch | Bind the variable in every row and branch |
+| `VALUES` outside a subselect that hides `?g` or has `LIMIT` or `OFFSET` | Move `VALUES` inside, or add `FROM NAMED` |
+| `VALUES` outside a nested group whose `OPTIONAL` holds the `GRAPH ?g` | Move `VALUES` into the nested group, or add `FROM NAMED` |
+| A [dataset](../concepts/named-graphs.md) with a routed member in `FROM`, `FROM NAMED` or `graph` | Name its graphs instead |
+| `POST /ask` for a named query that can read a routed graph | Send its SPARQL to `/query` |
+
+A caller who may not read a selected graph gets 403 for the whole query. On
+[`/graph-sets/query`](rest-api.md), a graph listed in `VALUES` is checked
+like a fixed `GRAPH <iri>`: an ungranted graph is denied, not left out.
 
 ## Owner-qualified history
 

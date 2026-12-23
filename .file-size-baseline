@@ -4,5 +4,5 @@
 #   scripts/check-file-size.sh --update-baseline
 # Shrinking this file is the point. See quipu-bu3.
 src/graph.rs 514
-src/mcp/named_query.rs 529
+src/mcp/named_query.rs 513
 src/store/labels.rs 633

@@ -126,21 +126,11 @@ fn graph(
         unreachable!()
     };
     let mut branches = Vec::new();
-    for g in store.list_graphs(None, None)? {
+    for g in super::pattern::graph_var::candidates(store, ctx)? {
         super::pattern_util::check_eval_budget(ctx, 0, 0)?;
-        if g.g == 0
-            || ctx
-                .named_dataset
-                .as_ref()
-                .is_some_and(|ids| !ids.contains(&g.g))
-            || (ctx.named_dataset.is_none()
-                && crate::store::inferred::is_inferred_graph_iri(&g.iri))
-        {
-            continue;
-        }
         let node = NamedNode::new(g.iri).map_err(|_| invalid("invalid graph IRI"))?;
         let scoped = TemporalContext {
-            graph: GraphScope::Named(vec![g.g]),
+            graph: GraphScope::Named(g.ids),
             ..ctx.clone()
         };
         let branch = GP::Graph {

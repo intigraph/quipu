@@ -13,6 +13,8 @@ use std::{
 };
 
 pub(crate) mod history;
+pub(crate) mod legacy_scope;
+pub(crate) use legacy_scope::refuse_routed_ask;
 
 pub(crate) struct Serving {
     pub dataset: GraphSetDataset,

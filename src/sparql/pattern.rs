@@ -20,6 +20,7 @@ use super::{Bindings, GraphScope, TemporalContext};
 
 mod entry;
 mod graph_join;
+pub(super) mod graph_var;
 
 pub(crate) use entry::limit_pushdown_safe;
 use entry::ordered_limit_safe;
@@ -375,38 +376,19 @@ fn eval_pattern_seeded_inner(
                 {
                     return Ok((Vec::new(), vec![graph_var]));
                 }
-                let bound_graph = seed.get(&graph_var).and_then(|value| match value {
-                    Value::Ref(id) => Some(*id),
-                    _ => None,
-                });
+                let mut candidates = graph_var::candidates(store, ctx)?;
+                if let Some(Value::Ref(bound)) = seed.get(&graph_var) {
+                    candidates.retain(|graph| graph.name == *bound || graph.ids.contains(bound));
+                }
                 let mut rows = Vec::new();
                 let mut vars = Vec::new();
-                let mut candidates = Vec::new();
-                for graph in store.list_graphs(None, None)? {
-                    if graph.g == 0
-                        || (ctx.named_dataset.is_none()
-                            && crate::store::inferred::is_inferred_graph_iri(&graph.iri))
-                        || bound_graph.is_some_and(|bound| bound != graph.g)
-                        || ctx
-                            .named_dataset
-                            .as_ref()
-                            .is_some_and(|visible| !visible.contains(&graph.g))
-                        || ctx
-                            .graph_candidates
-                            .as_ref()
-                            .is_some_and(|ids| !ids.contains(&graph.g))
-                    {
-                        continue;
-                    }
-                    candidates.push(graph);
-                }
                 let has_path = super::path_budget::contains_path(inner);
                 super::path_budget::check_graphs(has_path, candidates.len())?;
                 for graph in candidates {
                     let mut graph_seed = seed.clone();
-                    graph_seed.insert(graph_var.clone(), Value::Ref(graph.g));
+                    graph_seed.insert(graph_var.clone(), Value::Ref(graph.name));
                     let mut graph_ctx = ctx.clone();
-                    graph_ctx.graph = GraphScope::Named(vec![graph.g]);
+                    graph_ctx.graph = GraphScope::Named(graph.ids);
                     graph_ctx.graph_candidates = None;
                     if has_path && graph_ctx.path_steps.is_none() {
                         graph_ctx.path_steps = Some(Default::default());
@@ -419,9 +401,9 @@ fn eval_pattern_seeded_inner(
                     // Do not leak that name into subquery-local variables, or
                     // overwrite an incompatible explicitly projected binding.
                     graph_rows.retain_mut(|row| match row.get(&graph_var) {
-                        Some(value) => value == &Value::Ref(graph.g),
+                        Some(value) => value == &Value::Ref(graph.name),
                         None => {
-                            row.insert(graph_var.clone(), Value::Ref(graph.g));
+                            row.insert(graph_var.clone(), Value::Ref(graph.name));
                             true
                         }
                     });

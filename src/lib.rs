@@ -339,7 +339,7 @@ pub use mcp::impact::tool_impact;
 pub use mcp::mapping::{tool_mapping_apply, tool_mapping_decide, tool_mapping_propose};
 #[cfg(not(target_arch = "wasm32"))]
 pub use mcp::merge_decisions::{tool_merge_apply, tool_merge_decisions, tool_merge_resolve};
-pub use mcp::named_query::tool_ask;
+pub use mcp::named_query::{render_named_query, tool_ask};
 #[cfg(feature = "owl")]
 pub use mcp::owl::tool_load_ontology;
 pub use mcp::path::{tool_path_backtest, tool_path_cone};
