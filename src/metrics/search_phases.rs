@@ -55,6 +55,7 @@ impl Registry {
 }
 
 struct Accounting {
+    call: Option<Arc<crate::search_outcome::observation::Call>>,
     registry: Arc<Registry>,
     seconds: Mutex<[Option<f64>; LABELS.len()]>,
 }
@@ -107,11 +108,21 @@ impl Context {
 pub fn run<T>(enabled: bool, work: impl FnOnce() -> T) -> T {
     Context(enabled.then(|| {
         Arc::new(Accounting {
+            call: crate::search_outcome::observation::keyword::current(),
             registry: super::metrics().search_phases.clone(),
             seconds: Mutex::new([None; LABELS.len()]),
         })
     }))
     .run(work)
+}
+
+// The same accounting context follows workers even without explain.
+pub(crate) fn keyword_path(path: crate::search_outcome::observation::keyword::Path) {
+    ACTIVE.with(|active| {
+        if let Some(call) = active.borrow().as_ref().and_then(|a| a.call.as_ref()) {
+            call.record_keyword_path(path);
+        }
+    });
 }
 
 /// RAII timer that also accounts for early returns and errors.

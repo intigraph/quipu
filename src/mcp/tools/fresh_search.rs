@@ -266,6 +266,9 @@ fn lexical(store: &Store, input: &Value, vectors: usize) -> Result<Value> {
         result_limit: Some(1001),
         ..Default::default()
     };
+    crate::metrics::search_phases::keyword_path(
+        crate::search_outcome::observation::keyword::Path::Literal,
+    );
     let found = crate::sparql::query_temporal(store, &query, &context)?;
     let truncated = found.rows().len() == 1001;
     let mut entities = BTreeMap::new();

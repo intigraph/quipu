@@ -3,6 +3,7 @@ use super::*;
 fn fixture() -> (Arc<Registry>, Context) {
     let registry = Arc::new(Registry::default());
     let context = Context(Some(Arc::new(Accounting {
+        call: None,
         registry: registry.clone(),
         seconds: Mutex::new([None; LABELS.len()]),
     })));
