@@ -25,8 +25,10 @@ mod retention;
 mod schema;
 mod scoped;
 mod scoring;
+mod warm;
 
-pub(crate) use schema::VECTORS_SQL;
+pub(crate) use schema::{VECTORS_SQL, migrate_cache_trigger};
+pub use warm::VectorWarm;
 
 /// A vector search result.
 #[derive(Debug, Clone)]

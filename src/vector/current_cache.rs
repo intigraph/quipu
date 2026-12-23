@@ -17,8 +17,9 @@
 //! delete the row, and a new embedding is a new row. A new current row whose
 //! `rowid` is not above every `rowid` seen before (a reused `rowid`) forces a
 //! full rebuild, as does any mismatch. A persistent SQLite epoch also changes
-//! on deletion, byte/key updates and inserts at or below the persistent high
-//! water mark, detecting reuse even when all three identity fields are equal.
+//! on deletion of a current row, byte/key updates and inserts at or below the
+//! persistent high water mark, detecting reuse even when all three identity
+//! fields are equal. Deleting a closed row changes no copy and no epoch.
 //!
 //! **Consistency.** The copy changes only inside a read transaction with no
 //! pending write: one this module opens, or a caller's read snapshot such as
@@ -36,6 +37,7 @@
 //! added 2 GB of anonymous memory, and 136 MB with small caches.
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -55,9 +57,45 @@ const BLOCK: usize = 8;
 /// the copy before scanning `SQLite` itself. A refresh after a write takes
 /// milliseconds; only a full build can outlast this.
 const COPY_WAIT: Duration = Duration::from_secs(2);
+/// The same limit while a server's startup load runs. That load has no request
+/// deadline to discard it, so what is left of it is shorter than a scan of the
+/// same rows, and a scan beside it would slow both.
+const LOAD_WAIT: Duration = Duration::from_secs(30);
 
 type Key = (String, String);
-type Slot = Arc<RwLock<Option<Snapshot>>>;
+type Slot = Arc<SharedCopy>;
+
+/// One database's copy, and whether a startup load is building it.
+#[derive(Default)]
+struct SharedCopy {
+    copy: RwLock<Option<Snapshot>>,
+    loading: AtomicBool,
+}
+
+impl std::ops::Deref for SharedCopy {
+    type Target = RwLock<Option<Snapshot>>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.copy
+    }
+}
+
+/// Marks a startup load for as long as it runs, however it ends.
+struct Loading(Slot);
+
+impl Loading {
+    fn start(slot: Slot) -> Self {
+        slot.loading.store(true, Ordering::Release);
+        Self(slot)
+    }
+}
+
+impl Drop for Loading {
+    fn drop(&mut self) {
+        self.0.loading.store(false, Ordering::Release);
+    }
+}
+
 /// Mutation epoch and schema cookie, both read from the search's SQL snapshot.
 type Version = (i64, i64);
 
@@ -340,6 +378,28 @@ impl Store {
         self.with_current_copy(|snapshot| snapshot.score(query))
     }
 
+    /// Bring the shared copy up to date without scoring anything. Returns its
+    /// live row count, or `None` when searches must scan `SQLite` instead.
+    /// Searches arriving meanwhile wait for it, up to [`LOAD_WAIT`].
+    pub(super) fn load_current_copy(&self) -> Result<Option<usize>> {
+        let _loading = self.vector_cache_slot().map(Loading::start);
+        self.with_current_copy(|copy| Ok(copy.usable.then(|| copy.rows.len() - copy.dead)))
+    }
+
+    /// Any one current embedding, or `None` for a store without vectors.
+    pub(super) fn any_current_embedding(&self) -> Result<Option<Vec<f32>>> {
+        let blob: Option<Vec<u8>> = self
+            .conn
+            .query_row(
+                "SELECT embedding FROM vectors INDEXED BY idx_vectors_current \
+                 WHERE valid_to IS NULL LIMIT 1",
+                [],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(blob.map(|blob| super::bytes_to_f32_slice(&blob)))
+    }
+
     /// Run `read` against the shared copy once it matches the current rows.
     /// `None` means the copy is unavailable and the caller scans `SQLite`.
     fn with_current_copy<T>(
@@ -369,8 +429,12 @@ impl Store {
         };
         // Both acquisitions share one wait cap. Only a live request can
         // fall back to a full SQL scan when that cap is reached.
-        let wait = crate::time::request_deadline()
-            .map_or(COPY_WAIT, |d| d.remaining_duration().min(COPY_WAIT));
+        let cap = if slot.loading.load(Ordering::Acquire) {
+            LOAD_WAIT
+        } else {
+            COPY_WAIT
+        };
+        let wait = crate::time::request_deadline().map_or(cap, |d| d.remaining_duration().min(cap));
         let until = Instant::now() + wait;
         let guard = slot.try_read_until(until);
         check_request_deadline()?;
@@ -434,3 +498,7 @@ mod benchmark;
 #[cfg(test)]
 #[path = "scan_phase_benchmark_tests.rs"]
 mod phase_benchmark;
+
+#[cfg(test)]
+#[path = "cold_start_benchmark_tests.rs"]
+mod cold_start;

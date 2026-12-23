@@ -98,8 +98,9 @@ vector-scan command:
     case {{quote(command)}} in
         benchmark) cargo test --release --lib vector::scoring::benchmark::paired_sqlite_vector_scan -- --ignored --nocapture ;;
         shared) cargo test --release --no-default-features --lib vector::current_cache::benchmark::baseline_candidate_control -- --ignored --nocapture ;;
+        cold) cargo test --release --no-default-features --lib cold_start -- --ignored --nocapture ;;
         neighborhood) cargo test --release --no-default-features --features owl --lib neighborhood_vector_profile -- --ignored --nocapture ;;
-        *) echo 'Use: just vector-scan benchmark|shared|neighborhood' >&2; exit 2 ;;
+        *) echo 'Use: just vector-scan benchmark|shared|cold|neighborhood' >&2; exit 2 ;;
     esac
 
 # Offline replay controls: restart, deduplication, corruption and private files.

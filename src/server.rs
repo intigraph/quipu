@@ -366,6 +366,9 @@ async fn main() {
         wal_maintenance::reset_at_startup(&store);
     }
 
+    // Loads beside the rest of startup; the listener waits for it below. AFTER
+    // the WAL reset, which any open read transaction would block.
+    let warming = background::vector_warm::start(&store, &db_path, &config, &args);
     if config.server.log_query_phases {
         store.enable_statement_profile();
     }
@@ -501,6 +504,7 @@ async fn main() {
 
     let app = process_pool::protect_worker(app);
 
+    background::vector_warm::wait(warming);
     let digest_store = (!read_only && !is_relay).then(|| push_store_outer.clone());
     if let Some(replica) = config.server.replica.clone() {
         replica::start_metadata_reader(push_store_outer, replica);

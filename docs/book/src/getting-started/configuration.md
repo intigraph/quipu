@@ -133,6 +133,7 @@ stops being read.
 | `search.max_search_shards` | `16` | Maximum concurrent graph readers per search handle, in 1..64. Slots refill as searches finish within the shared deadline. |
 | `search.compact_vectors` | `false` | Scan a compact `vectors_current` mirror of the current embeddings for current-only semantic search. SQLite only. When on, startup installs the mirror and its triggers in one backfill transaction; about 2 KiB more per current vector and a second blob write per embedding. Turn it off to read `vectors` again at once. See [Vector Search](../architecture/vector-search.md#compact-current-vector-mirror). |
 | `search.shared_vector_copy` | `true` | Share current vector data in process memory; `false` restores SQLite scans, including the compact mirror when enabled. About 730 MB of vector data at 477k rows × 384 dimensions, plus identities and norms, per database per process. |
+| `search.startup_warm_wait_ms` | `5000` | Longest the server delays its listener, in milliseconds, while the shared vector copy loads. The load continues if the wait runs out; `0` loads it without waiting. See [Loading before serving](../architecture/vector-search.md#loading-before-serving). |
 | `search.max_limit` | `1000` | Hard cap on requested result limits |
 | `search.max_sparql_rows` | `10000` | Cap on SPARQL result rows |
 | `search.query_timeout_ms` | `30000` | SPARQL evaluation deadline |

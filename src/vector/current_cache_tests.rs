@@ -561,3 +561,106 @@ fn expired_copy_reads_abort_before_scoring() {
         Err(crate::Error::RequestTimeout { .. })
     ));
 }
+
+/// The deletion trigger stores had before closed rows were exempted.
+const EVERY_DELETE: &str = "DROP TRIGGER vector_cache_delete;
+    CREATE TRIGGER vector_cache_delete AFTER DELETE ON vectors BEGIN
+        UPDATE vector_cache_state SET epoch = epoch + 1 WHERE id = 1; END;";
+
+#[test]
+fn pruning_superseded_rows_keeps_the_copy() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("store.db");
+    let path = path.to_str().unwrap();
+    let query = vector(1);
+    let mut ids = Vec::new();
+    {
+        let store = Store::open(path).unwrap();
+        for n in 0..40 {
+            let id = store.intern(&format!("urn:prune:{n}")).unwrap();
+            store
+                .embed_entity(id, "e", &vector(n), "2026-01-01")
+                .unwrap();
+            ids.push(id);
+        }
+        // An upgraded store arrives with the old trigger.
+        store.conn.execute_batch(EVERY_DELETE).unwrap();
+    }
+    let store = Store::open(path).unwrap();
+    for id in &ids[..6] {
+        store.close_embedding(*id, "2026-02-01").unwrap();
+    }
+    cached(&store, &query);
+    for _ in 0..3 {
+        assert_eq!(
+            store.prune_superseded_vectors(1, "2026-03-01", 2).unwrap(),
+            2
+        );
+        let (scores, builds) = cached(&store, &query);
+        assert_eq!(builds, 0, "a retention batch must not discard the copy");
+        assert_eq!(scores.unwrap(), sql(&store, &query));
+    }
+    // Deleting a current row still does.
+    store
+        .conn
+        .execute("DELETE FROM vectors WHERE entity_id = ?1", [ids[20]])
+        .unwrap();
+    let (scores, builds) = cached(&store, &query);
+    assert_eq!(builds, 1);
+    assert_eq!(scores.unwrap(), sql(&store, &query));
+}
+
+/// Without a deletion epoch, the insert alone must reveal a reused rowid, even
+/// to a copy that never observed the row closed or gone.
+#[test]
+fn a_rowid_reused_after_pruning_is_detected_by_the_insert() {
+    let (store, ids) = store(40);
+    let query = vector(1);
+    cached(&store, &query);
+    let last = *ids.last().unwrap();
+    let before = store.current_vector_identities().unwrap();
+    store.close_embedding(last, "2026-02-01").unwrap();
+    store.prune_superseded_vectors(1, "2026-03-01", 10).unwrap();
+    store
+        .embed_entity(last, "new", &vector(3), "2026-01-01")
+        .unwrap();
+    assert_eq!(store.current_vector_identities().unwrap(), before);
+    let (scores, builds) = cached(&store, &query);
+    assert_eq!(builds, 1);
+    assert_eq!(scores.unwrap(), sql(&store, &query));
+}
+
+#[test]
+fn a_search_during_the_startup_load_waits_for_it_past_the_ordinary_cap() {
+    use std::time::{Duration, Instant};
+    let (store, _) = store(64);
+    let query = vector(1);
+    cached(&store, &query);
+    let slot = store.vector_cache_slot().unwrap();
+    let hold = super::COPY_WAIT + Duration::from_millis(300);
+    let (locked, ready) = std::sync::mpsc::channel();
+    let holder = std::thread::spawn({
+        let slot = std::sync::Arc::clone(&slot);
+        move || {
+            let _loading = super::Loading::start(std::sync::Arc::clone(&slot));
+            let _busy = slot.write();
+            locked.send(()).unwrap();
+            std::thread::sleep(hold);
+        }
+    });
+    ready.recv().unwrap();
+    // A request budget still bounds the wait.
+    let budget = crate::time::set_request_deadline(Some(crate::time::Deadline::after_millis(25)));
+    let start = Instant::now();
+    assert!(matches!(
+        store.cached_current_scores(&query),
+        Err(crate::Error::RequestTimeout { .. })
+    ));
+    assert!(start.elapsed() < super::COPY_WAIT);
+    drop(budget);
+    let (scores, builds) = cached(&store, &query);
+    holder.join().unwrap();
+    assert_eq!(builds, 0);
+    assert_eq!(scores.expect("no SQLite scan"), sql(&store, &query));
+    assert!(!slot.loading.load(std::sync::atomic::Ordering::Acquire));
+}
