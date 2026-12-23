@@ -47,18 +47,37 @@ class ProviderContract(unittest.TestCase):
             "QUIPU_SHARE_EMBEDDING_DIMENSION": "384",
         }
 
-    def test_indexer_uses_the_same_private_bytes_without_builtin_cache(self):
-        expected = provider.configure(self.private, self.env)
-        index = self.root / "index"
-        (index / ".bobbin").mkdir(parents=True)
-        config = index / ".bobbin/config.toml"
-        config.write_text('[embedding]\nmodel = "all-MiniLM-L6-v2"\n')
-        provider.configure_indexer(index, self.private, expected)
-        embedding = tomllib.loads(config.read_text())["embedding"]
-        self.assertEqual(embedding["dimensions"], 384)
-        self.assertEqual(embedding["custom_model"]["model_path"], str(self.private / "provider/model.onnx"))
-        self.assertEqual(embedding["custom_model"]["tokenizer_path"], str(self.private / "provider/tokenizer.json"))
-        self.assertEqual(embedding["custom_model"]["max_seq_len"], 256)
+    def test_index_adapter_preserves_fixture_and_uses_private_bytes(self):
+        import sqlite3
+        provider.configure(self.private, self.env)
+        corpus = self.root / "source"
+        corpus.mkdir()
+        fixture = corpus / "fixture.db"
+        with sqlite3.connect(fixture) as db:
+            db.execute("CREATE TABLE documents(name)")
+            db.execute("INSERT INTO documents VALUES ('README.md')")
+        adapter = self.root / "index adapter"
+        adapter.write_text("""#!/bin/sh
+set -eu
+test "$2" = quipu
+test "$4" = "$PWD/provider/model.onnx"
+test "$5" = "$PWD/provider/tokenizer.json"
+test "$6" = 384
+cp "$1/fixture.db" "$3"
+""")
+        adapter.chmod(0o700)
+        result = builder.index_release(adapter, self.private, corpus, "quipu", 384)
+        self.assertEqual(result.read_bytes(), fixture.read_bytes())
+
+    def test_missing_or_invalid_adapter_output_refuses(self):
+        adapter = self.root / "adapter"
+        for body in (None, "exit 0", 'echo bad > "$3"'):
+            if body:
+                adapter.write_text("#!/bin/sh\n" + body + "\n")
+                adapter.chmod(0o700)
+            import sqlite3
+            with self.assertRaises((ValueError, sqlite3.DatabaseError)):
+                builder.index_release(adapter, self.private, self.root, "quipu", 384)
 
     def test_private_snapshot_config_and_exact_manifest(self):
         expected = provider.configure(self.private, self.env)

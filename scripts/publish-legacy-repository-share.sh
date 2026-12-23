@@ -4,7 +4,7 @@ set -euo pipefail
 umask 077
 
 if [[ $# != 6 || ( $1 != --prepare && $1 != --publish ) ]]; then
-    echo "usage: $0 <--prepare|--publish> <tag> <quipu-bin> <bobbin-bin> <source-repo> <new-output-dir>" >&2
+    echo "usage: $0 <--prepare|--publish> <tag> <quipu-bin> <index-adapter> <source-repo> <new-output-dir>" >&2
     exit 2
 fi
 MODE=$1

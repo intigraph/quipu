@@ -1,6 +1,8 @@
 """Native query output must not turn incomplete answers into empty success."""
 
 import importlib.util
+import json
+import os
 from pathlib import Path
 import subprocess
 import tempfile
@@ -38,6 +40,22 @@ class InternalNameTest(unittest.TestCase):
     W = "https://w3id.org/intigraph/quipu/id/"
     SAME = "<http://www.w3.org/2002/07/owl#sameAs>"
     TYPE = "<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>"
+
+    def setUp(self):
+        names = ["https://w3id.org/intigraph/camayoc/id/jobs/" + n
+                 for n in ("capabilities", "verdict", "a", "job-2")]
+        env = patch.dict(os.environ, QUIPU_SHARE_PUBLIC_NAMES=json.dumps(names))
+        env.start()
+        self.addCleanup(env.stop)
+
+    def test_missing_invalid_and_unlisted_names_refuse(self):
+        line = '<https://w3id.org/intigraph/example/id/jobs/a> <urn:label> "profile" .'
+        for raw in (None, "", "[]", "{}", '[".*"]', '[null]', '["https://w3id.org/intigraph/example/id/jobs/b"]'):
+            with patch.dict(os.environ, {}, clear=True):
+                if raw is not None:
+                    os.environ["QUIPU_SHARE_PUBLIC_NAMES"] = raw
+                with self.assertRaises(RuntimeError):
+                    self.check(line)
 
     def check(self, *lines):
         with tempfile.TemporaryDirectory() as work:

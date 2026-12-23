@@ -1,0 +1,29 @@
+# Repository share producer inputs
+
+The Python release builder takes an executable index adapter in argument five.
+The publisher's existing `QUIPU_SHARE_BOBBIN` and `QUIPU_SHARE_BOBBIN_SHA256`
+must select and pin the owner-supplied adapter. The legacy prepare wrapper
+takes that adapter in argument four. A raw index CLI is incompatible.
+
+The adapter runs in the private build directory with isolated home and cache.
+It receives six positional arguments in order.
+
+1. Materialized corpus directory
+2. Repository slug
+3. Fresh absolute path for the SQLite graph
+4. Verified ONNX model path
+5. Verified tokenizer path
+6. Embedding dimension
+
+The adapter owner supplies the same inclusion rules, chunk export, private
+store configuration and embedding settings as the previous producer. Use the
+provided model and tokenizer, keep all work private, and return zero only
+after closing the database. Quipu copies the database and applies its usual
+shape, policy, provider and receiver checks.
+
+For external identifiers, supply `QUIPU_SHARE_PUBLIC_NAMES` to both builder
+and receiver as a trusted JSON array of exact public IRIs, for example
+`["https://w3id.org/intigraph/example/id/jobs/publish"]`. The owner validates
+the identifiers before supplying them. Never derive this list from a share.
+Omission admits only Quipu's standard renamed entities. Malformed lists,
+unlisted external names and aliases fail validation.

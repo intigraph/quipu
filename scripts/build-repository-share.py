@@ -25,27 +25,6 @@ repository_competency = importlib.util.module_from_spec(_competency_spec)
 _competency_spec.loader.exec_module(repository_competency)
 
 
-# Used by the producer and its native five-document integration probe.
-INDEX_CONFIG = """quipu_push_chunks = true
-
-[index]
-include = [
-  "**/*.rs", "**/*.md", "**/*.rst", "**/*.toml", "**/*.yml", "**/*.yaml", "**/*.py",
-  "**/*.sh", "**/*.js", "**/*.mjs", "**/*.ts", "**/*.tsx", "**/*.json", "**/*.ttl", "**/*.go",
-]
-exclude = [
-  "**/target/**", "**/.git/**", "**/.bobbin/**", "**/.agents/**", "**/.claude/**", "**/.codex/**",
-  "**/.mcp.json", "**/CLAUDE.local.md", "**/node_modules/**", "**/book/book/**", "**/vendor/**",
-]
-use_gitignore = true
-entities = false
-
-[embedding]
-model = "all-MiniLM-L6-v2"
-batch_size = 64
-"""
-
-
 def agent_references(source, paths):
     """Require tracked, nonempty agent references before any publication work."""
     references = (
@@ -490,11 +469,35 @@ def is_legacy_entity(name):
         re.match(rf"{re.escape(FORMER_NAME_LEGACY)}((code|doc|chunk)/|repo_)", name))
 
 
-def is_public_entity_name(name):
-    """Admit renamed entities and the native Camayoc jobs profile only."""
-    return former_name(name) is not None or re.fullmatch(
-        rf"{re.escape(PUBLIC_ENTITY)}camayoc/id/jobs/[a-z][a-z0-9-]*", name
-    ) is not None
+def external_names():
+    """Exact owner-approved IRIs, never patterns or data from the share."""
+    raw = os.environ.get("QUIPU_SHARE_PUBLIC_NAMES")
+    if raw is None:
+        return frozenset()
+    names = json.loads(raw)
+    pattern = rf"{re.escape(PUBLIC_ENTITY)}{OWNER}/id/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+"
+    if (not isinstance(names, list) or not names
+            or any(not isinstance(n, str) or not re.fullmatch(pattern, n) for n in names)
+            or len(set(names)) != len(names)):
+        raise ValueError("invalid QUIPU_SHARE_PUBLIC_NAMES")
+    return frozenset(names)
+
+
+def index_release(adapter, private, corpus, slug, dimension):
+    """Run the pinned producer with a fresh output and verified provider files."""
+    database = private / "indexed-graph.db"
+    if not adapter or not Path(adapter).is_absolute() or not Path(adapter).is_file() or not os.access(adapter, os.X_OK):
+        raise ValueError("an executable index adapter with an absolute path is required")
+    if os.path.lexists(database):
+        raise ValueError("index output already exists")
+    command([adapter, corpus, slug, database, private / "provider/model.onnx",
+             private / "provider/tokenizer.json", dimension], cwd=private)
+    if database.is_symlink() or not database.is_file() or not database.stat().st_size:
+        raise ValueError("index adapter did not produce the repository graph")
+    with sqlite3.connect(database.as_uri() + "?mode=ro", uri=True) as db:
+        if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table'").fetchone():
+            raise ValueError("index adapter produced an empty database")
+    return database
 
 
 def verify_public_names(export):
@@ -506,6 +509,11 @@ def verify_public_names(export):
     public entity prefix outside the named release profiles refuses.
     Returns the number of distinct public entity subjects.
     """
+    approved = external_names()
+
+    def is_public_entity_name(name):
+        return former_name(name) is not None or name in approved
+
     subjects = set()
     for subject, predicate, value in ntriples(Path(export).read_text()):
         if predicate == ("iri", SAME_AS):
@@ -522,13 +530,13 @@ def verify_public_names(export):
             if name.startswith(FORMER_NAME_LEGACY):
                 raise ValueError(f"internal name published unrenamed: <{name}>")
             if re.match(rf"{re.escape(PUBLIC_ENTITY)}[^/]+/id/", name) and not is_public_entity_name(name):
-                raise ValueError(f"not a public entity name: <{name}>")
+                raise ValueError(f"not a public entity name: <{name}> (check QUIPU_SHARE_PUBLIC_NAMES)")
         if subject[0] == "iri" and is_public_entity_name(subject[1]):
             subjects.add(subject[1])
     return len(subjects)
 
 
-def build(revision, source, tooling, binary, bobbin, output):
+def build(revision, source, tooling, binary, adapter, output):
     repository = "scbrown/quipu"
     source, tooling, output = map(Path, (source, tooling, output))
     if output.exists():
@@ -572,38 +580,11 @@ def build(revision, source, tooling, binary, bobbin, output):
         env=dict(os.environ),
     )
     corpus = materialize_release(source, revision, private / "source")
-    (corpus / ".bobbin").mkdir(exist_ok=True)
-    index_database = private / "indexed-graph.db"
-    # Bobbin resolves embedded graph state at --source, not at the vector
-    # index root. Explicit private configuration avoids global-store fallback.
-    (corpus / ".bobbin/config.toml").write_text(
-        "[quipu]\nstore_path = " + json.dumps(str(index_database)) + "\n"
-    )
-    index = private / "index"
-    (index / ".bobbin").mkdir(parents=True)
-    (index / ".bobbin/config.toml").write_text(INDEX_CONFIG)
-    provider.configure_indexer(index, private, expected_provider)
-    env = isolated_environment(private)
-    run(
-        [
-            bobbin,
-            "index",
-            index,
-            "--source",
-            corpus,
-            "--repo",
-            slug,
-            "--force",
-            "--skip-calibrate",
-            "--json",
-        ],
-        env=env,
-    )
+    index_database = index_release(adapter, private.resolve(), corpus.resolve(), slug,
+                                   expected_provider["dimension"])
     database = private / "producer.db"
-    if not index_database.is_file():
-        raise ValueError("indexer did not produce the repository graph")
     with sqlite3.connect(
-        "file:" + str(index_database) + "?mode=ro", uri=True
+        index_database.as_uri() + "?mode=ro", uri=True
     ) as original, sqlite3.connect(database) as target:
         original.backup(target)
     shapes = sorted((tooling / "shapes").glob("*.ttl"))
@@ -780,6 +761,6 @@ if __name__ == "__main__":
 
     if len(sys.argv) != 7:
         raise SystemExit(
-            "usage: build-repository-share.py <revision> <source> <engine-source> <quipu-bin> <bobbin-bin> <new-output>"
+            "usage: build-repository-share.py <revision> <source> <engine-source> <quipu-bin> <index-adapter> <new-output>"
         )
     build(*sys.argv[1:])
