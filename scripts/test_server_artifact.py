@@ -1,6 +1,7 @@
 """Offline release rehearsal with a local HTTP service and fixture CI responses."""
 
 from contextlib import contextmanager
+import fcntl
 import hashlib
 import json
 import os
@@ -13,6 +14,7 @@ import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest.mock import patch
 
+import artifact_provider as ci
 import server_artifact as cd
 
 OLD, NEW = "a" * 40, "b" * 40
@@ -135,19 +137,19 @@ class Rehearsal(unittest.TestCase):
             return ""
         if args[:2] == ("gh", "api"):
             return json.dumps(dict(id=42, head_sha=NEW, head_branch="main",
-                                   event="push", path=cd.WORKFLOW, status="completed",
+                                   event="push", path=ci.WORKFLOW, status="completed",
                                    conclusion="failure" if self.bad == "run" else "success",
                                    head_repository=dict(
-                                       full_name="fork/quipu" if self.bad == "fork" else cd.REPO),
+                                       full_name="fork/quipu" if self.bad == "fork" else ci.REPO),
                                    run_attempt=1))
         if args[:3] == ("gh", "run", "download"):
             folder = args[-1]
             folder.mkdir()
             (folder / cd.SERVER).write_text(self.candidate)
             (folder / "quipu").write_text("cli")
-            data = dict(schema="quipu-server-artifact/1", repository=cd.REPO,
+            data = dict(schema="quipu-server-artifact/1", repository=ci.REPO,
                         sha=OLD if self.bad == "sha" else NEW, run_id=42, run_attempt=1,
-                        workflow_ref=f"{cd.REPO}/{cd.WORKFLOW}@{cd.REF}",
+                        workflow_ref=f"{ci.REPO}/{ci.WORKFLOW}@{ci.REF}",
                         target="x86_64-unknown-linux-gnu", features=cd.FEATURES,
                         default_features=True,
                         binaries={p.name: cd.digest(p) for p in folder.iterdir()})
@@ -158,6 +160,8 @@ class Rehearsal(unittest.TestCase):
                 (folder / cd.SERVER).write_text(binary(OLD))
             return ""
         if args[:3] == ("gh", "attestation", "verify"):
+            self.assertIn("--deny-self-hosted-runners", args)
+            self.assertEqual(args[args.index("--source-ref") + 1], "refs/heads/main")
             name = args[3].name
             if name == "previous":
                 self.backup = args[3]
@@ -178,6 +182,31 @@ class Rehearsal(unittest.TestCase):
     def probes(self, sha):
         return [(sha, "GET", "/health"), (sha, "GET", "/version"),
                 (sha, "POST", "/shapes")]
+
+    def test_deploy_with_alternate_provider(self):
+        verified = []
+
+        class FixtureProvider:
+            def download(self, stage, sha, run_id):
+                stage.mkdir()
+                (stage / cd.SERVER).write_text(binary(sha))
+                (stage / "quipu").write_text("cli")
+                provenance = dict(repository="local/project", workflow_ref="build", run_attempt=2)
+                data = dict(schema="quipu-server-artifact/1", sha=sha, run_id=run_id,
+                            target="x86_64-unknown-linux-gnu", features=cd.FEATURES,
+                            default_features=True, **provenance,
+                            binaries={p.name: cd.digest(p) for p in stage.iterdir()})
+                (stage / "manifest.json").write_text(json.dumps(data))
+                return provenance
+
+            def attest(self, path, sha):
+                verified.append((path.name, sha))
+
+        cd.main(FixtureProvider())
+        self.assertEqual(verified, [("manifest.json", NEW), (cd.SERVER, NEW),
+                                    ("quipu", NEW), ("previous", OLD)])
+        self.assertEqual(self.actions, ["authorize", "install", "restart"])
+        self.assertEqual(self.requests, self.probes(OLD) + self.probes(NEW))
 
     def test_media_only_build_hold(self):
         self.holds.add("build")
@@ -200,6 +229,35 @@ class Rehearsal(unittest.TestCase):
             os.dup2(saved, 1)
             os.close(saved)
             os.close(self.log_pipe)
+
+    def test_full_log_after_restart_does_not_wait_for_reader(self):
+        saved = os.dup(1)
+        reader, self.log_pipe = os.pipe()
+        capacity = fcntl.fcntl(self.log_pipe, fcntl.F_GETPIPE_SZ)
+        os.write(self.log_pipe, b"x" * capacity)
+        # Drain only to release a regressed blocking writer and fail the test.
+        drained = threading.Event()
+
+        def rescue():
+            drained.set()
+            os.read(reader, capacity)
+
+        watchdog = threading.Timer(2, rescue)
+        watchdog.start()
+        try:
+            cd.main()
+            self.assertFalse(drained.is_set())
+            self.assertTrue(os.get_blocking(self.log_pipe))
+        finally:
+            watchdog.cancel()
+            watchdog.join()
+            os.dup2(saved, 1)
+            os.close(saved)
+            os.close(self.log_pipe)
+            os.close(reader)
+        self.assertEqual(self.actions, ["authorize", "install", "restart"])
+        self.assertEqual(self.served, NEW)
+        self.assertEqual(list(self.target.parent.glob(".quipu-*")), [])
 
     def test_closed_log_after_restart_keeps_healthy_candidate(self):
         with self.closed_log_after_restart(), patch.object(cd, "READY_SECONDS", 1):

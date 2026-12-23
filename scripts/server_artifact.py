@@ -15,9 +15,8 @@ import tempfile
 import time
 import urllib.request
 
-REPO = "intigraph/quipu"
-WORKFLOW = ".github/workflows/server-artifact.yml"
-REF = "refs/heads/main"
+from artifact_provider import ArtifactProvider, GitHubActions
+
 FEATURES = ["shacl", "onnx", "owl", "reactive-reasoner", "server"]
 SERVER = "quipu-server"
 CONTROLLER = "/usr/local/libexec/quipu-release-gate"
@@ -30,7 +29,14 @@ URL = "http://localhost:3030"
 def report(message):
     # Avoid buffered stdout retrying a failed flush at interpreter shutdown.
     try:
-        os.write(1, (message + "\n").encode())
+        blocking = os.get_blocking(1)
+        if blocking:
+            os.set_blocking(1, False)
+        try:
+            os.write(1, (message + "\n").encode())
+        finally:
+            if blocking:
+                os.set_blocking(1, True)
     except OSError:
         pass
 
@@ -52,11 +58,9 @@ def digest(path):
     return h.hexdigest()
 
 
-def attest(path, sha):
+def attest(provider, path, sha):
     require(path.is_file() and not path.is_symlink(), f"missing regular file {path}")
-    run("gh", "attestation", "verify", path, "--repo", REPO,
-        "--cert-identity", f"https://github.com/{REPO}/{WORKFLOW}@{REF}",
-        "--source-ref", REF, "--source-digest", sha, "--deny-self-hosted-runners")
+    provider.attest(path, sha)
 
 
 def check_server(path, sha):
@@ -66,27 +70,19 @@ def check_server(path, sha):
             "server identity mismatch")
 
 
-def fetch(stage, sha, run_id):
-    info = json.loads(run("gh", "api", f"repos/{REPO}/actions/runs/{run_id}"))
-    expected = dict(id=run_id, head_sha=sha, head_branch="main", event="push",
-                    path=WORKFLOW, status="completed", conclusion="success")
-    require(all(info.get(k) == v for k, v in expected.items())
-            and info["head_repository"]["full_name"] == REPO, "wrong build run")
-    run("gh", "run", "download", str(run_id), "--repo", REPO,
-        "--name", f"quipu-server-linux-x86_64-{sha}", "--dir", stage)
+def fetch(provider, stage, sha, run_id):
+    provenance = provider.download(stage, sha, run_id)
     manifest = stage / "manifest.json"
-    attest(manifest, sha)
+    attest(provider, manifest, sha)
     data = json.loads(manifest.read_text())
-    expected = dict(schema="quipu-server-artifact/1", repository=REPO, sha=sha,
-                    workflow_ref=f"{REPO}/{WORKFLOW}@{REF}", run_id=run_id,
-                    run_attempt=info["run_attempt"], target="x86_64-unknown-linux-gnu",
-                    features=FEATURES)
+    expected = dict(schema="quipu-server-artifact/1", sha=sha, run_id=run_id,
+                    target="x86_64-unknown-linux-gnu", features=FEATURES, **provenance)
     require(data.get("default_features") is True and
             all(data.get(k) == v for k, v in expected.items()), "wrong manifest")
     for name in (SERVER, "quipu"):
         path = stage / name
         require(digest(path) == data["binaries"][name], f"{name} checksum mismatch")
-        attest(path, sha)
+        attest(provider, path, sha)
     return stage / SERVER, data["binaries"][SERVER]
 
 
@@ -150,15 +146,15 @@ def ready(sha):
     report(result)
 
 
-def deploy(stage, sha, run_id, previous, actor):
+def deploy(stage, sha, run_id, previous, actor, provider: ArtifactProvider):
     require(all(re.fullmatch("[0-9a-f]{40}", rev) for rev in (sha, previous))
             and run_id > 0 and actor.strip(), "need full revisions, run ID and actor")
     require(TARGET.is_file() and not TARGET.is_symlink(), "need existing regular server")
-    candidate, checksum = fetch(stage / "download", sha, run_id)
+    candidate, checksum = fetch(provider, stage / "download", sha, run_id)
     backup = stage / "previous"
     shutil.copyfile(TARGET, backup)
     previous_checksum = digest(backup)
-    attest(backup, previous)
+    attest(provider, backup, previous)
 
     def gate(action, revision, path, expected):
         # The controller owns policy and the actual service restart.
@@ -202,7 +198,7 @@ def deploy(stage, sha, run_id, previous, actor):
     pending.unlink()
 
 
-def main():
+def main(provider=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("sha")
     parser.add_argument("run_id", type=int)
@@ -214,7 +210,9 @@ def main():
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         stage = Path(tempfile.mkdtemp(dir=TARGET.parent, prefix=".quipu-"))
         try:
-            deploy(stage, args.sha, args.run_id, args.previous, os.environ["DEPLOY_ACTOR"])
+            if provider is None:
+                provider = GitHubActions(run)
+            deploy(stage, args.sha, args.run_id, args.previous, os.environ["DEPLOY_ACTOR"], provider)
         except BaseException:
             if (stage / "restore-pending").exists():
                 report(f"restore incomplete, retained {stage}")

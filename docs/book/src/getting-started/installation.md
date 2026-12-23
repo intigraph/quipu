@@ -435,7 +435,9 @@ Use full commit IDs and the successful Server artifact run for that push.
 This updates only the server. A source-built predecessor needs a separate
 approved migration to an attested baseline before this path can be used.
 
-Provision a trusted checkout, Python 3, GitHub CLI with
+The installer uses the GitHub Actions provider in `scripts/artifact_provider.py`
+for run validation, downloads and attestation checks.
+Provision a trusted checkout, Python 3.8 or later, GitHub CLI with
 `gh attestation verify` and source digest support, read access to artifacts
 and attestations, and write access to `/usr/local/bin/quipu-server`.
 Set `DEPLOY_ACTOR` and supply `QUIPU_AUTH_TOKEN` for protected shapes.
@@ -465,7 +467,7 @@ Each readiness check has a 60-second total budget including retries and an
 8 MiB limit per response. A failed restart or readiness check triggers the
 rollback sequence with a fresh readiness budget for the previous service.
 The installer writes probe results and elapsed time to standard output on
-a best-effort basis. A closed log pipe leaves the readiness decision and
+a best-effort basis. A full or closed log pipe leaves the readiness decision and
 exit status unchanged. The controller must still maintain its audit log.
 
 A build-only hold can permit a restart. Any restart hold still applies.
