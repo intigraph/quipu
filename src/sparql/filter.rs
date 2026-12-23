@@ -16,6 +16,7 @@ use crate::types::Value;
 use super::Bindings;
 
 mod boolean;
+use boolean::eval_bool_function;
 mod cast_eval;
 mod evaluation;
 pub(super) use evaluation::Evaluation;
@@ -166,7 +167,7 @@ fn eval_filter_two_valued(
         // (`expr_eq`), unlike `=` which compares numerics by value.
         Expression::SameTerm(left, right) => Ok(expr_eq(store, left, right, row)),
         Expression::Bound(var) => Ok(row.contains_key(var.as_str())),
-        Expression::FunctionCall(func, args) => boolean::eval_bool_function(store, func, args, row),
+        Expression::FunctionCall(func, args) => eval_bool_function(store, func, args, row),
         Expression::Exists(inner) => store.exists(inner, row),
         other => Err(Error::InvalidValue(format!(
             "unsupported FILTER expression: {other:?}"
