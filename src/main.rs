@@ -184,7 +184,7 @@ fn main() {
             .map(|w| w[1].as_str())
     };
 
-    // Load config from .bobbin/config.toml, then apply CLI overrides.
+    // Load config from .quipu/config.toml, then apply CLI overrides.
     let config = quipu::QuipuConfig::load(std::path::Path::new(".")).with_db_override(db_flag);
     // a documented, settable knob that this binary does not act on must
     // be LOUD, not silently inert. Only fires when the user actually set one.
@@ -559,6 +559,9 @@ COMMANDS:
     qp hook session-capture   Stop hook: solicit one knowledge episode per session (stdin JSON)
     qp hooks bundle           print quipu's hook bundle (st.hook-bundle/1)
     qp hooks install|uninstall|status [--harness claude|codex]... [--project] [--no-st]
+
+CONFIGURATION:
+    .quipu/config.toml in the working directory, then ~/.config/quipu/config.toml
 
 OPTIONS:
     --db <path>       Store file (default: .bobbin/quipu/quipu.db)

@@ -58,7 +58,7 @@ no embedding provider configured — semantic search is unavailable.
 
 Building with `--features onnx` supplies the ONNX RUNTIME only; it does not
 supply a model. A provider needs BOTH model files on disk AND the paths to
-them in `.bobbin/config.toml`:
+them in `.quipu/config.toml`:
 
     [quipu.embedding]
     auto_embed = true

@@ -81,7 +81,7 @@ cp "$1/fixture.db" "$3"
 
     def test_private_snapshot_config_and_exact_manifest(self):
         expected = provider.configure(self.private, self.env)
-        config = self.private / ".bobbin/config.toml"
+        config = self.private / ".quipu/config.toml"
         embedding = tomllib.loads(config.read_text())["quipu"]["embedding"]
         self.assertTrue(embedding["auto_embed"])
         self.assertEqual(embedding["dimension"], 384)
@@ -126,7 +126,7 @@ cp "$1/fixture.db" "$3"
         self.env["QUIPU_SHARE_MODEL_SHA256"] = "f" * 64
         with self.assertRaisesRegex(ValueError, "SHA256"):
             provider.configure(self.private, self.env)
-        self.assertFalse((self.private / ".bobbin/config.toml").exists())
+        self.assertFalse((self.private / ".quipu/config.toml").exists())
 
     def test_relative_path_and_unpinned_digest_refuse(self):
         for path, digest in [("relative", "a" * 64), (str(self.model), "A" * 64),
@@ -147,7 +147,7 @@ cp "$1/fixture.db" "$3"
         self.assertEqual(list(self.private.iterdir()), [])
 
     def test_existing_configuration_is_not_overwritten(self):
-        directory = self.private / ".bobbin"
+        directory = self.private / ".quipu"
         directory.mkdir()
         config = directory / "config.toml"
         config.write_text("existing private configuration\n")
@@ -173,7 +173,7 @@ cp "$1/fixture.db" "$3"
         with patch.object(provider.hashlib, "sha256", MutatingDigest):
             with self.assertRaisesRegex(ValueError, "changed"):
                 provider.configure(self.private, self.env)
-        self.assertFalse((self.private / ".bobbin/config.toml").exists())
+        self.assertFalse((self.private / ".quipu/config.toml").exists())
 
     def test_builder_refuses_missing_contract_before_policy_or_indexer(self):
         source = self.root / "source"

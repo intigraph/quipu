@@ -19,48 +19,69 @@ pub(crate) struct ConfigFile {
 }
 
 impl QuipuConfig {
-    /// Load configuration, searching standard locations.
-    ///
-    /// Resolution: `.bobbin/config.toml` in `project_dir`, then `~/.config/bobbin/config.toml`.
-    /// Returns defaults if no config file is found.
+    /// Load the first parseable configuration, project before home.
     pub fn load(project_dir: &Path) -> Self {
-        // Try project-local config first.
-        let local_path = project_dir.join(".bobbin/config.toml");
-        if let Some(cfg) = Self::load_from(&local_path) {
-            return cfg;
-        }
-
-        // Try user-level config.
-        if let Some(home) = std::env::var_os("HOME") {
-            let user_path = PathBuf::from(home).join(".config/bobbin/config.toml");
-            if let Some(cfg) = Self::load_from(&user_path) {
-                return cfg;
-            }
-        }
-
-        Self::default()
+        Self::discover(project_dir, false).unwrap_or_default()
     }
 
-    /// Server loading fails closed on an existing invalid/unreadable config.
-    /// In particular a malformed replica declaration must not open a writer.
-    /// Error messages deliberately omit parser excerpts, which may hold secrets.
+    /// Refuse invalid or unreadable files instead of falling back to defaults.
     pub fn load_strict(project_dir: &Path) -> crate::Result<Self> {
+        Self::discover(project_dir, true)
+    }
+
+    fn discover(project_dir: &Path, strict: bool) -> crate::Result<Self> {
+        let mut owned = vec![project_dir.join(".quipu/config.toml")];
         let mut paths = vec![project_dir.join(".bobbin/config.toml")];
         if let Some(home) = std::env::var_os("HOME") {
+            owned.push(PathBuf::from(&home).join(".config/quipu/config.toml"));
             paths.push(PathBuf::from(home).join(".config/bobbin/config.toml"));
         }
-        for path in paths {
-            let content = match std::fs::read_to_string(&path) {
-                Ok(content) => content,
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
-                Err(_) => {
-                    return Err(crate::Error::InvalidValue(format!(
-                        "unreadable server configuration: {}",
-                        path.display()
-                    )));
+        for (current, legacy) in owned.iter().zip(&paths) {
+            for path in [current, legacy] {
+                let content = match std::fs::read_to_string(path) {
+                    Ok(content) => content,
+                    Err(error)
+                        if error.kind() == std::io::ErrorKind::NotFound && !path.is_symlink() =>
+                    {
+                        continue;
+                    }
+                    Err(_) if !strict => {
+                        eprintln!(
+                            "warning: skipping unreadable configuration {}",
+                            path.display()
+                        );
+                        continue;
+                    }
+                    Err(_) => {
+                        return Err(crate::Error::InvalidValue(format!(
+                            "unreadable server configuration: {}",
+                            path.display()
+                        )));
+                    }
+                };
+                let config = if strict {
+                    parse_strict(&content, path)?
+                } else if let Ok(file) = toml::from_str::<ConfigFile>(&content) {
+                    file.quipu
+                } else {
+                    eprintln!("warning: skipping invalid configuration {}", path.display());
+                    continue;
+                };
+                if path == legacy {
+                    eprintln!(
+                        "warning: using deprecated configuration {}. Migrate [quipu] to {}",
+                        legacy.display(),
+                        current.display()
+                    );
+                } else if legacy.exists() {
+                    eprintln!(
+                        "warning: using {}. Ignoring deprecated configuration {}",
+                        current.display(),
+                        legacy.display()
+                    );
                 }
-            };
-            return parse_strict(&content, &path);
+                return Ok(config);
+            }
         }
         Ok(Self::default())
     }
@@ -75,13 +96,6 @@ impl QuipuConfig {
             ))
         })?;
         parse_strict(&content, path)
-    }
-
-    /// Load from a specific TOML file. Returns `None` if file doesn't exist or has no `[quipu]` section.
-    fn load_from(path: &Path) -> Option<Self> {
-        let content = std::fs::read_to_string(path).ok()?;
-        let file: ConfigFile = toml::from_str(&content).ok()?;
-        Some(file.quipu)
     }
 }
 
