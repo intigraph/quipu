@@ -133,7 +133,9 @@ pub(crate) async fn changes_get(
     headers: HeaderMap,
     Query(p): Query<ChangeParams>,
 ) -> Result<axum::Json<JsonValue>, AppError> {
-    changes_get_with_cursor(State(store), headers, Query(p), None).await
+    let mut page = changes_get_with_cursor(State(store.clone()), headers, Query(p), None).await?;
+    crate::protection::local_changes(&store, &mut page.0);
+    Ok(page)
 }
 
 /// Catch-up may scan from a proven floor, but boundaries validate the original
@@ -144,6 +146,7 @@ pub(crate) async fn changes_get_with_cursor(
     Query(p): Query<ChangeParams>,
     delivered: Option<i64>,
 ) -> Result<axum::Json<JsonValue>, AppError> {
+    let split = store.local_catalog.get().is_some();
     let client = super::query_usage::client(&headers);
     blocking(move || {
         // READ POOL, not the writer (aegis-4cfnck). Every call below is a
@@ -164,6 +167,7 @@ pub(crate) async fn changes_get_with_cursor(
         let graph =
             match p.graph.as_deref() {
                 None => None,
+                Some("ROOT" | quipu::schema::ROOT_GRAPH_IRI) if split => Some(0),
                 Some(iri) => Some(store.lookup(iri)?.ok_or_else(|| {
                     quipu::Error::InvalidValue(format!("unknown graph IRI: {iri}"))
                 })?),
@@ -247,6 +251,11 @@ pub(crate) async fn events_graph_get(
     let Some(graph) = p.graph.take() else {
         return Err(quipu::Error::InvalidValue("/events/graph requires graph".into()).into());
     };
+    if store.local_catalog.get().is_some()
+        && matches!(graph.as_str(), "ROOT" | quipu::schema::ROOT_GRAPH_IRI)
+    {
+        return events_batch(store, headers, p, None).await;
+    }
     events_batch(store, headers, p, Some(graph)).await
 }
 
@@ -256,6 +265,7 @@ async fn events_batch(
     p: EventParams,
     graph: Option<String>,
 ) -> Result<axum::Json<JsonValue>, AppError> {
+    let split = store.local_catalog.get().is_some();
     let client = super::query_usage::client(&headers);
     blocking(move || {
         // READ POOL (aegis-4cfnck). events_after and latest_event_offset are
@@ -310,6 +320,9 @@ async fn events_batch(
             "next_offset": next_offset,
             "lag": lag,
         });
+        if split {
+            body["coverage"] = json!(crate::protection::COVERAGE);
+        }
         if let Some(c) = committed {
             body["committed_offset"] = json!(c);
         }

@@ -220,6 +220,17 @@ fn subscribe(
         return Err(refusal(None, "subscribe needs a sub of 1 to 128 bytes"));
     };
     let fail = |reason: &str| Err(refusal(Some(sub), reason));
+    let split = store.local_catalog.get().is_some();
+    if let Some(catalog) = store.local_catalog.get() {
+        if message.get("graphs").is_some() {
+            return fail("subscribe accepts one graph, not graphs");
+        }
+        if let Some(graph) = message["graph"].as_str()
+            && let Some(reason) = crate::protection::foreign(catalog, graph)
+        {
+            return fail(&reason);
+        }
+    }
     // Ended subscriptions (after their last error) free their place.
     subs.retain(|_, s| !s.task.is_finished());
     if subs.contains_key(sub) {
@@ -314,12 +325,12 @@ fn subscribe(
         let _held = held;
         // Per-graph admission precedes the first frame (feed_gate).
         if let Err(reason) = cursor.authorize(&scope).await {
-            let refused = encode(&name, &FeedFrame::error(reason), cursor.offset());
+            let refused = encode(&name, &FeedFrame::error(reason), cursor.offset(), split);
             let _ = outbox.send(refused).await;
             return;
         }
         while let Some(frame) = cursor.next_frame().await {
-            let message = encode(&name, &frame, cursor.offset());
+            let message = encode(&name, &frame, cursor.offset(), split);
             if outbox.send(message).await.is_err() {
                 return;
             }
@@ -349,8 +360,11 @@ fn fluent_scope(message: &Value) -> Result<&str, &'static str> {
 
 /// One frame as a WebSocket message. An error names the last cursor the
 /// subscription delivered, so the client knows where to resume.
-fn encode(sub: &str, frame: &FeedFrame, last: i64) -> String {
+fn encode(sub: &str, frame: &FeedFrame, last: i64, split: bool) -> String {
     let mut message = json!({"sub": sub, "event": frame.event, "data": frame.data});
+    if split {
+        message["coverage"] = json!(crate::protection::COVERAGE);
+    }
     if let Some(id) = frame.id {
         message["id"] = json!(id.to_string());
     }

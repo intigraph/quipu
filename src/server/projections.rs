@@ -65,6 +65,33 @@ pub(crate) fn install_at_startup(
     }
 }
 
+pub(crate) async fn local_projections(
+    state: State<SharedStore>,
+    input: axum::Json<JsonValue>,
+) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    let Some(catalog) = state.0.local_catalog.get() else {
+        return projections(state, input).await.into_response();
+    };
+    let graphs = input["graphs"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(JsonValue::as_str);
+    for graph in input["graph"].as_str().into_iter().chain(graphs) {
+        if let Some(reason) = crate::protection::foreign(catalog, graph) {
+            return crate::protection::incomplete(&reason);
+        }
+    }
+    match projections(state, input).await {
+        Ok(mut output) => {
+            output["coverage"] = json!(crate::protection::COVERAGE);
+            output.into_response()
+        }
+        Err(e) => e.into_response(),
+    }
+}
+
 pub(crate) async fn projections(
     State(s): State<SharedStore>,
     axum::Json(i): axum::Json<JsonValue>,

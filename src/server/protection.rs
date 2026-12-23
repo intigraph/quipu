@@ -7,30 +7,100 @@ use axum::{
     response::{IntoResponse, Response},
 };
 
-/// A local log, materialized projection or stored query cannot prove coverage
-/// of routed owners. Refuse before proxying, SSE headers or a WebSocket upgrade.
-async fn guard_local_readers(req: Request, next: Next) -> Response {
-    let reason = match req.uri().path() {
-        "/ask" => {
-            "local /ask cannot verify graph owners; use central /query with explicit FROM or GRAPH"
-        }
-        "/projections" => "local projections cannot verify graph owners on a split server",
-        "/changes" | "/changes/stream" | "/feed/ws" | "/events/graph" => {
-            "local feed cannot verify graph owners on a split server"
-        }
-        "/events/stream"
-            if url::form_urlencoded::parse(req.uri().query().unwrap_or_default().as_bytes())
-                .any(|(key, _)| key == "graph") =>
-        {
-            "local event stream cannot verify graph owners on a split server"
-        }
-        _ => return next.run(req).await,
-    };
+use quipu::graph_catalog::GraphSetCatalog;
+use serde_json::{Value, json};
+
+pub(crate) const COVERAGE: &str = "ROOT and local graphs only";
+
+pub(crate) fn foreign(catalog: &GraphSetCatalog, graph: &str) -> Option<String> {
+    // Unlisted graphs remain on the legacy writer.
+    catalog
+        .owner_key(graph)
+        .filter(|owner| *owner != quipu::schema::ROOT_GRAPH_IRI)
+        .map(|owner| format!("graph {graph} belongs to owner {owner}"))
+}
+
+pub(crate) fn incomplete(reason: &str) -> Response {
     (
         StatusCode::SERVICE_UNAVAILABLE,
-        axum::Json(serde_json::json!({"error": reason, "outcome": "incomplete-read"})),
+        axum::Json(json!({"error": reason, "outcome": "incomplete-read"})),
     )
         .into_response()
+}
+
+/// Fence before proxying, SSE headers or upgrade. The projection body and
+/// individual subscriptions are also checked at their native decoding sites.
+async fn guard_local_readers(
+    axum::extract::State(store): axum::extract::State<SharedStore>,
+    req: Request,
+    next: Next,
+) -> Response {
+    let path = req.uri().path();
+    match path {
+        "/ask" => {
+            return incomplete(
+                "local /ask cannot verify graph owners; use central /query with explicit FROM or GRAPH",
+            );
+        }
+        "/events" | "/events/stream"
+            if store.local_catalog.get().is_none()
+                && !url::form_urlencoded::parse(
+                    req.uri().query().unwrap_or_default().as_bytes(),
+                )
+                .any(|(key, _)| key == "graph") =>
+        {
+            return next.run(req).await;
+        }
+        "/projections" | "/changes" | "/changes/stream" | "/feed/ws" | "/events/graph"
+        | "/events/stream" | "/events" => {}
+        _ => return next.run(req).await,
+    }
+    let Some(catalog) = store.local_catalog.get() else {
+        return incomplete("local graph owner catalog unavailable");
+    };
+    for (key, graph) in
+        url::form_urlencoded::parse(req.uri().query().unwrap_or_default().as_bytes())
+    {
+        if key == "graph"
+            && let Some(reason) = foreign(catalog, &graph)
+        {
+            return incomplete(&reason);
+        }
+    }
+    let mut response = next.run(req).await;
+    response.headers_mut().insert(
+        "x-quipu-coverage",
+        axum::http::HeaderValue::from_static(COVERAGE),
+    );
+    response
+}
+
+/// Old records can remain in the local log after a graph moves. Apply the
+/// same selection to pull pages, catch-up and live ring pages before framing.
+pub(crate) fn local_changes(store: &SharedStore, body: &mut Value) {
+    let Some(catalog) = store.local_catalog.get() else {
+        return;
+    };
+    body["coverage"] = json!(COVERAGE);
+    if let Some(records) = body["records"].as_array_mut() {
+        let mut tx = None;
+        let mut sequence = 0;
+        records.retain_mut(|r| {
+            if !r["graph"]
+                .as_str()
+                .is_some_and(|g| catalog.member_is_routed(g) != Some(true))
+            {
+                return false;
+            }
+            if tx != r["tx"].as_i64() {
+                tx = r["tx"].as_i64();
+                sequence = 0;
+            }
+            r["sequence"] = json!(sequence);
+            sequence += 1;
+            true
+        });
+    }
 }
 
 /// The protection stack around [`super::api_routes`], innermost first: worker-pool
@@ -48,7 +118,10 @@ pub(super) fn protected_app(
     let routes = process_pool::route(routes, workers);
     // Owners can be active even when central reads are disabled.
     let routes = if graph_sets_enabled {
-        routes.layer(axum::middleware::from_fn(guard_local_readers))
+        routes.layer(axum::middleware::from_fn_with_state(
+            scoped_source.clone(),
+            guard_local_readers,
+        ))
     } else {
         routes
     };
