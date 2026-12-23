@@ -763,3 +763,6 @@ mod named_reader_tests;
 
 #[path = "local_reader_tests.rs"]
 mod local_reader_tests;
+
+#[path = "owner_stream_tests.rs"]
+mod owner_stream_tests;

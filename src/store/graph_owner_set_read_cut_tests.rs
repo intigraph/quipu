@@ -545,3 +545,53 @@ fn admit_rechecks_shape_for_a_cut_that_skipped_from_token() {
         composition.admit(reads).unwrap();
     });
 }
+
+#[test]
+fn owner_stream_hides_apply_and_requires_delivery_before_nonce() {
+    use crate::replicate_source::{Session, StreamRequest};
+    use ring::signature::Ed25519KeyPair;
+    let cut = crashed_at(CrashPoint::AfterApply(1));
+    let doc = Ed25519KeyPair::generate_pkcs8(&ring::rand::SystemRandom::new()).unwrap();
+    let key = Arc::new(crate::signing::SigningIdentity::new(
+        Ed25519KeyPair::from_pkcs8(doc.as_ref()).unwrap(),
+        "quipu",
+    ));
+    let mut session =
+        cut.dataset
+            .read_published(&[B_DATA], deadline(), |read| {
+                assert!(read.local_tx > read.published_tx);
+                let request = StreamRequest {
+                    graphs: vec![B_DATA.into()],
+                    context_graphs: vec![],
+                    expected_store_id: read.route.store_id.clone(),
+                    since: 0,
+                };
+                let (mut session, _) =
+                    Session::open(read.store, &request, "session".into(), key).unwrap();
+                let (frames, answered) = session.poll_owner(read, 64, Some([1; 16]))?;
+                assert!(answered);
+                assert!(!frames.iter().any(|f| f.data.contains("\"new\"")));
+                assert_eq!(
+                    serde_json::from_str::<serde_json::Value>(&frames.last().unwrap().data)
+                        .unwrap()["watermark"],
+                    read.published_tx
+                );
+                assert!(session.poll_owner(read, 64, None)?.0.is_empty());
+                Ok(session)
+            })
+            .unwrap();
+    #[cfg(feature = "server")]
+    let hints = cut.dataset.publication_hints(B_DATA).unwrap();
+    recover(&[owner(&cut, A_DATA), owner(&cut, B_DATA)], "batch-cut").unwrap();
+    #[cfg(feature = "server")]
+    assert!(hints.has_changed().unwrap());
+    cut.dataset.read_published(&[B_DATA], deadline(), |read| {
+        let (frames,answered)=session.poll_owner(read,1,Some([2;16]))?;
+        assert!(!answered);
+        assert!(frames.iter().any(|f| f.data.contains("\"new\"")));
+        let (frames,answered)=session.poll_owner(read,64,Some([2;16]))?;
+        assert!(answered);
+        assert_eq!(serde_json::from_str::<serde_json::Value>(&frames.last().unwrap().data).unwrap()["watermark"],read.local_tx);
+        Ok(())
+    }).unwrap();
+}

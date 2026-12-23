@@ -204,6 +204,61 @@ impl GraphSetDataset {
         self.read_inner(graphs, deadline, false, |_| Ok(()), query)
     }
 
+    /// Check durable membership and generations in one legacy WAL snapshot.
+    /// Do not wait for the legacy writer to answer an owner challenge.
+    #[cfg(feature = "server")]
+    pub fn verify_replication_fence(&self) -> Result<()> {
+        self.legacy
+            .read(|legacy| GraphSetRouter::verify_fence(&self.catalog, legacy))
+    }
+
+    /// Subscribe before polling. Hints include recovery and failed writes.
+    #[cfg(feature = "server")]
+    pub fn publication_hints(&self, canonical: &str) -> Option<tokio::sync::watch::Receiver<()>> {
+        Some(self.routed.get(canonical)?.owner.publications.subscribe())
+    }
+
+    /// A single routed owner's publication cut without an attached view.
+    /// The caller must limit all history reads to the published transaction.
+    pub fn read_published<T>(
+        &self,
+        graphs: &[&str],
+        deadline: Instant,
+        query: impl FnOnce(&CapturedRead<'_>) -> Result<T>,
+    ) -> Result<T> {
+        let plans = self.catalog.plan_read(graphs)?;
+        if plans.len() != 1 || plans[0].owner.graph == crate::schema::ROOT_GRAPH_IRI {
+            return Err(refused("expected one routed owner"));
+        }
+        // A publication can coincide with a challenge. Retry only a busy
+        // capture, never a callback which may already have advanced a session.
+        let mut query = Some(query);
+        loop {
+            let result = self.read_inner(
+                graphs,
+                deadline,
+                true,
+                |_| Ok(()),
+                |reads| {
+                    let run = query
+                        .take()
+                        .ok_or_else(|| refused("owner callback already consumed"))?;
+                    run(&reads[0])
+                },
+            );
+            if query.is_none()
+                || Instant::now() >= deadline
+                || !result
+                    .as_ref()
+                    .err()
+                    .is_some_and(crate::error::capture_contention::is_transient)
+            {
+                return result;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    }
+
     fn read_inner<T>(
         &self,
         graphs: &[&str],

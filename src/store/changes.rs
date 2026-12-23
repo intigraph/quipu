@@ -370,20 +370,7 @@ impl Store {
         max_txs: usize,
         graphs: &[i64],
     ) -> Result<Vec<(i64, u64)>> {
-        self.check_member_migration_boundary(since_tx, self.latest_tx_id()?, Some(graphs))?;
-        let sql = format!(
-            "SELECT tx, COUNT(*) FROM facts WHERE tx > ?1 AND +g IN ({}) \
-             GROUP BY tx ORDER BY tx LIMIT ?2",
-            id_list(graphs)
-        );
-        let rows = self
-            .conn
-            .prepare(&sql)?
-            .query_map(params![since_tx, max_txs as i64], |r| {
-                Ok((r.get(0)?, r.get::<_, i64>(1)?.unsigned_abs()))
-            })?
-            .collect::<std::result::Result<_, _>>()?;
-        Ok(rows)
+        self.tx_rows_through(since_tx, max_txs, graphs, self.latest_tx_id()?)
     }
 
     /// An upper bound on the encoded bytes of `tx`'s records in `graphs`, as
@@ -486,7 +473,7 @@ impl Store {
         Ok(row)
     }
 
-    fn records_for_tx(
+    pub(crate) fn records_for_tx(
         &self,
         tx: i64,
         capture: Capture,
@@ -648,6 +635,9 @@ impl Store {
         })
     }
 }
+
+#[path = "changes_rows.rs"]
+mod rows;
 
 /// Membership (`member`) conditions for change-stream filters (aegis-n0wc.3).
 #[path = "changes_member.rs"]

@@ -1,8 +1,8 @@
 //! `POST /replicate/stream` and `POST /replicate/challenge`: the scoped
 //! replication stream (docs/design/local-sync-mode.md §5) over SSE.
 //!
-//! The request body names the scope as an as-of share does (`graphs`,
-//! `context_graphs`, `expected_store_id`) plus the follower's cursor `since`.
+//! The request names graphs and context graphs, with either a legacy
+//! `expected_store_id` and `since`, or an explicit `owner_cursor`.
 //! It is a POST for the same reason as `/share/asof`: graph IRIs are arbitrary
 //! and do not belong in a query string.
 //!
@@ -38,6 +38,26 @@ use tokio::sync::mpsc;
 
 use crate::{SharedStore, base::AppError, feed_stream::stream_slot};
 
+#[path = "replicate_owner.rs"]
+#[cfg(unix)]
+mod owner;
+
+#[derive(serde::Deserialize)]
+#[serde(untagged)]
+pub(crate) enum Request {
+    Legacy(StreamRequest),
+    #[cfg(unix)]
+    Owner(owner::OwnerRequest),
+}
+
+#[cfg(not(unix))]
+type OwnerStream = ();
+#[cfg(unix)]
+type OwnerStream = (
+    std::sync::Arc<owner::Owner>,
+    tokio::sync::watch::Receiver<()>,
+);
+
 /// Transactions read per poll.
 const POLL_TXS: usize = 64;
 /// A signed coverage frame is sent at least this often while idle.
@@ -71,11 +91,17 @@ struct Entry {
 struct Source {
     store: SharedStore,
     boundary: Boundary,
+    #[cfg(unix)]
+    owner: Option<std::sync::Arc<owner::Owner>>,
 }
 
 impl Source {
     async fn ended_reason(&self) -> Result<Option<&'static str>, AppError> {
         let boundary = self.boundary.clone();
+        #[cfg(unix)]
+        if let Some(owner) = &self.owner {
+            return owner.ended(boundary).await;
+        }
         let check = move |read: &quipu::Store| boundary.ended_reason(read).map_err(AppError::from);
         if let Some(lane) = &self.store.readers.replication {
             lane.run(check).await
@@ -127,10 +153,14 @@ fn sse(frame: Frame) -> Event {
 pub(crate) async fn http_stream(
     state: State<SharedStore>,
     headers: axum::http::HeaderMap,
-    request: axum::Json<StreamRequest>,
+    axum::Json(request): axum::Json<Request>,
 ) -> Response {
     let shapes = headers.get("x-quipu-shapes").is_some_and(|v| v == "v1");
-    open_stream(state, request, shapes).await
+    match request {
+        Request::Legacy(request) => open_stream(state, axum::Json(request), shapes).await,
+        #[cfg(unix)]
+        Request::Owner(request) => owner::open(state.0, headers, request).await,
+    }
 }
 
 #[cfg(test)]
@@ -187,7 +217,7 @@ async fn open_stream(
         })
         .await
     };
-    let (mut session, first) = match opened {
+    let (session, first) = match opened {
         Ok(Ok(opened)) => opened,
         Ok(Err(CutError::Refused(error))) => return AppError::from(error).into_response(),
         Ok(Err(CutError::Aborted(reason))) => {
@@ -195,7 +225,23 @@ async fn open_stream(
         }
         Err(error) => return error.into_response(),
     };
+    start(store, session, first, access, slot, shapes, None).await
+}
+
+async fn start(
+    store: SharedStore,
+    mut session: Session,
+    first: Frame,
+    access: Access,
+    slot: tokio::sync::OwnedSemaphorePermit,
+    shapes: bool,
+    owner: Option<OwnerStream>,
+) -> Response {
+    let id = session.id().to_owned();
+    let relay = store.relay.clone();
     let source = Source {
+        #[cfg(unix)]
+        owner: owner.as_ref().map(|(owner, _)| owner.clone()),
         store: store.clone(),
         boundary: session.boundary(),
     };
@@ -220,21 +266,27 @@ async fn open_stream(
         return unavailable("stream_closed");
     }
     let producer_access = access.clone();
+    let check_all = owner.is_some();
     tokio::spawn(async move {
         let _registered = registered;
         let _slot = slot;
+        #[cfg(unix)]
+        if let Some((owner, hints)) = owner {
+            owner::produce(owner, session, frames, inbox, hints).await;
+            return;
+        }
         produce(store, session, frames, inbox, producer_access, shapes).await;
     });
     let output = unfold(
         (received, access, source),
-        |(mut received, access, source)| async move {
+        move |(mut received, access, source)| async move {
             let frame = received.recv().await?;
             if !access.allowed().await {
                 return None;
             }
             // A slow client may still have pre-cutover proofs in the buffer.
             // This also guards idle heartbeats, which reuse prior coverage.
-            if matches!(frame.event, event::SESSION | event::COVERAGE)
+            if (check_all || matches!(frame.event, event::SESSION | event::COVERAGE))
                 && source.ended_reason().await.ok()?.is_some()
             {
                 return None;

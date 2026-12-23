@@ -6,10 +6,10 @@ use std::collections::{BTreeMap, VecDeque};
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-struct Coordinate {
-    store_id: String,
+pub(crate) struct Coordinate {
+    pub(crate) store_id: String,
     log_epoch: String,
-    local_tx: i64,
+    pub(crate) local_tx: i64,
 }
 
 fn invalid(reason: &str) -> quipu::Error {
@@ -29,7 +29,7 @@ fn coordinate(value: &JsonValue) -> quipu::Result<Coordinate> {
         .map_err(|_| invalid("expected store_id, log_epoch, local_tx"))
 }
 
-fn validate(pin: &Coordinate, routes: &[&Route]) -> quipu::Result<()> {
+pub(crate) fn validate(pin: &Coordinate, routes: &[&Route]) -> quipu::Result<()> {
     let route = routes
         .iter()
         .find(|r| r.store_id == pin.store_id)
@@ -43,7 +43,7 @@ fn validate(pin: &Coordinate, routes: &[&Route]) -> quipu::Result<()> {
     Ok(())
 }
 
-fn check_head(pin: &Coordinate, read: &CapturedRead<'_>) -> quipu::Result<()> {
+pub(crate) fn check_head(pin: &Coordinate, read: &CapturedRead<'_>) -> quipu::Result<()> {
     if pin.local_tx > read.published_tx {
         return Err(invalid("local_tx exceeds published owner head"));
     }

@@ -83,7 +83,7 @@ fn denied() -> quipu::Error {
 
 /// Authenticate the request's single bearer against the CURRENT credential
 /// configuration. Ruling B: only named and legacy shared bearers carry.
-fn authenticate(
+pub(crate) fn authenticate(
     serving: &Serving,
     headers: &HeaderMap,
 ) -> quipu::Result<quipu::transaction_auth::Identity> {
@@ -134,7 +134,7 @@ fn authenticate(
 
 /// The same reader, re-authenticated now: publication must not outlive a
 /// revoked or changed credential.
-fn current(
+pub(crate) fn current(
     serving: &Serving,
     headers: &HeaderMap,
     original: &quipu::transaction_auth::Identity,

@@ -40,6 +40,8 @@ pub struct Owner {
     readers: Vec<FairMutex<Store>>,
     next_reader: AtomicUsize,
     admitted: AtomicUsize,
+    #[cfg(feature = "server")]
+    publications: tokio::sync::watch::Sender<()>,
     capacity: usize,
     // Drop the store connections before releasing the inode lease.
     placement: Placement,
@@ -151,11 +153,15 @@ impl Placement {
     }
 }
 
-struct Admission<'a>(&'a AtomicUsize);
+struct Admission<'a>(&'a Owner);
 
 impl Drop for Admission<'_> {
     fn drop(&mut self) {
-        self.0.fetch_sub(1, Ordering::AcqRel);
+        self.0.admitted.fetch_sub(1, Ordering::AcqRel);
+        // Release of writer admission also covers multi-owner recovery.
+        // A failed attempt is a harmless hint, never a publication proof.
+        #[cfg(feature = "server")]
+        self.0.publications.send_replace(());
     }
 }
 
@@ -312,6 +318,8 @@ impl Owner {
             readers,
             next_reader: AtomicUsize::new(0),
             admitted: AtomicUsize::new(0),
+            #[cfg(feature = "server")]
+            publications: tokio::sync::watch::channel(()).0,
             capacity,
             placement,
         })
@@ -355,7 +363,7 @@ impl Owner {
                 .admitted
                 .compare_exchange_weak(n, n + 1, Ordering::AcqRel, Ordering::Acquire)
             {
-                Ok(_) => return Ok(Admission(&self.admitted)),
+                Ok(_) => return Ok(Admission(self)),
                 Err(current) => n = current,
             }
         }

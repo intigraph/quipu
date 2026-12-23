@@ -536,3 +536,49 @@ mod scoped_replication;
 #[cfg(test)]
 #[path = "scoped_replication_coexist_tests.rs"]
 mod scoped_replication_coexist;
+
+#[tokio::test]
+async fn legacy_http_stream_preserves_signed_session_and_page_bytes() {
+    use axum::{body::Body, http::Request};
+    use tower::ServiceExt;
+    let (store, _) = source(true);
+    let req = request(&store);
+    let body =
+        serde_json::json!({"graphs":[BOARD],"since":0,"expected_store_id":req.expected_store_id});
+    let response = crate::publication::acquisition_routes()
+        .with_state(store.clone())
+        .oneshot(
+            Request::post("/replicate/stream")
+                .header("content-type", "application/json")
+                .body(Body::from(body.to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 200);
+    let mut events = Events {
+        bytes: response.into_body().into_data_stream(),
+        buffer: String::new(),
+    };
+    let wait = Duration::from_secs(5);
+    let first = events.next(wait).await.unwrap();
+    let open: serde_json::Value = serde_json::from_str(&first.1).unwrap();
+    let (expected, page) = {
+        let read = store.read();
+        let (mut session, frame) = quipu::replicate_source::Session::open(
+            &read,
+            &req,
+            open["session"].as_str().unwrap().to_owned(),
+            read.signing_identity().unwrap(),
+        )
+        .unwrap();
+        (frame, session.poll(&read, 64, None).unwrap().0)
+    };
+    assert_eq!(first, (expected.event.to_owned(), expected.data));
+    for frame in page {
+        assert_eq!(
+            events.next(wait).await.unwrap(),
+            (frame.event.to_owned(), frame.data)
+        );
+    }
+}
