@@ -21,7 +21,7 @@ _spec.loader.exec_module(cc)
 
 # Every ci.yml job is classified exactly once: in the map, nightly-only, or an
 # aggregate/selector. A new job that is none of these fails here.
-NIGHTLY = {'bundled-runtime', 'extended-features', 'build-full', 'load-test', 'query-perf',
+NIGHTLY = {'bundled-runtime', 'extended-features', 'build-full', 'load-test', 'query-perf', 'kani',
            'extended-correctness', 'nightly-wheels', 'nightly-merge-load', 'nightly-gate',
            'nightly-publish', 'nightly-failure'}
 AGGREGATES = {'pr-paths', 'release-correctness', 'quipu-required', 'classify'}
