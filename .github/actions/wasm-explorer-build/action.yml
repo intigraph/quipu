@@ -171,4 +171,5 @@ runs:
       run: |
         npm ci --ignore-scripts
         node build.mjs
+        node --test model-request.test.mjs
         node fetch-model.mjs
