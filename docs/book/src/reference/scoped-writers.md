@@ -1,7 +1,7 @@
 # Scoped machine writers
 
-Named credentials in `crew_credentials_file` identify **unrestricted operators**.
-They do not restrict writes to an application graph. A machine that must write
+Named credentials in `crew_credentials_file` default to **unrestricted operators**.
+Setting `"read_only": true` denies writes entirely. A machine that must write
 only one graph needs the separate `scoped_writer_credentials_file` profile and
 an owner-enrolled write grant. Declared actors and provenance headers cannot
 grant authority. Read grants and human WebAuthn enrollment are separate.

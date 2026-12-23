@@ -101,10 +101,12 @@ fn authenticate(
     )
     .map_err(|_| denied())?;
     if let Some(file) = &c.crew_credentials_file {
-        policy = policy.with_named(crate::auth::load_registry(file).map_err(|_| denied())?);
+        policy = policy.with_named(crate::auth::load_named_registry(file).map_err(|_| denied())?);
     }
+    // Central reads always require identity, even on an open-read listener.
+    policy.read_requires_credential = true;
     let generation =
-        authorize_bearers(true, false, &policy, header, quipu::time::epoch_secs()).generation;
+        authorize_bearers(false, false, &policy, header, quipu::time::epoch_secs()).generation;
     let identity = match generation {
         Some(AuthGeneration::Named) => {
             let principal = policy.named_principal(header).ok_or_else(denied)?;

@@ -108,7 +108,7 @@ pub(super) fn bearer_policy(
 
     let auth_policy = match config.crew_credentials_file.as_deref() {
         None => auth_policy,
-        Some(path) => match load_registry(path) {
+        Some(path) => match load_named_registry(path) {
             Ok(registry) => {
                 eprintln!(
                     "additive crew credential registry: {} entries",
@@ -170,6 +170,15 @@ use scoped_writer_auth::scoped_writer_policy;
 #[path = "replication_profile.rs"]
 mod replication_profile;
 use replication_profile::replication_policy;
+
+pub(crate) fn load_named_registry(
+    path: &str,
+) -> Result<quipu::crew_credentials::CredentialRegistry, &'static str> {
+    quipu::crew_credentials::CredentialRegistry::parse_named(
+        &scoped_writer_auth::registry_bytes(path)?,
+        "quipu",
+    )
+}
 
 pub(crate) fn load_registry(
     path: &str,
