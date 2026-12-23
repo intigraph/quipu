@@ -456,7 +456,7 @@ matter when using the current interfaces:
   reconciles the entire prepared WAL set into retained legacy state. It
   publishes catalog revision R+1 only after all members match. Rebootstrap
   member cursors that cross this boundary. Keep both writers stopped for
-  [`pilot set-retire`](../book/src/recipes/graph-set-preparation.md#retire-the-reversed-set-owner),
+  [`pilot set-retire`](../book/src/recipes/graph-set-preparation.md),
   which separately verifies every member and retires the enrolled owner to
   legacy ROOT. The [CLI fixture](../../tests/pilot_set_reverse.py) checks that
   restoring a local ACTIVE journal cannot override the retired witness.
