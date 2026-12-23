@@ -41,6 +41,7 @@ pub struct CredentialRegistry {
     credentials: Vec<Credential>,
 }
 
+#[derive(Clone, Copy)]
 enum RegistryKind {
     Ordinary,
     Named,
