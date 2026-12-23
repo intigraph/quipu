@@ -87,9 +87,8 @@ pub(super) async fn share(
     let Some(slot) = stream_slot() else {
         return unavailable("stream_capacity_exhausted", &json!({}));
     };
-    let phase = match read_phase() {
-        Ok(phase) => phase,
-        Err(refusal) => return refusal,
+    let Some(phase) = read_phase() else {
+        return unavailable("cut_in_progress", &json!({}));
     };
     let caller = Caller::current(headers);
     let dir = spool_dir();

@@ -140,12 +140,12 @@ impl Drop for ReadPhase {
     }
 }
 
-/// The one read phase, or the refusal of a second.
-fn read_phase() -> Result<ReadPhase, Response> {
+/// The one read phase, or `None` while another cut holds it.
+fn read_phase() -> Option<ReadPhase> {
     READING
         .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+        .ok()
         .map(|_| ReadPhase(&READING))
-        .map_err(|_| unavailable("cut_in_progress", &json!({})))
 }
 
 pub(crate) async fn share_asof(
@@ -170,9 +170,8 @@ async fn share_store(store: SharedStore, request: Request) -> Response {
     let Some(slot) = stream_slot() else {
         return unavailable("stream_capacity_exhausted", &json!({}));
     };
-    let phase = match read_phase() {
-        Ok(phase) => phase,
-        Err(refusal) => return refusal,
+    let Some(phase) = read_phase() else {
+        return unavailable("cut_in_progress", &json!({}));
     };
     let dir = spool_dir();
     let result = crate::admission::read_blocking(move || {

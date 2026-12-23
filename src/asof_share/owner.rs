@@ -49,5 +49,8 @@ pub(crate) fn cut_owner_with_control(
         }
     }
     let published = Some(snapshot.published_tx());
-    cut_at(store, request, spool_dir, limits, published, during)
+    let cut = cut_at(store, request, spool_dir, limits, published, during);
+    // A cut that stopped early leaves the snapshot open: close it here.
+    drop(snapshot);
+    cut
 }

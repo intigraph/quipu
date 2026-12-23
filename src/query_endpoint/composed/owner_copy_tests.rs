@@ -107,14 +107,12 @@ fn owner_statements(f: &Fx, graph: &str) -> Vec<String> {
 /// This process's finished spools still on disk.
 fn spools() -> usize {
     let mark = format!("-{}-", std::process::id());
-    std::fs::read_dir(crate::publication::asof::spool_dir())
-        .map(|entries| {
-            entries
-                .flatten()
-                .filter(|entry| entry.file_name().to_string_lossy().contains(&mark))
-                .count()
-        })
-        .unwrap_or(0)
+    std::fs::read_dir(crate::publication::asof::spool_dir()).map_or(0, |entries| {
+        entries
+            .flatten()
+            .filter(|entry| entry.file_name().to_string_lossy().contains(&mark))
+            .count()
+    })
 }
 
 /// A replica that accepts only the copy its operator admitted.
