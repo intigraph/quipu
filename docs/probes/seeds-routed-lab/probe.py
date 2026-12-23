@@ -143,7 +143,7 @@ def pins(database):
     return store, epoch
 
 
-def prepare(lab, witness):
+def prepare(lab, witness, *, owner_history=False):
     root = lab.root
     owners = root / "owners"
     owners.mkdir(mode=0o700)
@@ -191,10 +191,11 @@ def prepare(lab, witness):
               "revision": 1, "revoked": False})
     lab.qp("pilot", "read-policy", "--file", owners / "policy.db", "--owner", "urn:lab:owner",
            "--grant-file", owners / "grant.json", "--source", "disposable lab", "--execute")
-    lab.write(owners / "registry.json", {"version": 1, "credentials": []})
     lab.write(owners / "crew.json", {"version": 1, "credentials": [{
         "credential_id": "lab-reader", "principal": "urn:lab:reader", "audience": "quipu",
         "token_sha256": hashlib.sha256(READ_TOKEN.encode()).hexdigest()}]})
+    lab.write(owners / "registry.json", (owners / "crew.json").read_text() if owner_history
+              else {"version": 1, "credentials": []})
     base = (f'[quipu.server]\nauth_token = "{TOKEN}"\n'
             f'crew_credentials_file = "{owners}/crew.json"\n')
     routed = (base + '[quipu.graph_sets]\nenabled = true\ncentral_reads = true\n' + common +

@@ -1,4 +1,9 @@
-# Seeds routed-store lab: exact-main isolation gate passes
+# Seeds routed-store lab
+
+See the [Seeds 0.44.10 probe](release.md) for the newer matrix,
+owner-qualified history, refusal controls and timing criteria.
+
+## Historical Seeds 0.33.0 qualification
 
 The [exact-main qualification](main.md) passes the final lab brief at Quipu
 `3a4717b47e68522e03b99540c283001b645e0958`: routed updates succeed 20/20,
