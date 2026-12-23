@@ -71,6 +71,7 @@ impl Session {
                 "the cursor is outside what this relay has verified",
             ));
         }
+        let boundary = super::Boundary::open(store, local_epoch, &scope, &context)?;
         let resolved = resolve_graphs(store, &scope, &context)?;
         refuse_frozen(store, &resolved)?;
         drop(read);
@@ -80,7 +81,7 @@ impl Session {
             identity,
             store_id: source.store_id,
             log_epoch: source.log_epoch,
-            local_epoch,
+            boundary,
             ownership,
             scope: scope_digest(&scope, &context),
             graphs,

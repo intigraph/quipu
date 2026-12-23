@@ -53,7 +53,10 @@ fn route(graph: &str, file: &str, store: &Store) -> CatalogRoute {
 
 /// Set A = {P, PROV, EPH} in tracker.db, set B = {Q} in other.db, LEG legacy.
 fn fx() -> Fx {
-    let dir = tempfile::tempdir().unwrap();
+    fx_in(tempfile::tempdir().unwrap())
+}
+
+fn fx_in(dir: tempfile::TempDir) -> Fx {
     let root = dir.path().canonicalize().unwrap();
     let mut tracker = adopted(&root, "tracker.db", &[P, PROV, EPH]);
     tracker.set_base_ns("https://example.org/");
@@ -907,3 +910,6 @@ fn membership_noop_has_empty_mutations_and_retains_authorized_members() {
 
 #[path = "episode_route_tests.rs"]
 mod episodes;
+
+#[path = "replicate_cutover_tests.rs"]
+mod replicate_cutover;

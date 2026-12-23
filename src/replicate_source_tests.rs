@@ -1101,3 +1101,44 @@ fn unscoped_followers_interoperate_with_old_and_new_sources_without_shapes() {
         assert!(dst.list_shapes().unwrap().is_empty(), "{behaviour}");
     }
 }
+
+#[test]
+fn context_cutover_inside_open_ends_the_first_poll_without_a_proof() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("source.db");
+    let path = path.to_str().unwrap();
+    let mut src = Store::open(path).unwrap();
+    write(&mut src, BOARD, "urn:item", "one");
+    write(&mut src, OTHER, "urn:context", "two");
+    let writer = Store::open(path).unwrap();
+    let mut req = request(&src, 0);
+    req.context_graphs.push(OTHER.into());
+    let epoch = src.log_epoch().unwrap();
+    let (mut session, _) = Session::open_between(&src, &req, "s".into(), identity(), || {
+        writer.fence_routed_graph(OTHER, 1, 1).unwrap();
+    })
+    .unwrap();
+    assert_eq!(src.log_epoch().unwrap(), epoch);
+    let (frames, answered) = session.poll(&src, 100, Some([1; 16])).unwrap();
+    assert!(!answered && session.ended());
+    assert_eq!(frames.len(), 1);
+    assert_eq!(frames[0].event, event::CONTROL);
+    assert!(frames[0].data.contains("moved"));
+    assert!(Session::open(&src, &req, "again".into(), identity()).is_err());
+}
+
+#[test]
+fn unrelated_fence_preserves_signed_stream_bytes() {
+    let src = source();
+    let key = identity();
+    let frames = || {
+        let (mut session, open) =
+            Session::open(&src, &request(&src, 0), "s".into(), key.clone()).unwrap();
+        let (batch, answered) = session.poll(&src, 100, Some([2; 16])).unwrap();
+        assert!(answered);
+        (open, batch, session.heartbeat())
+    };
+    let before = frames();
+    src.fence_routed_graph(OTHER, 1, 1).unwrap();
+    assert_eq!(frames(), before);
+}
