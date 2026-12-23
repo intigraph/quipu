@@ -156,13 +156,21 @@ Two read modes are explicit:
   may use an explicitly supplied cut that was never one wall-clock instant.
   Check identity/epoch, retention, catalog and causal closure, including batch
   publication dependencies. Return that weaker contract in the result. Missing
-  coordinates or dependencies refuse. None of this is built.
-  `POST /graph-sets/query` accepts a cut only at the owner's published head and
-  rejects an older one with 409 `behind-head`, naming the requested and head
-  cuts. That strict default is intended: an old cut is never answered at head,
-  and enabling historical cuts would be a separate opt-in. The only shipped
-  historical read is the central reader's owner-qualified `tx` pin, which reads
-  one owner file as of its own `local_tx`, not a multi-file cut.
+  coordinates or dependencies refuse.
+
+The shipped graph-set readers keep strict capture as the default. Their
+request parameters have different meanings:
+
+| Request | Accepted read | Refusal |
+|---|---|---|
+| `POST /graph-sets/query` without `cut` | Selected members of one routed owner at its published head. The response carries `quipu-composition-cut`. | A selection spanning files or including legacy graphs returns 409 after authorization. |
+| Same endpoint with `cut` | The token must pass admission for the selection and match the captured head. | A malformed token returns 400, a foreign cut returns 409 and an otherwise valid older cut returns 409 `behind-head` with both `requested` and `head`. |
+| [Central composed reads](../book/src/reference/central-composed-reads.md) with owner-qualified `tx` | Read at `local_tx` within the specified store and log epoch. Several graphs may share that owner. | A pin cannot span owners. A scalar transaction cannot identify a routed snapshot. |
+
+A client that needs the older state must not substitute the returned head.
+The single-owner history path does not implement vector replay. See the
+[cut and authorization tests](../../src/server/graph_set_read_tests.rs) and
+[history tests](../../src/query_endpoint/composed/history_tests.rs).
 
 The attached reader fences routed owners and captures ROOT from its last
 committed WAL snapshot. ROOT never participates in a multi-file publication,
@@ -432,6 +440,30 @@ the server exposes. The single-owner limit still applies to HTTP writes.
 | Catalog recovery | Offline only. Preparation commits a sealed intent before import while legacy stays authoritative; lifecycle evidence is journalled and sealed; fenced reverse reconciliation routes one graph back to legacy under catalog `R+1` | `src/store/set_prepare.rs`, `src/store/set_lifecycle.rs` and tests; `src/store/routed_reverse.rs`, `src/store/routed_reverse_tests.rs` |
 | Complete host handoff | Not delivered. Enrolled startup admits one host's owner against its witness; the two-host handoff is exercised only by the retained native fixture, and physical two-host fencing remains open | [ownership handoff](ownership-handoff.md); `src/store/graph_router_enrolled.rs` |
 | Blob sidecar lifecycle | Not built; design-accepted and consumer-gated | [multi-DB composition §7](multi-db-composition.md) |
+
+#### Current write receipts and offline recovery
+
+The table above records the earlier implementation. Three distinctions
+matter when using the current interfaces:
+
+- **Commit and capture.** A routed `/update` still reaches at most one owner
+  file. After commit, [the handler](../../src/server/update_route.rs) tries
+  to capture a strict cut over the affected members. It can include later
+  writes. If capture fails, `owner.cut` is null and `owner.cut_unavailable`
+  explains why. The commit stands. Do not retry a write just to obtain a cut.
+- **Reverse and retire.** With both writers stopped,
+  [`pilot set-reverse`](../book/src/recipes/graph-set-preparation.md#retained-state-set-reverse)
+  reconciles the entire prepared WAL set into retained legacy state. It
+  publishes catalog revision R+1 only after all members match. Rebootstrap
+  member cursors that cross this boundary. Keep both writers stopped for
+  [`pilot set-retire`](../book/src/recipes/graph-set-preparation.md#retire-the-reversed-set-owner),
+  which separately verifies every member and retires the enrolled owner to
+  legacy ROOT. The [CLI fixture](../../tests/pilot_set_reverse.py) checks that
+  restoring a local ACTIVE journal cannot override the retired witness.
+- **Adoption and fencing.** Retirement to ROOT does not activate another
+  host. In the [two-host fixture](ownership-handoff.md#ground-and-scope),
+  adopting a copy on B left the original writer on A able to commit.
+  Physical proof that the original writer is fenced remains an open gate.
 
 The first implementation slice is the single-graph ingest pilot. It must pass
 the local-owner and composed-reader gates below. The consumer pilot requires
