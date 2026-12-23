@@ -41,3 +41,56 @@ class CurrentChecks(unittest.TestCase):
         self.assertFalse(timing(pair)["routed_overlap"])
         pair["routed"]["publication"]["seconds"] = 1.26 * pair["legacy"]["publication"]["seconds"]
         self.assertFalse(timing(pair)["publication_ratio"])
+
+
+class ReleaseEvidence(unittest.TestCase):
+    def load(self, kind):
+        data = json.loads(Path(__file__).with_name(f"release-{kind}.json").read_text())
+        self.assertEqual(data["quipu_sha"], "3506d1297f5958d9f787336013b0e61029233152")
+        self.assertEqual(data["seeds_source_sha"], "ee5f9c3e082c94d2b077f8e40ee1f682fb7c1a0a")
+        self.assertEqual(data["seeds"]["version"], "0.44.10")
+        self.assertTrue(data["matrix_complete"])
+        self.assertEqual(data["status"], "MEASURED_REQUIRES_REVIEW")
+        return data
+
+    def test_timing_failure_is_visible(self):
+        data = self.load("timed")
+        pair = data["timed_pair"]
+        self.assertEqual({key for key, ok in timing(pair).items() if not ok}, {"legacy_loaded", "p95"})
+        self.assertIsNone(pair["legacy"]["loaded_summary"]["p95_seconds"])
+        for start, code in [(153, 8), (213, 0)]:
+            commands = data["commands"][start:start + 20]
+            self.assertEqual({c["argv"][-1] for c in commands}, {f"Timing {i}" for i in range(20, 40)})
+            for command in commands:
+                self.assertEqual(command["exit"], code)
+                body = json.loads(command["stdout"])
+                if code:
+                    self.assertEqual(body["error"]["code"], "INDETERMINATE")
+                else:
+                    self.assertEqual(body[0]["title"], command["argv"][-1])
+
+    def test_matrix_diagnostics(self):
+        data = self.load("matrix")
+        checks = {r["operation"]: r for r in data["matrix"]}
+        pins = {"pinned_list", "pinned_show", "pinned_list_profile", "pinned_show_profile"}
+        self.assertEqual({k for k, v in checks.items() if not v["pass"]}, pins)
+        for name in pins:
+            left, right = (data["commands"][i] for i in checks[name]["commands"])
+            self.assertEqual(left["exit"], 0)
+            self.assertEqual(left["argv"][8:], right["argv"][8:])
+            self.assertEqual(right["exit"], 5 if name.endswith("profile") else 1)
+        for i, index in enumerate(checks["history"]["commands"]):
+            command = data["commands"][index]
+            self.assertEqual(command["exit"], 0)
+            self.assertTrue(history(json.loads(command["stdout"]), data["history_owner"] if i else None))
+        races = [data["commands"][i] for i in checks["claim_race"]["commands"]]
+        for arm in (races[:2], races[2:]):
+            self.assertEqual({r["argv"][6] for r in arm}, {"race-a", "race-b"})
+            self.assertEqual(sorted(r["exit"] for r in arm), [0, 4])
+        controls = data["controls"]
+        self.assertTrue(all(row["pass"] for row in controls.values()))
+        self.assertEqual(controls["unavailable_owner"]["status"], 503)
+        self.assertEqual(controls["unavailable_owner"]["body"]["outcome"], "incomplete-read")
+        self.assertEqual(data["commands"][controls["missing_list"]["command"]]["exit"], 1)
+        for case in ("no_authority", "wrong_bearer"):
+            self.assertEqual(controls[case]["status"], 403)
