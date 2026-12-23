@@ -41,6 +41,8 @@ pub mod raw_history;
 #[cfg(feature = "reactive-reasoner")]
 pub mod reactive;
 pub mod stratify;
+#[cfg(feature = "reactive-reasoner")]
+mod wake;
 
 #[cfg(test)]
 mod evaluate_tests;

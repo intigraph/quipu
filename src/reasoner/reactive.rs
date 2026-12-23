@@ -19,7 +19,9 @@ use std::sync::RwLock;
 use super::evaluate;
 use super::parse::RuleSet;
 use super::stratify;
+use super::wake::Wake;
 use crate::store::{Delta, Store, TransactObserver};
+use crate::write_observation::observers;
 
 /// A reactive reasoner that re-derives affected rules when base facts change.
 ///
@@ -55,6 +57,7 @@ struct RuleIndex {
 
 impl RuleIndex {
     fn new(ruleset: RuleSet) -> Self {
+        crate::metrics::writes::reactive::register(ruleset.rules.iter().map(|r| r.id.as_str()));
         let pred_to_rules = build_pred_index(&ruleset);
         let rule_dependents = build_rule_dependents(&ruleset);
         Self {
@@ -270,8 +273,9 @@ impl TransactObserver for ReactiveReasoner {
 
         // Re-derive affected rules and commit per-rule with proper
         // `reasoner:<rule-id>` provenance, matching the full-evaluate path.
+        let mut wake = Wake::new(&index.ruleset, &affected);
         let graph = premise_graph_for_delta(store, delta.graph)?;
-        let report = evaluate_affected(store, &index.ruleset, &affected, graph)?;
+        let report = evaluate_affected(store, &index.ruleset, &affected, graph, &mut wake)?;
 
         // Update stats.
         if let Ok(mut stats) = self.stats.write() {
@@ -281,6 +285,10 @@ impl TransactObserver for ReactiveReasoner {
         }
 
         Ok(())
+    }
+
+    fn name(&self) -> &'static str {
+        observers::DATALOG
     }
 }
 
@@ -327,6 +335,7 @@ fn evaluate_affected(
     ruleset: &RuleSet,
     affected: &BTreeSet<usize>,
     graph: i64,
+    wake: &mut Wake<'_>,
 ) -> crate::error::Result<ReactiveReport> {
     let strata = stratify::stratify(ruleset).map_err(|e| crate::Error::Store(e.to_string()))?;
 
@@ -369,6 +378,7 @@ fn evaluate_affected(
             .copied()
             .filter(|idx| affected.contains(idx))
             .collect();
+        wake.attempt(&rule_indices);
         let mut world = evaluate::World::load_graphs_rule_indices(
             store,
             ruleset,
@@ -392,10 +402,14 @@ fn evaluate_affected(
                 companion,
                 &mut world,
             )
-            .map_err(|e| match e {
-                super::ReasonerError::Store(inner) => keep_refusal(inner),
-                e => crate::Error::Store(e.to_string()),
+            .map_err(|e| {
+                wake.failed(rule_idx);
+                match e {
+                    super::ReasonerError::Store(inner) => keep_refusal(inner),
+                    e => crate::Error::Store(e.to_string()),
+                }
             })?;
+            wake.finished(rule_idx, asserted, retracted, new_tuples.is_empty(), &world);
             total_asserted += asserted;
             total_retracted += retracted;
         }

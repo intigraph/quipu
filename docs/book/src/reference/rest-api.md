@@ -3842,6 +3842,41 @@ holds are counted by `quipu_writer_lock_held_seconds_total` and
 `quipu_writer_lock_acquisitions_total{endpoint,client}`, which exclude
 acquisition wait, pooled reads and post-unlock work.
 
+Servers with the reactive reasoner time their post-commit observers on every
+write route, `/episode` included:
+
+- `quipu_reactive_reasoner_seconds` is a histogram of Datalog reasoner time;
+- `quipu_reactive_owl_seconds` is the same for reactive OWL materialization;
+- `quipu_reactive_rule_wakes_total{rule}` counts how often a write selected a
+  rule for re-evaluation;
+- `quipu_reactive_rule_skips_total{rule}` counts wakes that could derive
+  nothing: the head names an IRI the store has never seen, the rule has an
+  unsupported shape, or an earlier rule failed first;
+- `quipu_reactive_rule_failures_total{rule}` counts wakes that returned an error.
+
+Each observation covers one committed transaction, and a request can commit
+several. An observer's own writes notify the observers again; that time counts
+for the nested observer only, so the two histograms can be added. The histograms
+have no labels. The counters have `rule` only, with at most 64 values: a rule id
+that is not 1 to 64 letters, digits, `.`, `_` or `-` (for example an IRI, which
+is the default when `rule:id` is absent), and every id past the limit, count as
+`other`. Loaded rules export zeros before their first wake.
+
+This query is the number of writes in ten minutes whose reasoner time was above
+100 ms, and alerts when compared with `> 0`:
+
+```promql
+sum(increase(quipu_reactive_reasoner_seconds_count[10m]))
+  - sum(increase(quipu_reactive_reasoner_seconds_bucket{le="0.1"}[10m]))
+```
+
+The `write_observation_end`, `write_observation` and `update_observation` log
+lines carry the same split for their request in an `observers` object, keyed by
+`datalog` and `owl`: `elapsed_ms`, `asserted`, `retracted`, `rules_woken`,
+`rules_skipped` and `rules_failed`. A graph-routed update has no observers and
+no such field. `scripts/reactive-observer-log.py` reads a server log on stdin
+and prints percentiles for the `hooks` stage and for each observer.
+
 For write-side traffic, `quipu_http_agent_write_requests_total{client,agent,endpoint}`
 counts each completed or cancelled request to `/episode`, `/knot` or `/update`
 once, including failed requests. It counts requests, not committed mutations.
