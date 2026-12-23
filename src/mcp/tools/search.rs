@@ -56,7 +56,9 @@ pub fn tool_search(store: &Store, input: &JsonValue) -> Result<JsonValue> {
     })
 }
 
-fn single_search(store: &Store, input: &JsonValue) -> Result<JsonValue> {
+/// One search on `store`'s own connection, without [`tool_search`]'s outcome
+/// event: a server's own startup search is not a caller's.
+pub(crate) fn single_search(store: &Store, input: &JsonValue) -> Result<JsonValue> {
     super::fresh_search::run(store, input, || search(store, input))
 }
 

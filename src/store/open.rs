@@ -326,6 +326,7 @@ impl Store {
         Self::ensure_store_identity(&conn)?;
         Self::ensure_log_epoch(&conn)?;
         conn.execute_batch(VECTORS_SQL)?;
+        crate::vector::migrate_cache_trigger(&conn)?;
         // Frozen packs re-attach on every open (deep freeze): read the
         // registry BEFORE attach_all so the caller's attachments and the
         // frozen ones verify as one composition. The table is read via a

@@ -17,8 +17,9 @@
 //! delete the row, and a new embedding is a new row. A new current row whose
 //! `rowid` is not above every `rowid` seen before (a reused `rowid`) forces a
 //! full rebuild, as does any mismatch. A persistent SQLite epoch also changes
-//! on deletion, byte/key updates and inserts at or below the persistent high
-//! water mark, detecting reuse even when all three identity fields are equal.
+//! on deletion of a current row, byte/key updates and inserts at or below the
+//! persistent high water mark, detecting reuse even when all three identity
+//! fields are equal. Deleting a closed row changes no copy and no epoch.
 //!
 //! **Consistency.** The copy changes only inside a read transaction with no
 //! pending write: one this module opens, or a caller's read snapshot such as
@@ -340,6 +341,26 @@ impl Store {
         self.with_current_copy(|snapshot| snapshot.score(query))
     }
 
+    /// Bring the shared copy up to date without scoring anything. Returns its
+    /// live row count, or `None` when searches must scan `SQLite` instead.
+    pub(super) fn load_current_copy(&self) -> Result<Option<usize>> {
+        self.with_current_copy(|copy| Ok(copy.usable.then(|| copy.rows.len() - copy.dead)))
+    }
+
+    /// Any one current embedding, or `None` for a store without vectors.
+    pub(super) fn any_current_embedding(&self) -> Result<Option<Vec<f32>>> {
+        let blob: Option<Vec<u8>> = self
+            .conn
+            .query_row(
+                "SELECT embedding FROM vectors INDEXED BY idx_vectors_current \
+                 WHERE valid_to IS NULL LIMIT 1",
+                [],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(blob.map(|blob| super::bytes_to_f32_slice(&blob)))
+    }
+
     /// Run `read` against the shared copy once it matches the current rows.
     /// `None` means the copy is unavailable and the caller scans `SQLite`.
     fn with_current_copy<T>(
@@ -434,3 +455,7 @@ mod benchmark;
 #[cfg(test)]
 #[path = "scan_phase_benchmark_tests.rs"]
 mod phase_benchmark;
+
+#[cfg(test)]
+#[path = "cold_start_benchmark_tests.rs"]
+mod cold_start;

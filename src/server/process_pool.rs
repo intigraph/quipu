@@ -30,7 +30,7 @@ const SHARDS: &str = "x-quipu-read-worker-shards";
 const PID: &str = "x-quipu-read-worker-pid";
 const PEER: &str = "x-quipu-read-worker-peer";
 
-fn is_worker() -> bool {
+pub(crate) fn is_worker() -> bool {
     std::env::var_os(KEY).is_some()
 }
 

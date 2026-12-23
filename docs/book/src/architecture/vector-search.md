@@ -221,8 +221,10 @@ when that mirror is enabled, initial loading reads its blobs joined to the
 authoritative `vectors` identities. Every search verifies
 `(rowid, entity_id, valid_from)` through `idx_vectors_current`; closed and
 appended rows refresh in place. SQLite maintenance triggers track a persistent
-invalidation epoch for deletions, key/vector updates and reused rowids, including
-`INSERT OR REPLACE`. The copy checks that epoch in the same read transaction as
+invalidation epoch for deletions of current rows, key/vector updates and reused
+rowids, including `INSERT OR REPLACE`. Deleting a superseded row, as retention
+does, leaves the epoch alone: no copy holds that row, and an insert that later
+reuses its rowid is caught by the high-water mark. The copy checks that epoch in the same read transaction as
 the identities and rebuilds when it changes. Thus closing, pruning and reinserting
 the same entity with the same timestamp cannot reuse stale bytes, even when
 SQLite also reuses its rowid. Transaction rollback restores the epoch too.
@@ -254,8 +256,49 @@ cache. When concurrent readers all fell back after every write, they filled
 each pooled connection's cache with vector pages at the same time. On a lab
 copy with eight readers and a 12 GiB memory budget, one batch of 32 small
 episodes under search load added 2 GB of anonymous memory before this change
-and about 0.4 GB after it. Only a full build, after a cold start or a deletion,
-lasts long enough to send waiting searches back to SQLite.
+and about 0.4 GB after it. Only a full build lasts long enough to send waiting
+searches back to SQLite. One follows a change to a stored embedding, a deleted
+current row or a reused rowid.
+
+### Loading before serving
+
+A server loads the copy during startup, on its own thread and read-only
+connection, then answers one semantic search from it before it opens its
+listener. Without this, the first requests after a restart paid for the load.
+The first search built the copy inside its own budget and discarded the work if
+the budget expired, while searches arriving with it waited two seconds and then
+each scanned every vector in SQLite.
+
+The listener waits at most `search.startup_warm_wait_ms` (default 30 seconds).
+If the wait runs out the server starts serving anyway, and the load finishes in
+the background with no deadline. A failed load is logged and does not stop the
+server; the first search retries it. An empty store has nothing to load and
+waits for nothing. The log reports the row count, the load time and the time of
+that first search.
+
+Until the listener opens, connections are refused for every route, not only
+search. Allow for the load when setting a supervisor's start or health-check
+timeout. The copy is the one the first search would have built, so it takes the
+same memory, earlier. A primary that forwards searches to read workers loads one
+too, which it uses to resolve episode nodes.
+
+Local read worker processes and `--mcp-stdio` servers load the copy without
+waiting, because their parent or client limits how long they may take to
+answer. A search that reaches one before its load ends can still be slow.
+
+On a synthetic store of 200,000 vectors with its file evicted from the page
+cache, three simultaneous first searches took 2.0 to 7.3 seconds without
+loading and 0.11 to 0.35 seconds after it, over two rounds. The load took 2.3
+to 3.3 seconds. The host was busy, so treat these as a comparison and not as a
+prediction for another machine. To repeat it:
+
+```bash
+QUIPU_VECTOR_BENCH_ROWS=200000 just vector-scan cold
+```
+
+Stores created by earlier versions have a deletion trigger that also fires for
+superseded rows, so each retention batch forced a full rebuild. The first
+writable open replaces that trigger. Earlier versions work with either one.
 
 The copy holds about 730 MB of vector data for 477k rows at 384 dimensions,
 plus identities, norms and bookkeeping, per database per process. Scoring also
@@ -285,8 +328,9 @@ To profile the vector phase offline, run the ignored benchmarks in
 probe with the current code in one build, and requires identical rankings.
 
 To roll back, set `[quipu.search] shared_vector_copy = false` and restart to
-release the copy. Current searches then scan SQLite, using the compact mirror
-when enabled. A normal revert of the shared-copy change also leaves the mirror
+release the copy and stop loading it at startup. Current searches then scan
+SQLite, using the compact mirror when enabled. To keep the copy without
+delaying the listener, set `startup_warm_wait_ms = 0` instead. A normal revert of the shared-copy change also leaves the mirror
 and its triggers intact.
 
 `just vector-scan shared` runs an explicit offline baseline/candidate/control
