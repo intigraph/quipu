@@ -294,12 +294,25 @@ is not suitable for human passwords. The issuer must verify that the principal
 is an existing crew identity. Parsing a registry checks syntax, not graph membership.
 No bearer plaintext belongs in this file or in the graph.
 
-Loading captures an immutable policy at startup. Invalid optional registries are
+Set `"read_only": true` on an entry to issue a named reader. Omitting it or
+setting it to `false` preserves the ordinary named writer grant. A reader can
+authenticate an ordinary or central `/query` but cannot authorize write-class
+requests, including graph-store PUT, POST and DELETE. This restriction does
+not limit which graphs an otherwise authorized read can see. Use a distinct
+token and keep `auth_token` configured to prevent anonymous writes.
+Use `read_auth = "bearer"` to protect ordinary reads from anonymous access.
+
+To revoke a reader, atomically replace the registry without its entry.
+Central composed queries check the current registry before execution and
+again before releasing results. Restart the server to replace the startup
+snapshot for ordinary requests. Public reads remain public.
+
+Ordinary authentication captures an immutable policy at startup. Invalid optional registries are
 reported without their contents; shared authentication remains available. Validate
 and atomically install a complete registry before provisioning clients. A restart
 with an invalid registry will not activate its named credentials; preserve the
 last validated file and verify candidate configuration before a rollout. This
-initial implementation provides no issuance, rotation, revocation, or hot reload.
+registry does not issue or rotate tokens.
 
 Named writes produce `authenticated_request_start` and
 `authenticated_request_complete` JSON audit events with credential ID, principal,
@@ -2020,7 +2033,7 @@ is reported as `urn:quipu:graph:root`.
 > **Auth.** Retraction is a write — and a *more* sensitive one than assertion,
 > since it removes facts from current views. The endpoint is in
 > `http_auth::WRITE_ENDPOINTS`, so it honours read-only mode and the same write
-> credential checks as every other write, including named crew credentials
+> credential checks as every other write, including named writer credentials
 > (`crew_credentials_file`) where configured. There is no separate, higher
 > retraction privilege yet. Route-specific grants for other writes do not
 > authorize this endpoint.

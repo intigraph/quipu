@@ -65,7 +65,7 @@ impl ScopedReadConfig {
             .take(1024 * 1024 + 1)
             .read_to_end(&mut bytes)
             .map_err(|_| denied())?;
-        crate::crew_credentials::CredentialRegistry::parse(&bytes, "quipu")
+        crate::crew_credentials::CredentialRegistry::parse_named(&bytes, "quipu")
             .map_err(|_| denied())?;
         Ok(())
     }

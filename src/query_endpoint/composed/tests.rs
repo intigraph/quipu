@@ -755,5 +755,8 @@ mod github_tests;
 #[path = "phase_tests.rs"]
 mod phase_tests;
 
+#[path = "named_reader_tests.rs"]
+mod named_reader_tests;
+
 #[path = "local_reader_tests.rs"]
 mod local_reader_tests;
