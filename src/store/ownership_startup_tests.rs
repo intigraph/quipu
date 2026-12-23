@@ -39,6 +39,7 @@ fn enrolled_disk_startup_refuses_before_migrations_and_adoption() {
         );
         let target = format!("{path}.restored");
         assert!(Store::restore(&path, &target).is_err());
+        assert!(Store::restore_independent(&path, &target).is_err());
         assert!(
             !std::path::Path::new(&target).exists(),
             "restore refuses before copying"

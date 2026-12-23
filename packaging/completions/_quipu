@@ -128,6 +128,7 @@ _arguments "${_arguments_options[@]}" : \
 (restore)
 _arguments "${_arguments_options[@]}" : \
 '--db=[Store file (default\: .bobbin/quipu/quipu.db; configuration may override it)]:PATH:_default' \
+'--independent-recovery[Accept a non-exclusive copy of an enforced store]' \
 '-h[Print help]' \
 '--help[Print help]' \
 ':arg-source-db:_default' \

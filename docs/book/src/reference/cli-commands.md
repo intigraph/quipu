@@ -90,6 +90,8 @@ Restore a SQLite snapshot to a new path and explicitly adopt it.
 qp store restore <source.db>
 ```
 
+- `--independent-recovery`: Accept a non-exclusive copy of an enforced store.
+
 ## `qp version`
 
 Print the version and source commit.

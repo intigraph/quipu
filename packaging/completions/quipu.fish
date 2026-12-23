@@ -129,6 +129,7 @@ complete -c quipu -n "__fish_quipu_using_subcommand store; and __fish_seen_subco
 complete -c quipu -n "__fish_quipu_using_subcommand store; and __fish_seen_subcommand_from adopt" -l db -d 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)' -r
 complete -c quipu -n "__fish_quipu_using_subcommand store; and __fish_seen_subcommand_from adopt" -s h -l help -d 'Print help'
 complete -c quipu -n "__fish_quipu_using_subcommand store; and __fish_seen_subcommand_from restore" -l db -d 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)' -r
+complete -c quipu -n "__fish_quipu_using_subcommand store; and __fish_seen_subcommand_from restore" -l independent-recovery -d 'Accept a non-exclusive copy of an enforced store'
 complete -c quipu -n "__fish_quipu_using_subcommand store; and __fish_seen_subcommand_from restore" -s h -l help -d 'Print help'
 complete -c quipu -n "__fish_quipu_using_subcommand version" -s h -l help -d 'Print help'
 complete -c quipu -n "__fish_quipu_using_subcommand install-alias" -l bin-dir -d 'Directory containing the CLI alias' -r
