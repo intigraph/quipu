@@ -3117,6 +3117,11 @@ To replace that default, supply one registered graph IRI, dataset IRI or
 `urn:quipu:graph:root` in `graph`. An invalid or unknown graph or a non-null
 `graphs`, `fork` or `include_kinds` selector returns HTTP 400 without fallback.
 
+On a [split server](central-composed-reads.md#named-queries-on-a-split-server),
+ROOT and local queries remain available. Queries that select routed graphs
+require central reads and a full reader credential. An unbounded `GRAPH ?g`
+returns HTTP 400 naming the affected query.
+
 The result includes `query`, resolved `sparql`, `columns`, `rows`, `count` and
 `truncated: false`. The response includes all evaluated rows, even when
 the count exceeds `max_sparql_rows`. A template's `LIMIT` still constrains

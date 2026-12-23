@@ -161,8 +161,12 @@ fn fx_with_profile(
             }
         }
     }
-    let mut other = adopted(&root, "other");
+    let mut other = adopted(&root, "other-source");
     write(&mut other, "urn:other");
+    drop(other);
+    let other_path = root.join("other.db");
+    quipu::store::respace::respace_file(&root.join("other-source.db"), &other_path, 4).unwrap();
+    let other = Store::open(other_path.to_str().unwrap()).unwrap();
     let pin = |store: &Store, file: &str, graph: &str| Route {
         graph: graph.into(),
         file_id: file.into(),

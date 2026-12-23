@@ -561,6 +561,11 @@ async fn split_ask_plans_each_named_query_independently() {
                 "SELECT ?g ?s WHERE { VALUES ?g { <urn:central> <urn:owned> } GRAPH ?g { ?s <urn:p> ?v } }",
                 None,
             ),
+            (
+                "expanded",
+                "SELECT ?s FROM <urn:dataset:with-routed> WHERE { ?s <urn:p> ?v }",
+                None,
+            ),
             ("everything", everything, None),
             ("bound", bound, None),
             ("local", local, None),
@@ -610,6 +615,7 @@ async fn split_ask_plans_each_named_query_independently() {
         ("bound", None, 2),
         ("mixed", None, 4),
         ("scoped", None, 4),
+        ("expanded", None, 4),
         ("scoped_local", Some(OWNED), 2),
     ] {
         let mut input = json!({"name": name});
@@ -667,4 +673,42 @@ async fn ask(
         rows.sort_by_key(JsonValue::to_string);
     }
     (status, value)
+}
+
+#[tokio::test]
+async fn split_ask_two_routed_owners_require_complete_coverage_and_current_identity() {
+    let query = quipu::store::queries::StoredQuery {
+        name: "two_owners".into(),
+        description: "Read both owners".into(),
+        template: "SELECT ?g ?o FROM NAMED <urn:app> FROM NAMED <urn:other> WHERE { GRAPH ?g { <urn:s> <urn:p> ?o } }".into(),
+        dataset: None,
+        params: Vec::new(),
+    };
+    let input = json!({"name":query.name});
+    for revoke in [false, true] {
+        let f = fx(revoke);
+        write(&mut f.legacy.writer.lock(), "urn:other");
+        for state in [&f.legacy, &f.state] {
+            state
+                .writer
+                .lock()
+                .query_load(&query, "2026-01-01T00:00:02Z")
+                .unwrap();
+        }
+        let expected = ask(&f.legacy, &input, false).await;
+        assert_eq!(expected.1["count"], 2);
+        let actual = ask(&f.state, &input, true).await;
+        if revoke {
+            assert_eq!(actual.0, StatusCode::FORBIDDEN, "{actual:?}");
+            assert!(actual.1.get("rows").is_none());
+            continue;
+        }
+        assert_eq!(actual, expected);
+        let dir = f._dir.path();
+        std::fs::rename(dir.join("other.db"), dir.join("missing.db")).unwrap();
+        let (status, body) = ask(&f.state, &input, true).await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
+        assert_eq!(body["outcome"], "incomplete-read");
+        assert!(body.get("rows").is_none());
+    }
 }
