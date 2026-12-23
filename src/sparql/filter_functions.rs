@@ -6,18 +6,18 @@ fn eval_expression_boolean(
     match expr {
         Expression::Equal(left, right) => sparql_eq(store, left, right, row),
         Expression::SameTerm(left, right) => Some(expr_eq(store, left, right, row)),
-        Expression::Greater(left, right) => compare_values(store, left, right, row, |order| {
+        Expression::Greater(left, right) => compare_within(store, left, right, row, |order| {
             order == std::cmp::Ordering::Greater
         }),
         Expression::GreaterOrEqual(left, right) => {
-            compare_values(store, left, right, row, |order| {
+            compare_within(store, left, right, row, |order| {
                 order != std::cmp::Ordering::Less
             })
         }
-        Expression::Less(left, right) => compare_values(store, left, right, row, |order| {
+        Expression::Less(left, right) => compare_within(store, left, right, row, |order| {
             order == std::cmp::Ordering::Less
         }),
-        Expression::LessOrEqual(left, right) => compare_values(store, left, right, row, |order| {
+        Expression::LessOrEqual(left, right) => compare_within(store, left, right, row, |order| {
             order != std::cmp::Ordering::Greater
         }),
         Expression::And(left, right) => Some(
@@ -510,7 +510,23 @@ fn temporal_equality_order(a: &Value, b: &Value) -> Option<Option<std::cmp::Orde
 /// Compare two expressions with an ordering predicate, three-valued: `None`
 /// is a SPARQL type error, which the FILTER `!` / `&&` / `||` truth tables
 /// propagate (a bare FILTER still drops the row).
-fn compare_values(
+///
+/// As with [`eval_expr`], this standalone API maps read errors to `None`.
+pub fn compare_values(
+    store: &Store,
+    left: &Expression,
+    right: &Expression,
+    row: &Bindings,
+    pred: impl Fn(std::cmp::Ordering) -> bool,
+) -> Option<bool> {
+    Evaluation::run(store, &TemporalContext::default(), |eval| {
+        compare_within(eval, left, right, row, pred)
+    })
+    .ok()
+    .flatten()
+}
+
+fn compare_within(
     store: &Evaluation<'_>,
     left: &Expression,
     right: &Expression,

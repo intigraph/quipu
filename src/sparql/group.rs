@@ -12,7 +12,7 @@ use spargebra::algebra::AggregateExpression;
 use spargebra::term::Variable;
 
 use super::Bindings;
-use super::aggregate::eval_aggregate;
+use super::aggregate::eval_aggregate_within;
 use crate::store::Store;
 use crate::types::Value;
 
@@ -86,9 +86,7 @@ pub(super) fn evaluate_within(
             }
         }
         for ((_, expr), var) in aggregates.iter().zip(&agg_vars) {
-            if let Some(value) = super::filter::Evaluation::run(store, ctx, |eval| {
-                eval_aggregate(eval, expr, &group_rows)
-            })? {
+            if let Some(value) = eval_aggregate_within(store, expr, &group_rows, ctx)? {
                 result_row.insert(var.clone(), value);
             }
         }

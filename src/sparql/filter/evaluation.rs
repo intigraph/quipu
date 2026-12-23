@@ -59,7 +59,9 @@ impl<'a> Evaluation<'a> {
     }
 }
 
-pub(in crate::sparql) fn evaluate(
+/// Evaluate an expression with the active dataset, deadline and row budgets.
+/// Only recoverable SPARQL expression errors produce `Ok(None)`.
+pub fn evaluate(
     store: &Store,
     expr: &Expression,
     row: &Bindings,

@@ -287,6 +287,36 @@ pub fn merge_bindings(a: &Bindings, b: &Bindings) -> Option<Bindings> {
     Some(merged)
 }
 
+/// Test graph patterns nested anywhere in a scalar expression.
+pub(super) fn any_exists(
+    expr: &spargebra::algebra::Expression,
+    test: fn(&spargebra::algebra::GraphPattern) -> bool,
+) -> bool {
+    use spargebra::algebra::Expression;
+    let visit = |child: &Expression| any_exists(child, test);
+    use Expression::*;
+    match expr {
+        Exists(inner) => test(inner),
+        Or(a, b)
+        | And(a, b)
+        | Equal(a, b)
+        | SameTerm(a, b)
+        | Greater(a, b)
+        | GreaterOrEqual(a, b)
+        | Less(a, b)
+        | LessOrEqual(a, b)
+        | Add(a, b)
+        | Subtract(a, b)
+        | Multiply(a, b)
+        | Divide(a, b) => visit(a) || visit(b),
+        In(a, args) => visit(a) || args.iter().any(visit),
+        UnaryPlus(inner) | UnaryMinus(inner) | Not(inner) => visit(inner),
+        If(a, b, c) => visit(a) || visit(b) || visit(c),
+        Coalesce(args) | FunctionCall(_, args) => args.iter().any(visit),
+        NamedNode(_) | Literal(_) | Variable(_) | Bound(_) => false,
+    }
+}
+
 #[cfg(test)]
 mod probe_tests {
     use super::*;
@@ -325,35 +355,5 @@ mod probe_tests {
             ..Default::default()
         };
         assert!(join_rows(&left, &right, &capped).is_err());
-    }
-}
-
-/// Test graph patterns nested anywhere in a scalar expression.
-pub(super) fn any_exists(
-    expr: &spargebra::algebra::Expression,
-    test: fn(&spargebra::algebra::GraphPattern) -> bool,
-) -> bool {
-    use spargebra::algebra::Expression;
-    let visit = |child: &Expression| any_exists(child, test);
-    use Expression::*;
-    match expr {
-        Exists(inner) => test(inner),
-        Or(a, b)
-        | And(a, b)
-        | Equal(a, b)
-        | SameTerm(a, b)
-        | Greater(a, b)
-        | GreaterOrEqual(a, b)
-        | Less(a, b)
-        | LessOrEqual(a, b)
-        | Add(a, b)
-        | Subtract(a, b)
-        | Multiply(a, b)
-        | Divide(a, b) => visit(a) || visit(b),
-        In(a, args) => visit(a) || args.iter().any(visit),
-        UnaryPlus(inner) | UnaryMinus(inner) | Not(inner) => visit(inner),
-        If(a, b, c) => visit(a) || visit(b) || visit(c),
-        Coalesce(args) | FunctionCall(_, args) => args.iter().any(visit),
-        NamedNode(_) | Literal(_) | Variable(_) | Bound(_) => false,
     }
 }

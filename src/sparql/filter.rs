@@ -17,7 +17,8 @@ use super::Bindings;
 
 mod cast_eval;
 mod evaluation;
-pub(super) use evaluation::{Evaluation, evaluate};
+pub(super) use evaluation::Evaluation;
+pub use evaluation::evaluate;
 
 pub(super) mod ebv;
 use ebv::effective_boolean_value;
@@ -125,18 +126,18 @@ fn filter_value(store: &Evaluation<'_>, expr: &Expression, row: &Bindings) -> Re
             }
             Ok(result)
         }
-        Expression::Greater(left, right) => Ok(compare_values(store, left, right, row, |o| {
+        Expression::Greater(left, right) => Ok(compare_within(store, left, right, row, |o| {
             o == std::cmp::Ordering::Greater
         })),
         Expression::GreaterOrEqual(left, right) => {
-            Ok(compare_values(store, left, right, row, |o| {
+            Ok(compare_within(store, left, right, row, |o| {
                 o == std::cmp::Ordering::Greater || o == std::cmp::Ordering::Equal
             }))
         }
-        Expression::Less(left, right) => Ok(compare_values(store, left, right, row, |o| {
+        Expression::Less(left, right) => Ok(compare_within(store, left, right, row, |o| {
             o == std::cmp::Ordering::Less
         })),
-        Expression::LessOrEqual(left, right) => Ok(compare_values(store, left, right, row, |o| {
+        Expression::LessOrEqual(left, right) => Ok(compare_within(store, left, right, row, |o| {
             o == std::cmp::Ordering::Less || o == std::cmp::Ordering::Equal
         })),
         // A bare variable/literal used directly as a FILTER takes its effective
@@ -613,7 +614,10 @@ pub(super) fn eval_value(
 
 include!("filter_functions.rs");
 
-#[cfg(test)]
-pub(super) fn eval_expr(store: &Store, expr: &Expression, row: &Bindings) -> Option<Value> {
-    evaluate(store, expr, row, &TemporalContext::default()).unwrap()
+/// Evaluate a standalone expression with default scope, returning `None`
+/// on any failure. Use [`evaluate`] for a fallible query evaluation.
+pub fn eval_expr(store: &Store, expr: &Expression, row: &Bindings) -> Option<Value> {
+    evaluate(store, expr, row, &TemporalContext::default())
+        .ok()
+        .flatten()
 }
