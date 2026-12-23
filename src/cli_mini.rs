@@ -53,7 +53,9 @@ impl Failure {
             "message": "mini command did not complete",
             "writes": if self.unknown { "UNKNOWN" } else { "NONE" }});
         if self.code == "invalid-unbound-members" {
-            error["message"] = json!("Set additional_writable in the unbound owner map and pass --writable for graph then each authorized name in order");
+            error["message"] = json!(
+                "Set additional_writable in the unbound owner map and pass --writable for graph then each authorized name in order"
+            );
         }
         if let Some(cause) = &self.cause {
             error["cause"] = cause.clone();
