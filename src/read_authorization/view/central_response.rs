@@ -4,6 +4,7 @@ use crate::mcp::named_query::split::NamedRead;
 use crate::w3c::ResultFormat;
 use serde_json::Value;
 
+#[derive(Clone, Copy)]
 enum ResponseKind<'a> {
     Query,
     Strict,

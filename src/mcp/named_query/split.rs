@@ -122,7 +122,7 @@ impl NamedRead {
             ctx.graph = sparql::GraphScope::Default(ids);
         }
         let result = sparql::query_temporal(store, &self.text, &ctx)?;
-        Ok(rows(store, &self.name, &self.original, result))
+        Ok(rows(store, &self.name, &self.original, &result))
     }
 }
 

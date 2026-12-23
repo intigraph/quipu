@@ -23,7 +23,7 @@ pub(super) fn rows(
     store: &crate::Store,
     name: &str,
     sparql: &str,
-    result: crate::QueryResult,
+    result: &crate::QueryResult,
 ) -> JsonValue {
     use super::super::value_to_json;
     let columns: Vec<String> = result.variables().to_vec();

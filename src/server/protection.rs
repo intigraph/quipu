@@ -35,7 +35,7 @@ pub(crate) fn incomplete(reason: &str) -> Response {
 /// individual subscriptions are also checked at their native decoding sites.
 async fn guard_local_readers(
     axum::extract::State(store): axum::extract::State<SharedStore>,
-    mut req: Request,
+    req: Request,
     next: Next,
 ) -> Response {
     let path = req.uri().path();
@@ -43,6 +43,7 @@ async fn guard_local_readers(
         "/ask" => {
             #[cfg(unix)]
             if store.central_reads.get().is_some() || store.local_catalog.get().is_some() {
+                let mut req = req;
                 req.extensions_mut().insert(SplitAsk);
                 return next.run(req).await;
             }

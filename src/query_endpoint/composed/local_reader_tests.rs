@@ -10,12 +10,9 @@ pub(super) fn app(state: &SharedStore, split: bool) -> Router {
         None,
         state.clone(),
         crate::auth_guard::Config {
-            auth_policy: crate::auth::bearer_policy(
-                &state
-                    .central_reads
-                    .get()
-                    .map(|s| s.auth.clone())
-                    .unwrap_or_default(),
+            auth_policy: state.central_reads.get().map_or_else(
+                || crate::auth::bearer_policy(&Default::default()),
+                |s| crate::auth::bearer_policy(&s.auth),
             ),
             session_keys: Default::default(),
             attest_store: state.clone(),

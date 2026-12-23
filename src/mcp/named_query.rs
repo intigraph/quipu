@@ -476,7 +476,7 @@ fn ask(store: &Store, input: &JsonValue) -> Result<JsonValue> {
     let ctx = scope::resolve(store, input, dataset.as_deref())?;
     let result = sparql::query_temporal(store, &sparql, &ctx)?;
 
-    Ok(rows(store, name, &sparql, result))
+    Ok(rows(store, name, &sparql, &result))
 }
 
 #[cfg(test)]
