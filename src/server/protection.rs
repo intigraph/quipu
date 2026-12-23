@@ -10,6 +10,9 @@ use axum::{
 use quipu::graph_catalog::GraphSetCatalog;
 use serde_json::{Value, json};
 
+#[derive(Clone)]
+pub(super) struct SplitAsk;
+
 pub(crate) const COVERAGE: &str = "ROOT and local graphs only";
 
 pub(crate) fn foreign(catalog: &GraphSetCatalog, graph: &str) -> Option<String> {
@@ -32,12 +35,17 @@ pub(crate) fn incomplete(reason: &str) -> Response {
 /// individual subscriptions are also checked at their native decoding sites.
 async fn guard_local_readers(
     axum::extract::State(store): axum::extract::State<SharedStore>,
-    req: Request,
+    mut req: Request,
     next: Next,
 ) -> Response {
     let path = req.uri().path();
     match path {
         "/ask" => {
+            #[cfg(unix)]
+            if store.central_reads.get().is_some() || store.local_catalog.get().is_some() {
+                req.extensions_mut().insert(SplitAsk);
+                return next.run(req).await;
+            }
             return incomplete(
                 "local /ask cannot verify graph owners; use central /query with explicit FROM or GRAPH",
             );

@@ -12,9 +12,9 @@ use std::{
     time::{Duration, Instant},
 };
 
+pub(crate) mod ask;
 pub(crate) mod history;
 pub(crate) mod legacy_scope;
-pub(crate) use legacy_scope::refuse_routed_ask;
 
 pub(crate) struct Serving {
     pub dataset: GraphSetDataset,
@@ -181,7 +181,7 @@ pub(crate) async fn answer(
     );
     let text = crate::query_usage::query_text(&input);
     eprintln!("{} query start: {text}", quipu::time::now_iso());
-    let result = answer_observed(serving, headers, input, graphs, observation).await;
+    let result = answer_observed(serving, headers, input, graphs, observation, None).await;
     let usage = quipu::request_usage::RequestUsage {
         query_shape: shape,
         result_size: None,
@@ -206,6 +206,7 @@ async fn answer_observed(
     input: JsonValue,
     graphs: BTreeSet<String>,
     mut observation: crate::query_usage::Observation,
+    named: Option<(quipu::mcp::named_query::split::NamedRead, JsonValue)>,
 ) -> Result<axum::response::Response, AppError> {
     if input.get("tx").is_some_and(JsonValue::is_object) {
         return history::query(serving, headers, input, graphs).await;
@@ -297,7 +298,11 @@ async fn answer_observed(
                 };
                 let _release = ReleasePhase;
                 enter("prepare_query");
-                let output = if strict {
+                let output = if let Some((read, request)) = &named {
+                    view.central_named_response(read, now, |json| {
+                        crate::input_fields::annotate("quipu::tool_ask", request, json)
+                    })?
+                } else if strict {
                     view.central_response_terms_v2(&input, now)?
                 } else {
                     view.central_response(&input, format, now, |json| {

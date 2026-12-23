@@ -1,7 +1,14 @@
 //! Central serializers over the authorized attached view.
 use super::*;
+use crate::mcp::named_query::split::NamedRead;
 use crate::w3c::ResultFormat;
 use serde_json::Value;
+
+enum ResponseKind<'a> {
+    Query,
+    Strict,
+    Named(&'a NamedRead),
+}
 
 impl crate::read_authorization::ComposedReadPermit {
     /// Serialize a caller-authorized owner operation under the query heap and
@@ -39,7 +46,10 @@ impl crate::read_authorization::ComposedReadPermit {
         let response = match standard {
             Some(response) => response,
             None => {
-                let json = annotate(crate::tool_query(store, input)?);
+                let json = annotate(match kind {
+                    ResponseKind::Named(read) => read.evaluate(store)?,
+                    _ => crate::tool_query(store, input)?,
+                });
                 let mut output = crate::w3c::bounded_output::Output::new(self.max_response_bytes());
                 serde_json::to_writer(&mut output, &json)
                     .map_err(|e| crate::Error::Store(e.to_string()))?;
@@ -66,7 +76,7 @@ impl ComposedReadView {
         bool,
         Option<String>,
     )> {
-        self.central_response_inner(input, format, now, annotate, false)
+        self.central_response_inner(input, format, now, annotate, ResponseKind::Query)
     }
 
     /// Strict RDF-terms v2 over the same authorized cut and response reservation.
@@ -79,7 +89,31 @@ impl ComposedReadView {
         bool,
         Option<String>,
     )> {
-        self.central_response_inner(input, None, now, |v| v, true)
+        self.central_response_inner(input, None, now, |v| v, ResponseKind::Strict)
+    }
+
+    /// Preserve the named-query envelope inside the same response reservation.
+    pub fn central_named_response(
+        &self,
+        read: &NamedRead,
+        now: u64,
+        annotate: impl FnOnce(Value) -> Value,
+    ) -> Result<(
+        crate::read_authorization::ComposedQueryOutput,
+        bool,
+        Option<String>,
+    )> {
+        let (text, graphs) = read.selection();
+        if graphs != &self.view.authorization.graphs {
+            return Err(denied());
+        }
+        self.central_response_inner(
+            &serde_json::json!({"query":text}),
+            None,
+            now,
+            annotate,
+            ResponseKind::Named(read),
+        )
     }
 
     fn central_response_inner(
@@ -88,7 +122,7 @@ impl ComposedReadView {
         format: Option<ResultFormat>,
         now: u64,
         annotate: impl FnOnce(Value) -> Value,
-        strict: bool,
+        kind: ResponseKind<'_>,
     ) -> Result<(
         crate::read_authorization::ComposedQueryOutput,
         bool,
@@ -121,6 +155,7 @@ impl ComposedReadView {
         let mut truncated = false;
         let mut inference = None;
         let mut result_size = None;
+        let strict = matches!(kind, ResponseKind::Strict);
         let standard = if strict || format.is_some() {
             let (result, cut) = if strict {
                 crate::rdf_terms_v2::evaluate(|| crate::query_result(store, input))?
@@ -149,7 +184,10 @@ impl ComposedReadView {
         let response = match standard {
             Some(response) => response,
             None => {
-                let json = annotate(crate::tool_query(store, input)?);
+                let json = annotate(match kind {
+                    ResponseKind::Named(read) => read.evaluate(store)?,
+                    _ => crate::tool_query(store, input)?,
+                });
                 crate::read_authorization::phases::enter("serialize");
                 result_size = Some(crate::request_usage::json_result_size(&json));
                 truncated = json

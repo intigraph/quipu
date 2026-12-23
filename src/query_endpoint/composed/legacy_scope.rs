@@ -2,7 +2,6 @@
 //!
 //! The planner sees graph names. A registered dataset hides them: the legacy
 //! evaluator expands it to members, and a routed member has no facts there.
-//! `/ask` hides them behind a query name.
 use super::*;
 
 /// The first routed graph among `iri`'s members, when it names a dataset.
@@ -64,33 +63,4 @@ pub(crate) fn refuse_routed_datasets(
         }
     }
     Ok(())
-}
-
-/// Refuse a named query that reads a routed graph: `/ask` has only the legacy
-/// file, where that graph is empty.
-pub(crate) fn refuse_routed_ask(
-    serving: &Serving,
-    store: &quipu::Store,
-    input: &JsonValue,
-) -> Result<(), AppError> {
-    let Some(rendered) = quipu::render_named_query(store, input)? else {
-        return Ok(());
-    };
-    let mut scoped = json!({"query": rendered.sparql});
-    if let Some(graph) = input
-        .get("graph")
-        .and_then(JsonValue::as_str)
-        .or(rendered.dataset.as_deref())
-    {
-        scoped["graph"] = json!(graph);
-    }
-    if plan(serving, &scoped)?.is_none() {
-        return Ok(refuse_routed_datasets(serving, store, &scoped)?);
-    }
-    Err(quipu::Error::InvalidValue(format!(
-        "named query '{}' can read graphs stored in routed owner files, which /ask does \
-         not read; send its SPARQL to /query with FROM, FROM NAMED or GRAPH <iri>",
-        rendered.name
-    ))
-    .into())
 }
