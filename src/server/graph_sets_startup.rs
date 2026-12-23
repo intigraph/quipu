@@ -57,6 +57,10 @@ pub(crate) fn start(
             })
             .unwrap_or_else(|e| fail(e));
         drop(writer);
+        legacy
+            .local_catalog
+            .set(catalog.clone())
+            .unwrap_or_else(|_| fail("local catalog already installed"));
         // Process-lifetime, like the served StoreHandle: the owners' leases
         // must outlive every request.
         let router: &'static _ = Box::leak(Box::new(router));

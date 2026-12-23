@@ -59,6 +59,8 @@ pub(crate) struct StoreHandle {
     #[cfg(test)]
     pub(crate) query_execution_count: std::sync::atomic::AtomicU64,
     pub(crate) query_flights: Option<Arc<crate::query_endpoint::singleflight::Flights>>,
+    /// Admitted owners for local feeds and projections, independent of central reads.
+    pub(crate) local_catalog: std::sync::OnceLock<Arc<quipu::graph_catalog::GraphSetCatalog>>,
     #[cfg(unix)]
     pub(crate) central_reads: std::sync::OnceLock<Arc<crate::query_endpoint::composed::Serving>>,
     pub(crate) query_capture: Option<Arc<super::query_capture::Capture>>,
@@ -263,6 +265,7 @@ impl StoreHandle {
             replica: None,
             relay: None,
             federation,
+            local_catalog: std::sync::OnceLock::new(),
             #[cfg(unix)]
             central_reads: std::sync::OnceLock::new(),
             #[cfg(feature = "reactive-reasoner")]
@@ -316,6 +319,7 @@ impl StoreHandle {
             replica: None,
             relay: None,
             federation: quipu::config::FederationConfig::default(),
+            local_catalog: std::sync::OnceLock::new(),
             #[cfg(unix)]
             central_reads: std::sync::OnceLock::new(),
             #[cfg(feature = "reactive-reasoner")]

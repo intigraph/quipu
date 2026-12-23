@@ -906,3 +906,6 @@ fn owner_io_fence_and_unverifiable_errors_remain_unknown() {
         ));
     }
 }
+
+#[path = "local_feed_tests.rs"]
+mod local_feed_tests;

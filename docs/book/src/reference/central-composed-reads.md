@@ -13,23 +13,36 @@ policy files and registries still receive the existing startup validation.
 
 ## Local readers on a split server
 
-Enabling `[quipu.graph_sets]` with `enabled = true` disables HTTP readers
-that cannot verify coverage across owners, even when `central_reads` is off.
-After authorization, these requests return HTTP 503 with
-`"outcome": "incomplete-read"` before returning rows or opening a stream.
+Enabling `[quipu.graph_sets]` limits feeds and projections to the local
+store even when `central_reads` is off. The server checks the admitted
+owner catalog after authorization. An explicit routed graph returns HTTP
+503 with `"outcome": "incomplete-read"` and the physical owner's graph IRI
+in `error`. No rows or SSE frames precede the refusal. On `/feed/ws` the
+server checks each subscription and sends `quipu.error` for a foreign
+graph. Other subscriptions stay open.
 
-- `/ask` and `/projections` refuse all actions, including catalog lists and
-  requests that would only read local data.
-- `/changes`, `/changes/stream` and `/feed/ws` refuse both filtered and
-  unfiltered reads. A local cursor cannot establish another owner's progress.
-- `/events/graph` and named-graph `/events/stream` refuse reads. ROOT events
-  remain available through `/events` and unscoped `/events/stream`.
+Successful local responses carry `X-Quipu-Coverage: ROOT and local graphs only`.
+JSON pages and WebSocket data envelopes also carry
+`"coverage": "ROOT and local graphs only"`. This is the maximum scope.
+Existing filters and permissions still apply.
 
-Treat this response as a failed read. Keep the last known cursor and do
-not infer an empty result or refresh a cache from it. For a current query,
-enable central reads and send the equivalent SPARQL to `/query` using
-explicit `FROM` or `GRAPH` clauses. This does not resume a feed.
-Single-store servers keep their existing behavior.
+- `/changes` and `/changes/stream` accept a local `graph`, including
+  `urn:quipu:graph:root`. Without a graph they exclude even historical
+  records from moved graphs. An empty filtered page can advance `next_tx`.
+  The cursor and watermark describe only this store.
+- `/events` and unfiltered `/events/stream` read ROOT. Use `/events/graph`
+  or `/events/stream` with `graph` for a local named graph.
+- `/projections` checks both `graph` and every member of `graphs`. One
+  foreign graph rejects the whole request. Omitting both keeps the
+  existing ROOT default for data reads. Lists describe local definitions.
+- `/ask` still refuses all actions with HTTP 503 `incomplete-read`.
+
+On refusal, keep the last known cursor. Do not infer an empty result or
+refresh a cache from it. To read a moved graph, use its owner's feed and
+establish a checkpoint for that store and log epoch. For a current query,
+enable central reads and send equivalent SPARQL to `/query` with explicit
+`FROM` or `GRAPH` clauses. This does not resume a feed. Single-store
+servers keep their existing behavior.
 
 ## Authority and dataset selection
 

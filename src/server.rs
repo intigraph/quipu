@@ -584,7 +584,7 @@ fn api_routes() -> Router<SharedStore> {
         .route("/episode/retract", post(retract_episode))
         .route("/retract/source", post(retract_source))
         .route("/shapes", post(shapes))
-        .route("/projections", post(projections::projections))
+        .route("/projections", post(projections::local_projections))
         .route("/reason", post(reason))
         .route("/explain", post(explain))
         .route("/ontology", post(ontology))
