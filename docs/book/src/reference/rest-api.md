@@ -748,7 +748,8 @@ plain curl without a signed envelope cannot produce the authenticated result.
 
 ### `GET /stats`
 
-Store statistics, and the store id that signed writes bind to (quipu-write-v2).
+Store statistics, and the store id that signed writes bind to
+([`quipu-write-v2`](../concepts/security-and-access.md#what-a-signed-write-contains)).
 
 ```bash
 curl localhost:3030/stats
