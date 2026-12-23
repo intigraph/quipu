@@ -18,7 +18,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use axum::{
-    extract::State,
+    extract::{FromRequest, State},
     http::StatusCode,
     response::{IntoResponse, Response, Sse, sse::KeepAlive},
 };
@@ -33,13 +33,76 @@ use crate::{
     feed_stream::{FeedFrame, stream_slot},
 };
 
+#[cfg(unix)]
+#[path = "asof_owner.rs"]
+mod owner;
+
+/// A cut of this server's store, or with `owner_cut` of one routed graph-set
+/// owner. The key alone decides, so a store request keeps its own refusals.
+pub(crate) enum Selection {
+    Store(Request),
+    #[cfg(unix)]
+    Owner(owner::OwnerRequest),
+}
+
+impl<S: Send + Sync> FromRequest<S> for Selection {
+    type Rejection = Response;
+
+    async fn from_request(
+        request: axum::extract::Request,
+        state: &S,
+    ) -> Result<Self, Self::Rejection> {
+        let (parts, body) = request.into_parts();
+        let body = axum::body::Bytes::from_request(
+            axum::extract::Request::from_parts(parts.clone(), body),
+            state,
+        )
+        .await
+        .map_err(IntoResponse::into_response)?;
+        #[cfg(unix)]
+        let owner = owner::selected(&body);
+        let request = axum::extract::Request::from_parts(parts, body.into());
+        #[cfg(unix)]
+        if owner {
+            return axum::Json::from_request(request, state)
+                .await
+                .map(|axum::Json(request)| Self::Owner(request))
+                .map_err(IntoResponse::into_response);
+        }
+        axum::Json::from_request(request, state)
+            .await
+            .map(|axum::Json(request)| Self::Store(request))
+            .map_err(IntoResponse::into_response)
+    }
+}
+
+/// What must still hold when a frame leaves.
+struct Release {
+    access: Access,
+    #[cfg(unix)]
+    owner: Option<std::sync::Arc<owner::Owner>>,
+}
+
+impl Release {
+    /// `last` marks the frame that makes the copy usable: the single frame, or
+    /// the commit barrier.
+    async fn allows(&self, last: bool) -> bool {
+        #[cfg(unix)]
+        if let Some(owner) = &self.owner {
+            return owner::releases(owner, last).await;
+        }
+        let _ = last;
+        self.access.allowed().await
+    }
+}
+
 /// Seconds a refused follower is told to wait before asking again.
 const RETRY_AFTER_SECS: u64 = 60;
 
 /// Spools older than this are swept when a new cut starts.
 const SPOOL_MAX_AGE: Duration = Duration::from_secs(3600);
 
-fn spool_dir() -> PathBuf {
+pub(crate) fn spool_dir() -> PathBuf {
     std::env::var_os("QUIPU_ASOF_SPOOL_DIR").map_or_else(
         || std::env::temp_dir().join("quipu-asof-spool"),
         PathBuf::from,
@@ -66,7 +129,7 @@ fn unavailable(error: &str, extra: &serde_json::Value) -> Response {
 /// queued cuts would hold the pinned window open back to back.
 static READING: AtomicBool = AtomicBool::new(false);
 #[cfg(test)]
-pub(super) static SERIAL: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+pub(crate) static SERIAL: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 /// Released when the read phase ends, however it ends.
 struct ReadPhase(&'static AtomicBool);
@@ -77,10 +140,29 @@ impl Drop for ReadPhase {
     }
 }
 
+/// The one read phase, or the refusal of a second.
+fn read_phase() -> Result<ReadPhase, Response> {
+    READING
+        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+        .map(|_| ReadPhase(&READING))
+        .map_err(|_| unavailable("cut_in_progress", &json!({})))
+}
+
 pub(crate) async fn share_asof(
     State(store): State<SharedStore>,
-    axum::Json(request): axum::Json<Request>,
+    headers: axum::http::HeaderMap,
+    selection: Selection,
 ) -> Response {
+    #[cfg(not(unix))]
+    let _ = headers;
+    match selection {
+        Selection::Store(request) => share_store(store, request).await,
+        #[cfg(unix)]
+        Selection::Owner(request) => owner::share(store, headers, request).await,
+    }
+}
+
+async fn share_store(store: SharedStore, request: Request) -> Response {
     // A send slot first: a cut nobody can be sent is a pinned WAL for nothing.
     let Some(access) = Access::admit(&request.graphs, &request.context_graphs).await else {
         return StatusCode::FORBIDDEN.into_response();
@@ -88,13 +170,10 @@ pub(crate) async fn share_asof(
     let Some(slot) = stream_slot() else {
         return unavailable("stream_capacity_exhausted", &json!({}));
     };
-    if READING
-        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
-        .is_err()
-    {
-        return unavailable("cut_in_progress", &json!({}));
-    }
-    let phase = ReadPhase(&READING);
+    let phase = match read_phase() {
+        Ok(phase) => phase,
+        Err(refusal) => return refusal,
+    };
     let dir = spool_dir();
     let result = crate::admission::read_blocking(move || {
         let _phase = phase;
@@ -121,13 +200,24 @@ pub(crate) async fn share_asof(
     .await;
     let (cut, signature) = match result {
         Ok(Ok(cut)) => cut,
-        Ok(Err(CutError::Aborted(reason))) => {
-            return unavailable("cut_aborted", &json!({"reason": reason.as_str()}));
-        }
-        Ok(Err(CutError::Refused(error))) => return AppError::from(error).into_response(),
+        Ok(Err(error)) => return refusal(error),
         Err(error) => return error.into_response(),
     };
-    stream_cut(cut, slot, signature.as_deref(), access)
+    let release = Release {
+        access,
+        #[cfg(unix)]
+        owner: None,
+    };
+    stream_cut(cut, slot, signature.as_deref(), release)
+}
+
+fn refusal(error: CutError) -> Response {
+    match error {
+        CutError::Aborted(reason) => {
+            unavailable("cut_aborted", &json!({"reason": reason.as_str()}))
+        }
+        CutError::Refused(error) => AppError::from(error).into_response(),
+    }
 }
 
 /// Spools a crashed or abandoned send left behind.
@@ -164,7 +254,7 @@ enum Next {
 }
 
 struct Sending {
-    access: Access,
+    release: Release,
     next: Next,
     begin: Option<FeedFrame>,
     commit: Option<FeedFrame>,
@@ -195,16 +285,16 @@ fn stream_cut(
     cut: Cut,
     slot: tokio::sync::OwnedSemaphorePermit,
     signature: Option<&str>,
-    access: Access,
+    release: Release,
 ) -> Response {
     if let Some(frame) = single_frame(&cut, signature) {
         let spool = Spool(cut.spool);
-        let output = unfold(Some((frame, spool, slot, access)), |frame| async move {
-            let (frame, spool, slot, access) = frame?;
+        let output = unfold(Some((frame, spool, slot, release)), |frame| async move {
+            let (frame, spool, slot, release) = frame?;
             let _spool = spool;
             let _slot = slot;
-            access
-                .allowed()
+            release
+                .allows(true)
                 .await
                 .then(|| (Ok::<_, Infallible>(frame.into_sse()), None))
         });
@@ -242,7 +332,7 @@ fn stream_cut(
         .to_string(),
     };
     let sending = Sending {
-        access,
+        release,
         next: Next::Begin,
         begin: Some(begin),
         commit: Some(commit),
@@ -286,7 +376,8 @@ fn stream_cut(
             },
             Next::Done => return None,
         };
-        if !sending.access.allowed().await {
+        let last = matches!(sending.next, Next::Done);
+        if !sending.release.allows(last).await {
             return None;
         }
         Some((Ok::<_, Infallible>(frame.into_sse()), sending))

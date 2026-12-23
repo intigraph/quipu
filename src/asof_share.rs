@@ -105,7 +105,7 @@ pub use crate::replica_manifest::{
 
 #[path = "asof_share/scope.rs"]
 mod scope;
-pub use scope::{refuse_frozen, resolve_graphs, scope_lists};
+pub use scope::{refuse_frozen, resolve_graphs, scope_digest, scope_lists};
 
 /// A finished cut: the manifest and the spool its parts were written to.
 #[derive(Debug)]
@@ -211,20 +211,6 @@ fn invalid(message: impl Into<String>) -> CutError {
     CutError::Refused(Error::InvalidValue(message.into()))
 }
 
-/// The scope digest of [`Manifest::scope_digest`]: SHA-256 over the compact
-/// JSON `{"context_graphs": [...], "scope": [...]}` with both lists sorted.
-/// Each list is tagged, so moving an IRI from one list to the other always
-/// changes the digest.
-#[must_use]
-pub fn scope_digest(scope: &[String], context: &[String]) -> String {
-    let mut scope = scope.to_vec();
-    let mut context = context.to_vec();
-    scope.sort();
-    context.sort();
-    let text = json!({"scope": scope, "context_graphs": context}).to_string();
-    crate::share::sha256(text.as_bytes())
-}
-
 /// Take a cut into a new spool under `spool_dir`.
 ///
 /// # Errors
@@ -248,6 +234,20 @@ pub(crate) fn cut_with_control(
     request: &Request,
     spool_dir: &Path,
     limits: &Limits,
+    during: impl FnMut(usize) -> Result<()>,
+) -> std::result::Result<Cut, CutError> {
+    cut_at(store, request, spool_dir, limits, None, during)
+}
+
+/// [`cut_with_control`]. `published` is the head of a snapshot the caller has
+/// already opened on `store`: the cut reads that snapshot at that head and
+/// ends it after the scan, and never looks past it.
+fn cut_at(
+    store: &Store,
+    request: &Request,
+    spool_dir: &Path,
+    limits: &Limits,
+    published: Option<i64>,
     mut during: impl FnMut(usize) -> Result<()>,
 ) -> std::result::Result<Cut, CutError> {
     let (scope, context) = scope_lists(&request.graphs, &request.context_graphs)?;
@@ -298,7 +298,10 @@ pub(crate) fn cut_with_control(
         wal_start,
         Arc::clone(&interrupted),
     )?;
-    let mut read = Some(store.conn.unchecked_transaction()?);
+    let mut read = match published {
+        Some(_) => None,
+        None => Some(store.conn.unchecked_transaction()?),
+    };
     let mut read_phase = None;
 
     let store_id = store.store_id()?;
@@ -306,7 +309,7 @@ pub(crate) fn cut_with_control(
         return Err(invalid("as-of share source store identity mismatch"));
     }
     let log_epoch = store.log_epoch()?;
-    let head = store.latest_tx_id()?;
+    let head = published.map_or_else(|| store.latest_tx_id(), Ok)?;
     during(0)?;
     let mut pin = json!({});
     if let Some(tx) = request.tx {
@@ -544,6 +547,9 @@ pub(crate) fn cut_with_control(
         // transaction now, so merging digest runs and writing the last part
         // never pin the WAL, however long they take.
         drop(read.take());
+        if published.is_some() {
+            store.conn.execute_batch("ROLLBACK")?;
+        }
         read_phase = Some(started.elapsed());
         during(AFTER_READ)?;
         let finishing = Instant::now();
@@ -631,6 +637,14 @@ pub(crate) fn cut_with_control(
         profile,
     })
 }
+
+#[cfg(unix)]
+#[path = "asof_share/owner.rs"]
+mod owner;
+#[cfg(unix)]
+pub use owner::cut_owner;
+#[cfg(all(unix, test))]
+pub(crate) use owner::cut_owner_with_control;
 
 #[path = "asof_share/support.rs"]
 mod support;

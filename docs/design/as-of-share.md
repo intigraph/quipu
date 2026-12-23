@@ -328,6 +328,14 @@ these notes govern.
   of `asof_share::cut` can pass its own `Limits`; the tests do this to lower
   the ceilings. Only the spool directory is configurable, through
   `QUIPU_ASOF_SPOOL_DIR` (default `<tmp>/quipu-asof-spool`).
+- **Graph-set owners.** With `owner_cut`, the route cuts one routed owner
+  (`src/asof_share/owner.rs`, `src/server/asof_owner.rs`). The cut opens its
+  own read-only connection and begins its snapshot while the owner's commits
+  are fenced, so it is one publication cut and holds no pooled reader. The
+  composed-read permit accounts for that connection. The manifest schema is
+  unchanged: `source` and `watermark_tx` are the owner's identity and
+  published local transaction, and `source_head_tx` equals `watermark_tx` so
+  that it does not disclose an unpublished head.
 - **Spool accounting.** The cut charges each spool part and sorted run before
   writing it, including residual runs spilled during the final merge
   (`src/asof_share/support.rs`). A new cut sweeps expired spools after one

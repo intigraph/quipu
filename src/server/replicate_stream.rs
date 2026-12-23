@@ -40,7 +40,7 @@ use crate::{SharedStore, base::AppError, feed_stream::stream_slot};
 
 #[path = "replicate_owner.rs"]
 #[cfg(unix)]
-mod owner;
+pub(super) mod owner;
 
 #[derive(serde::Deserialize)]
 #[serde(untagged)]

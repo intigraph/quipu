@@ -492,7 +492,9 @@ impl Owner {
                 return Ok(result);
             }
         }
-        Err(refused("owner read pool full; no writer fallback"))
+        Err(Error::PolicyDenied(
+            crate::error::capture_contention::OWNER_POOL.into(),
+        ))
     }
 }
 
@@ -503,7 +505,7 @@ use legacy::Writer;
 
 #[path = "graph_owner_read.rs"]
 mod strict_read;
-pub use strict_read::CapturedRead;
+pub use strict_read::{CapturedRead, OwnerSnapshot};
 
 #[path = "graph_owner_durable.rs"]
 mod durable;
