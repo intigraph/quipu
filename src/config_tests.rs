@@ -520,7 +520,7 @@ fn compact_vectors_config_defaults_off_and_loads_explicit_flag() {
 fn shared_vector_copy_defaults_on_and_can_be_disabled() {
     let default: ConfigFile = toml::from_str("[quipu]\nstore_path='/d'\n").unwrap();
     assert!(default.quipu.search.shared_vector_copy);
-    assert_eq!(default.quipu.search.startup_warm_wait_ms, 30_000);
+    assert_eq!(default.quipu.search.startup_warm_wait_ms, 5_000);
     let disabled: ConfigFile =
         toml::from_str("[quipu]\nstore_path='/d'\n[quipu.search]\nshared_vector_copy=false\nstartup_warm_wait_ms=0\n")
             .unwrap();

@@ -146,6 +146,23 @@ fn first_searches_after_start() {
         forget(&lazy);
         std::fs::remove_file(&lazy).unwrap();
 
+        // The listener opened before the load ended.
+        let during = arm("during");
+        drop_pages(&during);
+        let loader = Store::open_read_only(&during).unwrap();
+        let loading = std::thread::spawn(move || loader.warm_vector_search().unwrap());
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        println!(
+            "round={round} rows={rows} during_load first_burst_ms={:?}",
+            burst(&during)
+        );
+        println!(
+            "round={round} rows={rows} during_load load={:?}",
+            loading.join().unwrap()
+        );
+        forget(&during);
+        std::fs::remove_file(&during).unwrap();
+
         let warm = arm("warm");
         drop_pages(&warm);
         let loader = Store::open_read_only(&warm).unwrap();

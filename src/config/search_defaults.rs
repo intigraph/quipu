@@ -20,7 +20,7 @@ impl Default for SearchConfig {
             structured: false,
             compact_vectors: false,
             shared_vector_copy: true,
-            startup_warm_wait_ms: 30_000,
+            startup_warm_wait_ms: 5_000,
             hybrid: true,
             mode: "auto".into(),
             alpha: 0.5,

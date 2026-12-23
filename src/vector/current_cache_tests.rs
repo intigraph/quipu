@@ -629,3 +629,38 @@ fn a_rowid_reused_after_pruning_is_detected_by_the_insert() {
     assert_eq!(builds, 1);
     assert_eq!(scores.unwrap(), sql(&store, &query));
 }
+
+#[test]
+fn a_search_during_the_startup_load_waits_for_it_past_the_ordinary_cap() {
+    use std::time::{Duration, Instant};
+    let (store, _) = store(64);
+    let query = vector(1);
+    cached(&store, &query);
+    let slot = store.vector_cache_slot().unwrap();
+    let hold = super::COPY_WAIT + Duration::from_millis(300);
+    let (locked, ready) = std::sync::mpsc::channel();
+    let holder = std::thread::spawn({
+        let slot = std::sync::Arc::clone(&slot);
+        move || {
+            let _loading = super::Loading::start(std::sync::Arc::clone(&slot));
+            let _busy = slot.write();
+            locked.send(()).unwrap();
+            std::thread::sleep(hold);
+        }
+    });
+    ready.recv().unwrap();
+    // A request budget still bounds the wait.
+    let budget = crate::time::set_request_deadline(Some(crate::time::Deadline::after_millis(25)));
+    let start = Instant::now();
+    assert!(matches!(
+        store.cached_current_scores(&query),
+        Err(crate::Error::RequestTimeout { .. })
+    ));
+    assert!(start.elapsed() < super::COPY_WAIT);
+    drop(budget);
+    let (scores, builds) = cached(&store, &query);
+    holder.join().unwrap();
+    assert_eq!(builds, 0);
+    assert_eq!(scores.expect("no SQLite scan"), sql(&store, &query));
+    assert!(!slot.loading.load(std::sync::atomic::Ordering::Acquire));
+}

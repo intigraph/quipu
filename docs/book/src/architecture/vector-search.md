@@ -269,28 +269,35 @@ The first search built the copy inside its own budget and discarded the work if
 the budget expired, while searches arriving with it waited two seconds and then
 each scanned every vector in SQLite.
 
-The listener waits at most `search.startup_warm_wait_ms` (default 30 seconds).
+The listener waits at most `search.startup_warm_wait_ms` (default 5 seconds).
 If the wait runs out the server starts serving anyway, and the load finishes in
-the background with no deadline. A failed load is logged and does not stop the
+the background with no deadline. Until it does, full-store searches wait for it
+for up to 30 seconds, within their own request budget, and do not start a
+second scan of the same rows. A failed load is logged and does not stop the
 server; the first search retries it. An empty store has nothing to load and
 waits for nothing. The log reports the row count, the load time and the time of
 that first search.
 
 Until the listener opens, connections are refused for every route, not only
-search. Allow for the load when setting a supervisor's start or health-check
-timeout. The copy is the one the first search would have built, so it takes the
-same memory, earlier. A primary that forwards searches to read workers loads one
-too, which it uses to resolve episode nodes.
+search. The default is short because a deployment's health check may allow only
+about ten seconds. For a larger store, first extend the supervisor's start and
+health-check limits, then raise the setting above the logged load time so that
+no request has to wait.
+
+The copy is the one the first search would have built, so it takes the same
+memory, earlier. A primary that forwards searches to read workers loads one too,
+which it uses to resolve episode nodes.
 
 Local read worker processes and `--mcp-stdio` servers load the copy without
 waiting, because their parent or client limits how long they may take to
-answer. A search that reaches one before its load ends can still be slow.
+answer. A search that reaches one before its load ends waits for it.
 
 On a synthetic store of 200,000 vectors with its file evicted from the page
-cache, three simultaneous first searches took 2.0 to 7.3 seconds without
-loading and 0.11 to 0.35 seconds after it, over two rounds. The load took 2.3
-to 3.3 seconds. The host was busy, so treat these as a comparison and not as a
-prediction for another machine. To repeat it:
+cache, three simultaneous first searches took 1.9 to 7.3 seconds without
+loading and 0.10 to 0.35 seconds after it, over four rounds. The load took 1.7
+to 3.3 seconds. Searches that arrived during a load took as long as the rest of
+it, 1.7 to 4.0 seconds. The host was busy, so treat these as a comparison and
+not as a prediction for another machine. To repeat it:
 
 ```bash
 QUIPU_VECTOR_BENCH_ROWS=200000 just vector-scan cold

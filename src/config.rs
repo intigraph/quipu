@@ -184,7 +184,7 @@ pub struct SearchConfig {
     /// Keep a shared in-process copy of current vectors. Disable to scan SQLite.
     pub shared_vector_copy: bool,
     /// Longest the server delays its listener, in milliseconds, for the shared
-    /// vector copy to load (default 30000). 0 loads it without waiting.
+    /// vector copy to load (default 5000). 0 loads it without waiting.
     pub startup_warm_wait_ms: u64,
     /// Hybrid lexical/vector fusion. On by default; `auto` selects it for text
     /// queries with embeddings and a complete, enabled lexical index.

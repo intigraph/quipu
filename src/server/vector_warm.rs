@@ -102,7 +102,7 @@ pub(crate) fn wait(warming: Option<Warming>) -> bool {
     );
     if !ended && !wait.is_zero() {
         eprintln!(
-            "vector copy: still loading after {} ms; serving now, searches may be slow until it ends",
+            "vector copy: still loading after {} ms; serving now, searches wait for it",
             start.elapsed().as_millis()
         );
     }

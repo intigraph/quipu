@@ -37,6 +37,7 @@
 //! added 2 GB of anonymous memory, and 136 MB with small caches.
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -56,9 +57,45 @@ const BLOCK: usize = 8;
 /// the copy before scanning `SQLite` itself. A refresh after a write takes
 /// milliseconds; only a full build can outlast this.
 const COPY_WAIT: Duration = Duration::from_secs(2);
+/// The same limit while a server's startup load runs. That load has no request
+/// deadline to discard it, so what is left of it is shorter than a scan of the
+/// same rows, and a scan beside it would slow both.
+const LOAD_WAIT: Duration = Duration::from_secs(30);
 
 type Key = (String, String);
-type Slot = Arc<RwLock<Option<Snapshot>>>;
+type Slot = Arc<SharedCopy>;
+
+/// One database's copy, and whether a startup load is building it.
+#[derive(Default)]
+struct SharedCopy {
+    copy: RwLock<Option<Snapshot>>,
+    loading: AtomicBool,
+}
+
+impl std::ops::Deref for SharedCopy {
+    type Target = RwLock<Option<Snapshot>>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.copy
+    }
+}
+
+/// Marks a startup load for as long as it runs, however it ends.
+struct Loading(Slot);
+
+impl Loading {
+    fn start(slot: Slot) -> Self {
+        slot.loading.store(true, Ordering::Release);
+        Self(slot)
+    }
+}
+
+impl Drop for Loading {
+    fn drop(&mut self) {
+        self.0.loading.store(false, Ordering::Release);
+    }
+}
+
 /// Mutation epoch and schema cookie, both read from the search's SQL snapshot.
 type Version = (i64, i64);
 
@@ -343,7 +380,9 @@ impl Store {
 
     /// Bring the shared copy up to date without scoring anything. Returns its
     /// live row count, or `None` when searches must scan `SQLite` instead.
+    /// Searches arriving meanwhile wait for it, up to [`LOAD_WAIT`].
     pub(super) fn load_current_copy(&self) -> Result<Option<usize>> {
+        let _loading = self.vector_cache_slot().map(Loading::start);
         self.with_current_copy(|copy| Ok(copy.usable.then(|| copy.rows.len() - copy.dead)))
     }
 
@@ -390,8 +429,12 @@ impl Store {
         };
         // Both acquisitions share one wait cap. Only a live request can
         // fall back to a full SQL scan when that cap is reached.
-        let wait = crate::time::request_deadline()
-            .map_or(COPY_WAIT, |d| d.remaining_duration().min(COPY_WAIT));
+        let cap = if slot.loading.load(Ordering::Acquire) {
+            LOAD_WAIT
+        } else {
+            COPY_WAIT
+        };
+        let wait = crate::time::request_deadline().map_or(cap, |d| d.remaining_duration().min(cap));
         let until = Instant::now() + wait;
         let guard = slot.try_read_until(until);
         check_request_deadline()?;
