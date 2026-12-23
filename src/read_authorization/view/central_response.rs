@@ -46,10 +46,7 @@ impl crate::read_authorization::ComposedReadPermit {
         let response = match standard {
             Some(response) => response,
             None => {
-                let json = annotate(match kind {
-                    ResponseKind::Named(read) => read.evaluate(store)?,
-                    _ => crate::tool_query(store, input)?,
-                });
+                let json = annotate(crate::tool_query(store, input)?);
                 let mut output = crate::w3c::bounded_output::Output::new(self.max_response_bytes());
                 serde_json::to_writer(&mut output, &json)
                     .map_err(|e| crate::Error::Store(e.to_string()))?;
