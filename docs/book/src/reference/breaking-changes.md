@@ -12,7 +12,7 @@ Draft records are incomplete and cannot satisfy release readiness. Doctor produc
 
 **Target platforms:** unknown (draft)
 
-Every pinned relay sends X-Quipu-Shapes: v1 and requires a verified shapes_v1 revision for coverage, whether it uses full-store or scoped credentials. There is no relay-side opt-out. If you upgrade the relay before its source, the relay may apply facts but rejects coverage without a verified revision. Readiness and reads return 503. Only scoped credentials require QUIPU_SCOPED_REPLICATION_ALLOW_SHAPES=true on the upgraded source. Without that grant, the source rejects the scoped stream request with 403. An unscoped &#91;quipu.server.replica&#93; hot standby following /changes is unaffected and needs neither the header nor the grant.
+By default, every pinned relay sends X-Quipu-Shapes: v1 and requires a verified shapes_v1 revision for coverage, whether it uses full-store or scoped credentials. A relay with request_shapes = false under &#91;quipu.server.relay&#93; sends no such header, copies facts only and reports its shapes revision as unknown. If you upgrade the relay before its source, the relay may apply facts but rejects coverage without a verified revision. Readiness and reads return 503. Only scoped credentials require QUIPU_SCOPED_REPLICATION_ALLOW_SHAPES=true on the upgraded source. Without that grant, the source rejects a scoped stream request for shapes with 403. An unscoped &#91;quipu.server.replica&#93; hot standby following /changes is unaffected and needs neither the header nor the grant.
 
 **Source:** `https://github.com/intigraph/quipu/pull/1708`
 
@@ -27,9 +27,9 @@ Operation: managed-source-first-relay-upgrade/v1. Separate admission required.
 **Correction packet:** `not supplied (draft)` — SHA256: unknown.
 
 1. Upgrade the source first for every pinned relay. Existing relays keep working because they do not request shapes.
-2. For scoped credentials only, set QUIPU_SCOPED_REPLICATION_ALLOW_SHAPES=true on the source and restart it. Granting it exposes all shape history, including closed versions, to every follower admitted by that scoped replication profile. Binding a different profile resets the grant.
+2. For scoped credentials only, either set request_shapes = false on the relay, which copies granted facts without shape history, or set QUIPU_SCOPED_REPLICATION_ALLOW_SHAPES=true on the source and restart it. Granting it exposes all shape history, including closed versions, to every follower admitted by that scoped replication profile. Binding a different profile resets the grant.
 3. Upgrade relays in order from upstream to downstream. A relay upgraded first stays unready until its source supports shapes and, for scoped credentials, grants access.
-4. Confirm each upgraded relay reports ready with a shapes_revision before routing reads to it.
+4. Confirm each upgraded relay reports ready with a shapes_revision before routing reads to it. With request_shapes = false, expect ready with a null shapes_revision, and route no reader that requires a revision to it.
 
 ### Prerequisites
 
@@ -39,7 +39,7 @@ Operation: managed-source-first-relay-upgrade/v1. Separate admission required.
 
 ### Validate
 
-- GET /replica/ready on each upgraded relay returns ready with a shapes_revision, and reads carry X-Quipu-Shapes-Revision.
+- GET /replica/ready on each upgraded relay returns ready with a shapes_revision, and reads carry X-Quipu-Shapes-Revision. With request_shapes = false, shapes_revision is null, the header is unknown and a read that requires a revision returns 409.
 - A query sent with a different X-Quipu-Require-Shapes-Revision returns 409 shapes_revision_mismatch.
 - A server.replica hot standby continues to follow its source without configuration changes.
 
@@ -47,7 +47,7 @@ Operation: managed-source-first-relay-upgrade/v1. Separate admission required.
 
 Roll the relays back to their prior release first, then the source. An old relay never sends X-Quipu-Shapes and keeps working against either source.
 
-To revoke scoped access to shape history, unset QUIPU_SCOPED_REPLICATION_ALLOW_SHAPES on the source and restart the source. The running policy retains the grant until restart. After restart, verify that POST /replicate/stream with a valid scoped credential and X-Quipu-Shapes: v1 returns 403. Upgraded relays using scoped credentials stay unready while access is revoked. Rollback cannot recall shape history already replicated.
+To revoke scoped access to shape history, unset QUIPU_SCOPED_REPLICATION_ALLOW_SHAPES on the source and restart the source. The running policy retains the grant until restart. After restart, verify that POST /replicate/stream with a valid scoped credential and X-Quipu-Shapes: v1 returns 403. Upgraded relays that request shapes with scoped credentials stay unready while access is revoked. Rollback cannot recall shape history already replicated.
 
 **Rollback packet:** `not supplied (draft)` — SHA256: unknown.
 

@@ -570,15 +570,26 @@ unknown or expired bound, incomplete bootstrap or a stopped applier returns
 503 with a reason. Rebuild a relay whose stored subscription is missing or
 differs from the configured source, key or graphs before restarting it.
 
-Relays request `X-Quipu-Shapes: v1` on the stream and have no opt-out: a
-relay that cannot verify shapes never answers as current. For graph-scoped
+By default a relay requests `X-Quipu-Shapes: v1` on the stream, and one that
+cannot verify shapes never answers as current. For graph-scoped
 credentials the source refuses this request unless
 the server starts with `QUIPU_SCOPED_REPLICATION_ALLOW_SHAPES=true`. Enable this
 only if **every** admitted follower may read the entire store's shape history,
 including closed versions. Graph grants still apply to all fact data.
 
+To follow a graph-scoped source without that grant, set `request_shapes = false`
+under `[quipu.server.relay]`. The relay then omits the header and copies facts
+only, both when serving and in a finite run. It never claims shape coverage:
+`X-Quipu-Shapes-Revision` is `unknown`, `shapes_revision` on readiness is `null`,
+and any read with `X-Quipu-Require-Shapes-Revision` returns 409
+`shapes_revision_mismatch`. A follower that requests shapes from this relay gets
+no coverage. Reads need signed coverage of every applied fact, otherwise they
+return 503 `coverage_unknown`. The setting widens no grant: the source still
+refuses every graph outside it.
+
 Upgrade the source before every pinned relay, including relays using
-full-store credentials. Only scoped credentials need the grant. To revoke
+full-store credentials, unless the relay sets `request_shapes = false`. Only
+scoped credentials that request shapes need the grant. To revoke
 it, unset the variable, restart the source and verify that a scoped stream
 request with `X-Quipu-Shapes: v1` returns 403.
 A `[quipu.server.replica]` hot standby fed by

@@ -740,8 +740,10 @@ Some settings depend on build features or other options. For example,
 build. It does not flag `server.enabled` or check spelling.
 
 The server ignores many unknown keys, but rejects misplaced or misspelled
-scoped-read settings that resemble the protected profile. Put that profile
-under [`[quipu.server.scoped_reads]`](../reference/scoped-reads.md).
+scoped settings that resemble a protected profile. Put the read profile
+under [`[quipu.server.scoped_reads]`](../reference/scoped-reads.md) and the
+replication profile under
+[`[quipu.server.scoped_replication]`](../reference/rest-api.md#graph-scoped-replication).
 
 ## Priority Order
 
@@ -904,6 +906,8 @@ upstream_store_id = "<the source's store_id>"
 upstream_key = "<the source's stream key, ed25519 public key in hex>"
 graphs = ["urn:graph:board"]
 context_graphs = []
+# Default true. Set false to copy facts without the source's shape history:
+# request_shapes = false
 ```
 
 To follow in the foreground without serving HTTP, use the configured relay
@@ -953,6 +957,11 @@ signed challenge response yields a nonzero exit. The local store is retained.
   `upstream_credential_file`. Keep writer credentials off the relay host.
   Revoke grants on the source to stop delivery on an open stream. Provisioning
   and activation still require operator approval.
+- A graph-scoped source refuses the relay's default request for its store-wide
+  shape history with HTTP 403. Set `request_shapes = false` to copy only the
+  granted facts. The relay then reports its shapes revision as `unknown`, and
+  [reads that require a revision](../reference/rest-api.md#scoped-relay-reads)
+  are refused.
 
 - It accepts writes only from its upstream stream. Every write endpoint except
   `/replicate/*` answers 503 with `reason: relay`. Like a replica, it runs no

@@ -383,6 +383,7 @@ mod registry_tests {
             upstream_key: "00".repeat(32),
             graphs: vec!["urn:graph:fixture".into()],
             context_graphs: vec![],
+            request_shapes: true,
         });
         assert!(super::replication_policy(&incompatible, writer()).is_err());
         incompatible = config.clone();

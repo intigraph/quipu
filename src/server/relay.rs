@@ -48,6 +48,11 @@ pub(crate) trait Upstream: Send + Sync {
     ) -> BoxFuture<'static, Option<BoxStream<'static, String>>>;
     /// Send a freshness challenge on an open session; `true` once accepted.
     fn challenge(&self, session: String, nonce: [u8; 16]) -> BoxFuture<'static, bool>;
+    /// Whether [`Self::open`] asks for the source's shape history. The relay
+    /// requires a verified shapes revision exactly when it does.
+    fn requests_shapes(&self) -> bool {
+        true
+    }
 }
 
 /// What a relay serves and how it follows its upstream.
@@ -85,6 +90,9 @@ impl Relay {
         let scope = quipu::asof_share::scope_digest(&graphs, &context_graphs);
         applier.bind_relay(store, &upstream_store_id, upstream_key_hex, &scope)?;
         applier.trust_stream(upstream_key_hex, &scope);
+        if !upstream.requests_shapes() {
+            applier.follow_facts_only();
+        }
         Ok(Self {
             graphs,
             context_graphs,
@@ -162,17 +170,18 @@ pub(crate) fn open(
     if config.upstream_key.len() != 64 || hex::decode(&config.upstream_key).is_err() {
         return Err("relay upstream_key must be an ed25519 public key in hex".into());
     }
-    let upstream = Arc::new(HttpUpstream::new(
+    let mut upstream = HttpUpstream::new(
         config.upstream_url.clone(),
         config.upstream_credential_file.as_ref().map(PathBuf::from),
-    )?);
+    )?;
+    upstream.request_shapes = config.request_shapes;
     Relay::new(
         store,
         config.graphs.clone(),
         config.context_graphs.clone(),
         config.upstream_store_id.clone(),
         &config.upstream_key,
-        upstream,
+        Arc::new(upstream),
     )
     .map(|mut relay| {
         relay.max_staleness_ms = config.max_staleness_ms;
@@ -360,6 +369,7 @@ impl SseParser {
 pub(crate) struct HttpUpstream {
     url: String,
     credential_file: Option<PathBuf>,
+    pub(crate) request_shapes: bool,
 }
 
 impl HttpUpstream {
@@ -371,17 +381,23 @@ impl HttpUpstream {
         Ok(Self {
             url,
             credential_file,
+            request_shapes: true,
         })
     }
 }
 
 impl Upstream for HttpUpstream {
+    fn requests_shapes(&self) -> bool {
+        self.request_shapes
+    }
+
     fn open(
         &self,
         request: StreamRequest,
     ) -> BoxFuture<'static, Option<BoxStream<'static, String>>> {
         let url = format!("{}/replicate/stream", self.url.trim_end_matches('/'));
         let credential_file = self.credential_file.clone();
+        let request_shapes = self.request_shapes;
         let body = serde_json::json!({
             "graphs": request.graphs, "context_graphs": request.context_graphs,
             "since": request.since, "expected_store_id": request.expected_store_id,
@@ -405,8 +421,11 @@ impl Upstream for HttpUpstream {
                     .timeout_connect(Duration::from_secs(5))
                     .redirects(0)
                     .build()
-                    .post(&url)
-                    .set("X-Quipu-Shapes", "v1")
+                    .post(&url);
+                if request_shapes {
+                    request = request.set("X-Quipu-Shapes", "v1");
+                }
+                request = request
                     .set("X-Quipu-Client", "replica-relay")
                     .set("Content-Type", "application/json");
                 if let Some(header) = credential {
