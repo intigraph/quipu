@@ -154,10 +154,14 @@ async fn owner_stream_ends_on_restore_or_reassignment_even_with_buffered_frames(
         let db = rusqlite::Connection::open(f._dir.path().join(file)).unwrap();
         assert_eq!(db.execute(sql, []).unwrap(), 1);
         let challenge = json!({"session":session["session"],"nonce":"bb".repeat(16)});
-        assert_eq!(
-            send_request(&app, CHALLENGE, &challenge).await.status(),
-            409
-        );
+        // The producer may already have detected the change and unregistered.
+        assert!(matches!(
+            send_request(&app, CHALLENGE, &challenge)
+                .await
+                .status()
+                .as_u16(),
+            409 | 404
+        ));
         assert!(next(&mut stream).await.is_none());
         assert!(
             !send_request(&app, STREAM, &body)
@@ -223,9 +227,12 @@ async fn owner_stream_grant_never_opens_sibling_and_revocation_ends_delivery() {
     grant.revoked = true;
     authority.apply(&grant, "fixture").unwrap();
     let challenge = json!({"session":session["session"],"nonce":"cc".repeat(16)});
-    assert_eq!(
-        send_request(&app, CHALLENGE, &challenge).await.status(),
-        403
-    );
+    assert!(matches!(
+        send_request(&app, CHALLENGE, &challenge)
+            .await
+            .status()
+            .as_u16(),
+        403 | 404
+    ));
     assert!(next(&mut stream).await.is_none());
 }

@@ -1,8 +1,8 @@
 //! `POST /replicate/stream` and `POST /replicate/challenge`: the scoped
 //! replication stream (docs/design/local-sync-mode.md §5) over SSE.
 //!
-//! The request body names the scope as an as-of share does (`graphs`,
-//! `context_graphs`, `expected_store_id`) plus the follower's cursor `since`.
+//! The request names graphs and context graphs, with either a legacy
+//! `expected_store_id` and `since`, or an explicit `owner_cursor`.
 //! It is a POST for the same reason as `/share/asof`: graph IRIs are arbitrary
 //! and do not belong in a query string.
 //!
@@ -53,7 +53,6 @@ pub(crate) enum Request {
 #[cfg(not(unix))]
 type OwnerStream = ();
 #[cfg(unix)]
-
 type OwnerStream = (
     std::sync::Arc<owner::Owner>,
     tokio::sync::watch::Receiver<()>,
@@ -101,7 +100,7 @@ impl Source {
         let boundary = self.boundary.clone();
         #[cfg(unix)]
         if let Some(owner) = &self.owner {
-            return owner.ended(self.store.clone(), boundary).await;
+            return owner.ended(boundary).await;
         }
         let check = move |read: &quipu::Store| boundary.ended_reason(read).map_err(AppError::from);
         if let Some(lane) = &self.store.readers.replication {
@@ -268,23 +267,19 @@ async fn start(
     }
     let producer_access = access.clone();
     let check_all = owner.is_some();
-    #[cfg(unix)]
-    let producer_source = source.clone();
     tokio::spawn(async move {
         let _registered = registered;
         let _slot = slot;
         #[cfg(unix)]
-        if let Some((_, hints)) = owner {
-            owner::produce(producer_source, session, frames, inbox, hints).await;
+        if let Some((owner, hints)) = owner {
+            owner::produce(owner, session, frames, inbox, hints).await;
             return;
         }
-        {
-            produce(store, session, frames, inbox, producer_access, shapes).await;
-        }
+        produce(store, session, frames, inbox, producer_access, shapes).await;
     });
     let output = unfold(
         (received, access, source),
-        |(mut received, access, source)| async move {
+        move |(mut received, access, source)| async move {
             let frame = received.recv().await?;
             if !access.allowed().await {
                 return None;

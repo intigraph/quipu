@@ -4,7 +4,7 @@ use crate::query_endpoint::composed::{
     self, Serving,
     history::{self, Coordinate},
 };
-use quipu::store::graph_owner::{CapturedRead, GraphSetRouter};
+use quipu::store::graph_owner::CapturedRead;
 use std::sync::Arc;
 
 #[derive(serde::Deserialize)]
@@ -44,7 +44,6 @@ impl Owner {
 
     fn read<T>(
         &self,
-        store: &SharedStore,
         work: impl FnOnce(&CapturedRead<'_>) -> quipu::Result<T>,
     ) -> quipu::Result<T> {
         let _guard = self.gate.lock().map_err(|_| denied())?;
@@ -57,7 +56,7 @@ impl Owner {
             .map_err(|_| quipu::Error::CannotVerify("owner reader busy".into()))?;
         let dataset = &self.serving.dataset;
         let names = self.graphs.iter().map(String::as_str).collect::<Vec<_>>();
-        GraphSetRouter::verify_fence(dataset.catalog(), &store.read())?;
+        dataset.verify_replication_fence()?;
         let result = dataset.read_published(&names, deadline, |read| {
             history::validate(&self.pin, &[read.route])?;
             history::check_head(&self.pin, read)?;
@@ -69,13 +68,12 @@ impl Owner {
 
     pub(super) async fn ended(
         self: &Arc<Self>,
-        store: SharedStore,
         boundary: Boundary,
     ) -> Result<Option<&'static str>, AppError> {
         let owner = self.clone();
         crate::admission::read_blocking(move || {
             Ok(owner
-                .read(&store, |read| boundary.ended_reason(read.store))
+                .read(|read| boundary.ended_reason(read.store))
                 .unwrap_or(Some("owner replication boundary unavailable")))
         })
         .await
@@ -98,7 +96,12 @@ pub(super) async fn open(
         return unavailable("owner replication requires graph-set central reads");
     };
     let Some(pin) = request.owner_cursor else {
-        return (StatusCode::BAD_REQUEST,axum::Json(json!({"error":"owner first copy unavailable: resume requires an owner_cursor from a consistent copy of this scope"}))).into_response();
+        let message = "owner first copy unavailable: resume requires an owner_cursor from a consistent copy of this scope";
+        return (
+            StatusCode::BAD_REQUEST,
+            axum::Json(json!({"error":message})),
+        )
+            .into_response();
     };
     let Ok((scope, context)) =
         quipu::asof_share::scope_lists(&request.graphs, &request.context_graphs)
@@ -111,6 +114,7 @@ pub(super) async fn open(
     let Some(id) = session_id() else {
         return unavailable("stream_session_unavailable");
     };
+    let original = crate::auth::request_identity();
     let opened = {
         let store = store.clone();
         let id = id.clone();
@@ -119,8 +123,16 @@ pub(super) async fn open(
             let central = if scoped {
                 None
             } else {
-                let original = composed::authenticate(&serving, &headers)?;
-                Some((headers, original))
+                let original = match original {
+                    Some(identity) => composed::current(&serving, &headers, &identity)?,
+                    None => composed::authenticate(&serving, &headers)?,
+                };
+                let mut credential = axum::http::HeaderMap::new();
+                credential.insert(
+                    axum::http::header::AUTHORIZATION,
+                    headers[axum::http::header::AUTHORIZATION].clone(),
+                );
+                Some((credential, original))
             };
             let owner = Arc::new(Owner {
                 serving,
@@ -153,9 +165,8 @@ pub(super) async fn open(
                 since: owner.pin.local_tx,
                 expected_store_id: owner.pin.store_id.clone(),
             };
-            let opened = owner.read(&store, |read| {
-                Ok(Session::open(read.store, &request, id, identity))
-            })?;
+            let opened =
+                owner.read(|read| Ok(Session::open(read.store, &request, id, identity)))?;
             Ok((owner, hints, opened))
         })
         .await
@@ -182,7 +193,7 @@ pub(super) async fn open(
 }
 
 pub(super) async fn produce(
-    source: Source,
+    owner: Arc<Owner>,
     mut session: Session,
     frames: mpsc::Sender<Frame>,
     mut inbox: mpsc::Receiver<Challenge>,
@@ -191,10 +202,9 @@ pub(super) async fn produce(
     let mut nonce = None;
     let mut heartbeat = false;
     loop {
-        let owner = source.owner.clone().expect("owner producer");
-        let store = source.store.clone();
+        let owner = owner.clone();
         let poll = crate::admission::read_blocking(move || {
-            let page = owner.read(&store, |read| session.poll_owner(read, POLL_TXS, nonce))?;
+            let page = owner.read(|read| session.poll_owner(read, POLL_TXS, nonce))?;
             Ok((session, page))
         })
         .await;
