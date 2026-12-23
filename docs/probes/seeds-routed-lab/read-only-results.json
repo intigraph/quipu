@@ -2,7 +2,7 @@
  "status": "PASS",
  "server": [
   "quipu-server 0.19.28",
-  "git_sha: 118542c0597223ddd0b5a34f77c0e1e219e41f66",
+  "git_sha: ed68e1b77cb2c058b769923643b47b4559444ee2",
   "git_dirty: false"
  ],
  "readers": [
@@ -26,7 +26,7 @@
  "store": {
   "central": {
    "watermark_tx": [4, 4],
-   "rows": [492, 492]
+   "rows": [418, 418]
   },
   "owner": {
    "watermark_tx": [7, 7],
