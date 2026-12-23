@@ -33,6 +33,7 @@ fn explained_shards_observe_branches_without_changing_results() {
                 assert_eq!(phases["fusion"].is_null(), mode != "hybrid");
                 assert_eq!(phases["graph_membership"].is_null(), mode == "keyword");
                 assert!(phases["embedding"].is_null());
+                assert_eq!(phases["reader_acquisition"].is_u64(), graph.is_none());
             }
         }
     }

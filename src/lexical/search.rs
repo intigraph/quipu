@@ -208,7 +208,10 @@ impl Store {
             expr
         };
         let max = self.search_config().keyword_rank_max_documents;
-        let (expr, bound) = rank_bound::select(&self.conn, expr, max)?;
+        let (expr, bound) = match self.rank_batch.borrow().as_ref() {
+            Some(batch) if max != 0 => batch.select(&self.conn, expr, max)?,
+            _ => rank_bound::select(&self.conn, expr, max)?,
+        };
         let Some(expr) = expr else {
             return Ok((Vec::new(), bound));
         };

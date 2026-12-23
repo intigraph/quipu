@@ -6,6 +6,8 @@ mod identity;
 mod parity;
 #[path = "phase_tests.rs"]
 mod phases;
+#[path = "scope_probe.rs"]
+mod scope_probe;
 #[path = "shard_count_tests.rs"]
 mod shard_count;
 

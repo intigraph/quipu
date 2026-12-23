@@ -120,6 +120,7 @@ pub(crate) fn run(
                 let _budget = crate::time::set_request_deadline(Some(deadline));
                 let out: Result<Value> = trace.run(|| {
                     crate::time::check_request_deadline()?;
+                    let acquisition = crate::search_trace::phase(crate::search_trace::Phase::Reader);
                     let mut guard = reader
                         .lock()
                         .map_err(|_| Error::Store("search reader panicked".into()))?;
@@ -139,6 +140,7 @@ pub(crate) fn run(
                     crate::time::check_request_deadline()?;
                     let snapshot = reader.conn.unchecked_transaction()?;
                     let as_of_tx = reader.latest_tx_id()?;
+                    drop(acquisition);
                     let _rank = batch.as_ref().and_then(|b| b.attach(reader));
                     if automatic {
                         prepare_automatic(reader, &mut request)?;

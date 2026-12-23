@@ -141,4 +141,14 @@ pub fn phase(phase: Phase) -> Option<Timer> {
 }
 
 #[cfg(test)]
+pub(crate) fn sample_ms() -> [f64; LABELS.len()] {
+    let accounting = Context::capture().0.unwrap();
+    accounting
+        .seconds
+        .lock()
+        .unwrap()
+        .map(|s| s.unwrap_or_default() * 1000.0)
+}
+
+#[cfg(test)]
 mod tests;
