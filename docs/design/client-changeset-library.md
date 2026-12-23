@@ -16,11 +16,11 @@ the same serializer. Private keys never enter serialized overlay state.
 When this slice landed, master-side base reconstruction, current
 registration/capabilities, three-way admission and atomic idempotent receipts
 were separate work, and the slice exposed no admission method or endpoint.
-That master-side work has since landed as the source-only
+That master-side work has since landed as the native
 `client_changeset::master` library, described in
-[client-master-admission.md](client-master-admission.md). It adds no HTTP or
-MCP endpoint and issues no production grant. A signed proposal is not
-permission.
+[client-master-admission.md](client-master-admission.md). Its
+[remote archive route](client-master-admission.md#remote-archive-promotion)
+accepts only registered mini proposals. A signature alone grants no authority.
 
 This slice supports one explicit complete graph with open valid intervals and
 canonical skolemized terms. Bounded or proposed intervals, multi-graph/context

@@ -49,7 +49,7 @@ one agent owns its single writer.
 | Base | The home store's state of those graphs at one recorded cut, plus a base digest |
 | Owner | One principal: a component or an agent. It is the only writer of the file |
 | Home record | A fork registry entry in the home store that names the file identity, base cut, digest, graph set and pinned shapes revision |
-| Way back | Fork promote (U2) through `merge_core`. There is no other way |
+| Way back | Local merge-back uses fork promote (U2) through `merge_core`. See also [remote archive promotion](client-master-admission.md#remote-archive-promotion) |
 
 What it is **not**:
 
@@ -404,7 +404,6 @@ Quipu.
 | M5: retire | Fence the writer, close the registry entry, verify receipts. Retired forks refuse further merges | A merge after retirement refuses. Home history reads the same with the file deleted |
 | M6: worked example | A generic fixture shaped like the Seeds board set: two forks, both merged, a `card: one` conflict decided, plus B1, B3, B4 and B7 rows | The example passes with no application-specific code. The same fixture with renamed graphs passes too |
 
-Out of scope: a mini-Quipu on another host pushing over HTTP. That is the
-signed-changeset client path of [local sync mode](local-sync-mode.md) §7 and
-§8. Its admission must also land on `merge_core`, and that is that design's
-own work.
+The M1–M6 slices cover the local lifecycle. Separately, the signed client
+path in [local sync mode](local-sync-mode.md) §14.4 supports remote promotion
+of one writable archive member. It cannot carry the M6 multi-member decisions.
