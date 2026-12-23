@@ -29,6 +29,7 @@ pub struct CapturedRead<'a> {
 pub struct OwnerSnapshot {
     store: Store,
     published_tx: i64,
+    since: crate::asof_share::PinnedSince,
 }
 
 impl OwnerSnapshot {
@@ -43,6 +44,9 @@ impl OwnerSnapshot {
         read.store.share_admission_with(&mut store)?;
         store.adopt_read_config_from(read.store);
         store.apply_memory_allocation(allocation)?;
+        // Before the first read pins the WAL, so the copy's ceilings count
+        // the whole time this snapshot is open.
+        let since = crate::asof_share::PinnedSince::now(&store)?;
         store.conn.execute_batch("BEGIN")?;
         Owner::check_identity(read.route, &store)?;
         if store.latest_tx_id()? != read.local_tx {
@@ -51,7 +55,13 @@ impl OwnerSnapshot {
         Ok(Self {
             store,
             published_tx: read.published_tx,
+            since,
         })
+    }
+
+    /// The baselines of the copy's time and WAL ceilings.
+    pub(crate) fn pinned_since(&self) -> &crate::asof_share::PinnedSince {
+        &self.since
     }
 
     /// The connection, inside the snapshot.

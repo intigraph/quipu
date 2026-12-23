@@ -622,7 +622,7 @@ fn apply(
 #[test]
 fn owner_copy_hides_an_unpublished_apply_and_the_stream_continues_it() {
     use crate::applier::{Applier, live_digest};
-    use crate::asof_share::{Limits, Request, cut_owner_with_control};
+    use crate::asof_share::{Limits, OwnerSpool, Request, cut_owner_with_control};
     use crate::replicate_source::{Session, StreamRequest};
     use ring::signature::Ed25519KeyPair;
     let cut = crashed_at(CrashPoint::AfterApply(1));
@@ -648,7 +648,7 @@ fn owner_copy_hides_an_unpublished_apply_and_the_stream_continues_it() {
             expected_store_id: route.store_id.clone(),
             destination: Default::default(),
         },
-        spool.path(),
+        &OwnerSpool::open(spool.path(), &Limits::default()).unwrap(),
         &Limits::default(),
         |seen| {
             if seen == 0 {
@@ -724,4 +724,96 @@ fn owner_copy_hides_an_unpublished_apply_and_the_stream_continues_it() {
     );
     apply(&mut replica, frames.into_iter().map(|f| (f.event, f.data)));
     assert_eq!(live_digest(&replica.0), owner_facts);
+}
+
+/// Write to beta's file until its WAL has grown by at least `bytes`.
+fn grow_wal(root: &Path, bytes: u64) {
+    let wal = || std::fs::metadata(root.join("beta.db-wal")).map_or(0, |meta| meta.len());
+    let other = rusqlite::Connection::open(root.join("beta.db")).unwrap();
+    other
+        .execute_batch("CREATE TABLE IF NOT EXISTS wal_filler (bytes BLOB)")
+        .unwrap();
+    let start = wal();
+    while wal() - start < bytes {
+        other
+            .execute("INSERT INTO wal_filler VALUES (zeroblob(65536))", [])
+            .unwrap();
+    }
+}
+
+/// Pin beta, run `before`, then take a cut under `limits` that runs `inside`
+/// once it reads. The abort must leave no spool and no snapshot.
+fn aborted_owner_copy(
+    limits: &crate::asof_share::Limits,
+    before: impl FnOnce(&Path),
+    inside: impl Fn(&Path),
+) -> crate::asof_share::AbortReason {
+    use crate::asof_share::{CutError, OwnerSpool, Request, cut_owner_with_control};
+    let cut = fixture();
+    let dir = tempfile::tempdir().unwrap();
+    let spool = OwnerSpool::open(dir.path(), limits).unwrap();
+    let snapshot = cut
+        .dataset
+        .snapshot_published(&[B_DATA], deadline(), cut.admission.allocation())
+        .unwrap();
+    let request = Request {
+        graphs: vec![B_DATA.into()],
+        context_graphs: vec![],
+        tx: None,
+        expected_store_id: snapshot.store().store_id().unwrap(),
+        destination: Default::default(),
+    };
+    before(&cut.root);
+    let result = cut_owner_with_control(snapshot, &request, &spool, limits, |seen| {
+        if seen == 0 {
+            inside(&cut.root);
+        }
+        Ok(())
+    });
+    assert!(std::fs::read_dir(dir.path()).unwrap().next().is_none());
+    let other = rusqlite::Connection::open(cut.root.join("beta.db")).unwrap();
+    let busy: i64 = other
+        .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(busy, 0, "the abort must release the snapshot");
+    match result {
+        Err(CutError::Aborted(reason)) => reason,
+        other => panic!("expected an abort, got {other:?}"),
+    }
+}
+
+/// Time the snapshot was open before the cut began counts, alone and added to
+/// the cut's own time.
+#[test]
+fn owner_copy_time_ceiling_counts_from_the_pin() {
+    use std::{thread::sleep, time::Duration};
+    let limits = crate::asof_share::Limits {
+        read_timeout: Duration::from_secs(1),
+        ..Default::default()
+    };
+    let pause = |millis| move |_: &Path| sleep(Duration::from_millis(millis));
+    for (before, inside) in [(1100, 0), (700, 400)] {
+        assert_eq!(
+            aborted_owner_copy(&limits, pause(before), pause(inside)),
+            crate::asof_share::AbortReason::TimeCeiling
+        );
+    }
+}
+
+/// WAL written after the pin and before the cut began counts, alone and added
+/// to what is written during the cut.
+#[test]
+fn owner_copy_wal_ceiling_counts_from_the_pin() {
+    const MIB: u64 = 1024 * 1024;
+    let limits = crate::asof_share::Limits {
+        wal_growth_max_bytes: 2 * MIB,
+        ..Default::default()
+    };
+    let grow = |bytes| move |root: &Path| grow_wal(root, bytes);
+    for (before, inside) in [(3 * MIB, 0), (3 * MIB / 2, MIB)] {
+        assert_eq!(
+            aborted_owner_copy(&limits, grow(before), grow(inside)),
+            crate::asof_share::AbortReason::WalCeiling
+        );
+    }
 }

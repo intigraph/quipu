@@ -156,6 +156,11 @@ impl Owner {
         limits: &quipu::asof_share::Limits,
     ) -> quipu::Result<Result<(Self, quipu::asof_share::Cut), CutError>> {
         self.authorize()?;
+        // Before the snapshot, so that listing the spool never pins the WAL.
+        let spool = match quipu::asof_share::OwnerSpool::open(spool, limits) {
+            Ok(spool) => spool,
+            Err(error) => return Ok(Err(error)),
+        };
         let permit = self.reserve()?;
         let dataset = &self.serving.dataset;
         dataset.verify_replication_fence()?;
@@ -165,7 +170,7 @@ impl Owner {
             Instant::now() + self.serving.timeout,
             self.serving.admission.allocation(),
         )?;
-        let cut = quipu::asof_share::cut_owner(snapshot, request, spool, limits);
+        let cut = quipu::asof_share::cut_owner(snapshot, request, &spool, limits);
         drop(permit);
         let cut = match cut {
             Ok(cut) => cut,

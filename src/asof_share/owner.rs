@@ -2,10 +2,29 @@
 
 use std::path::Path;
 
-use super::support::frozen_pack;
+use super::support::{frozen_pack, spool_allowance};
 use super::{Cut, CutError, Limits, Request, cut_at, invalid};
 use crate::Result;
 use crate::store::graph_owner::OwnerSnapshot;
+
+/// The spool of one owner cut, with its disk allowance fixed. Open it before
+/// the owner's snapshot: listing the directory must not extend the time in
+/// which that snapshot pins the WAL.
+#[derive(Debug)]
+pub struct OwnerSpool<'a> {
+    dir: &'a Path,
+    allowance: u64,
+}
+
+impl<'a> OwnerSpool<'a> {
+    /// # Errors
+    ///
+    /// [`CutError::Aborted`] when the quota or the free disk leaves nothing.
+    pub fn open(dir: &'a Path, limits: &Limits) -> std::result::Result<Self, CutError> {
+        let allowance = spool_allowance(dir, limits)?;
+        Ok(Self { dir, allowance })
+    }
+}
 
 /// Take a cut from one published snapshot of a routed owner.
 ///
@@ -13,7 +32,9 @@ use crate::store::graph_owner::OwnerSnapshot;
 /// log epoch and published local transaction: the three values an owner stream
 /// resumes from. A transaction the owner has applied but not published is not
 /// in the cut, and `source_head_tx` does not disclose it. Every ceiling of
-/// [`super::cut`] applies. The snapshot ends with the scan, on every path.
+/// [`super::cut`] applies, and the time and WAL ceilings count from the moment
+/// the snapshot was pinned, not from this call. The snapshot ends with the
+/// scan, on every path.
 ///
 /// # Errors
 ///
@@ -23,17 +44,17 @@ use crate::store::graph_owner::OwnerSnapshot;
 pub fn cut_owner(
     snapshot: OwnerSnapshot,
     request: &Request,
-    spool_dir: &Path,
+    spool: &OwnerSpool<'_>,
     limits: &Limits,
 ) -> std::result::Result<Cut, CutError> {
-    cut_owner_with_control(snapshot, request, spool_dir, limits, |_| Ok(()))
+    cut_owner_with_control(snapshot, request, spool, limits, |_| Ok(()))
 }
 
 /// [`cut_owner`] with the test hook of [`super::cut_with_control`].
 pub(crate) fn cut_owner_with_control(
     snapshot: OwnerSnapshot,
     request: &Request,
-    spool_dir: &Path,
+    spool: &OwnerSpool<'_>,
     limits: &Limits,
     during: impl FnMut(usize) -> Result<()>,
 ) -> std::result::Result<Cut, CutError> {
@@ -48,8 +69,12 @@ pub(crate) fn cut_owner_with_control(
             )));
         }
     }
-    let published = Some(snapshot.published_tx());
-    let cut = cut_at(store, request, spool_dir, limits, published, during);
+    let pinned = (
+        snapshot.published_tx(),
+        snapshot.pinned_since().clone(),
+        spool.allowance,
+    );
+    let cut = cut_at(store, request, spool.dir, limits, Some(pinned), during);
     // A cut that stopped early leaves the snapshot open: close it here.
     drop(snapshot);
     cut

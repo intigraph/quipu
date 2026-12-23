@@ -15,7 +15,7 @@ use std::collections::BTreeMap;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::AtomicU8;
 use std::time::{Duration, Instant};
 
 use rusqlite::{OptionalExtension as _, params};
@@ -239,34 +239,42 @@ pub(crate) fn cut_with_control(
     cut_at(store, request, spool_dir, limits, None, during)
 }
 
-/// [`cut_with_control`]. `published` is the head of a snapshot the caller has
-/// already opened on `store`: the cut reads that snapshot at that head and
-/// ends it after the scan, and never looks past it.
+/// A snapshot the caller has already opened: its published head, when it was
+/// pinned, and the disk allowance fixed before that.
+type Pinned = (i64, PinnedSince, u64);
+
+/// [`cut_with_control`]. With `pinned`, the cut reads the snapshot already open
+/// on `store` at its published head, ends it after the scan, and never looks
+/// past it.
 fn cut_at(
     store: &Store,
     request: &Request,
     spool_dir: &Path,
     limits: &Limits,
-    published: Option<i64>,
+    pinned: Option<Pinned>,
+    during: impl FnMut(usize) -> Result<()>,
+) -> std::result::Result<Cut, CutError> {
+    // Set by the progress handler: which ceiling interrupted a SQLite step.
+    let hit = Arc::new(AtomicU8::new(0));
+    cut_read(store, request, spool_dir, limits, pinned, during, &hit)
+        .map_err(|error| ceiling_hit(&hit).map_or(error, CutError::Aborted))
+}
+
+/// [`cut_at`], reporting an interrupted step as the SQLite error it caused.
+fn cut_read(
+    store: &Store,
+    request: &Request,
+    spool_dir: &Path,
+    limits: &Limits,
+    pinned: Option<Pinned>,
     mut during: impl FnMut(usize) -> Result<()>,
+    hit: &Arc<AtomicU8>,
 ) -> std::result::Result<Cut, CutError> {
     let (scope, context) = scope_lists(&request.graphs, &request.context_graphs)?;
-    std::fs::create_dir_all(spool_dir)?;
-    // The cut's disk allowance, fixed before the transaction opens: what the
-    // quota leaves after every spool, run and cache already in the directory,
-    // and never more than the free disk above the floor. One read phase runs
-    // at a time, so no other cut is drawing on it. Parts and sorted runs are
-    // charged against it BEFORE they are written. With no allowance the cut is
-    // refused here and never pins the WAL.
-    let allowance = limits
-        .spool_quota_bytes
-        .saturating_sub(spool_usage(spool_dir)?)
-        .min(free_bytes(spool_dir).map_or(u64::MAX, |free| {
-            free.saturating_sub(limits.disk_floor_bytes)
-        }));
-    if allowance == 0 {
-        return Err(CutError::Aborted(AbortReason::SpoolQuota));
-    }
+    let (published, since, allowance) = match pinned {
+        Some((head, since, allowance)) => (Some(head), Some(since), allowance),
+        None => (None, None, spool_allowance(spool_dir, limits)?),
+    };
 
     // Resolution stays composed, so an attached id a row names still
     // resolves; graphs contributed by an attachment are refused below.
@@ -283,21 +291,13 @@ fn cut_at(
     }
 
     let _main = store.scope_composition(false);
-    let started = Instant::now();
-    let wal = wal_path(store)?;
-    let wal_start = wal_len(wal.as_deref());
+    // The ceilings count from the pin, so a snapshot the caller opened earlier
+    // brings its own baselines.
+    let since = since.map_or_else(|| PinnedSince::now(store), Ok)?;
     // The record-count checks below cannot interrupt one slow SQLite step, so
     // the same ceilings also run inside SQLite, every PROGRESS_STRIDE VM steps.
-    // An interrupted step fails, and `interrupted` says which ceiling did it.
-    let interrupted = Arc::new(AtomicU8::new(0));
-    let _guard = ReadPhaseGuard::install(
-        store,
-        started,
-        limits,
-        wal.clone(),
-        wal_start,
-        Arc::clone(&interrupted),
-    )?;
+    // An interrupted step fails, and `hit` says which ceiling did it.
+    let _guard = ReadPhaseGuard::install(store, &since, limits, Arc::clone(hit))?;
     let mut read = match published {
         Some(_) => None,
         None => Some(store.conn.unchecked_transaction()?),
@@ -530,11 +530,11 @@ fn cut_at(
                     largest.spill(charge)?;
                     // A spill sorts and writes at most one run while the snapshot
                     // is held; the ceilings are checked again after it.
-                    check_ceilings(started, limits, wal.as_deref(), wal_start)?;
+                    since.check(limits)?;
                 }
                 lap(&mut profile.digest);
                 if total.is_multiple_of(CHECK_EVERY) {
-                    check_ceilings(started, limits, wal.as_deref(), wal_start)?;
+                    since.check(limits)?;
                     during(total)?;
                 }
                 lap(&mut profile.other);
@@ -542,7 +542,7 @@ fn cut_at(
         }
         // The last word before a manifest exists: a cut of any size, even an
         // empty one, ends its read inside the ceilings or is aborted.
-        check_ceilings(started, limits, wal.as_deref(), wal_start)?;
+        since.check(limits)?;
         // The scan is the only part that needs the snapshot. Close the read
         // transaction now, so merging digest runs and writing the last part
         // never pin the WAL, however long they take.
@@ -550,7 +550,7 @@ fn cut_at(
         if published.is_some() {
             store.conn.execute_batch("ROLLBACK")?;
         }
-        read_phase = Some(started.elapsed());
+        read_phase = Some(since.elapsed());
         during(AFTER_READ)?;
         let finishing = Instant::now();
         for (_, (iri, digest, records)) in digests {
@@ -583,16 +583,12 @@ fn cut_at(
     // ends the pinned window, success or not.
     drop(read);
     drop(_guard);
-    let read_phase = read_phase.unwrap_or_else(|| started.elapsed());
+    let read_phase = read_phase.unwrap_or_else(|| since.elapsed());
     let (graphs, parts, profile) = match written {
         Ok(done) => done,
         Err(error) => {
             let _ = std::fs::remove_file(&spool);
-            return Err(match interrupted.load(Ordering::Acquire) {
-                1 => CutError::Aborted(AbortReason::TimeCeiling),
-                2 => CutError::Aborted(AbortReason::WalCeiling),
-                _ => error,
-            });
+            return Err(error);
         }
     };
 
@@ -641,17 +637,17 @@ fn cut_at(
 #[cfg(unix)]
 #[path = "asof_share/owner.rs"]
 mod owner;
-#[cfg(unix)]
-pub use owner::cut_owner;
 #[cfg(all(unix, test))]
 pub(crate) use owner::cut_owner_with_control;
+#[cfg(unix)]
+pub use owner::{OwnerSpool, cut_owner};
 
 #[path = "asof_share/support.rs"]
 mod support;
-pub(crate) use support::{AssertRecord, ReadPhaseGuard, shapes_hash};
+pub(crate) use support::{AssertRecord, PinnedSince, ReadPhaseGuard, shapes_hash};
 use support::{
-    FrozenPack, GraphDigest, TxMeta, carried_declarations, check_ceilings, free_bytes,
-    frozen_member, frozen_pack, has_declarations, scan_plan, spool_usage, wal_len, wal_path,
+    FrozenPack, GraphDigest, TxMeta, carried_declarations, ceiling_hit, frozen_member, frozen_pack,
+    has_declarations, scan_plan, spool_allowance,
 };
 
 #[cfg(test)]

@@ -35,7 +35,7 @@ mod unix {
 
     use quipu::{
         Store,
-        asof_share::{Limits, Request, cut_owner},
+        asof_share::{Limits, OwnerSpool, Request, cut_owner},
         graph_catalog::{Budget, GraphSet, GraphSetCatalog, Route},
         memory_budget::MemoryAllocation,
         schema::ROOT_GRAPH_IRI,
@@ -186,6 +186,10 @@ mod unix {
         let (router, dataset) = dataset(&root, facts, items, memory)?;
         let file = std::fs::metadata(root.join("board.db"))?.len();
 
+        let limits = Limits::default();
+        let spool_dir = root.join("spool");
+        let spool = OwnerSpool::open(&spool_dir, &limits)
+            .map_err(|error| format!("no room for the spool: {error:?}"))?;
         let deadline = Instant::now() + Duration::from_secs(10);
         let opening = Instant::now();
         let snapshot = dataset.snapshot_published(&[BOARD], deadline, memory)?;
@@ -201,7 +205,6 @@ mod unix {
         let _ = std::fs::write("/proc/self/clear_refs", "5");
         let before = status_mib("VmRSS:");
         let done = AtomicBool::new(false);
-        let spool = root.join("spool");
         let started = Instant::now();
         let (cut, commits) = std::thread::scope(|scope| {
             let writer = scope.spawn(|| {
@@ -222,7 +225,7 @@ mod unix {
                 }
                 commits
             });
-            let cut = cut_owner(snapshot, &request, &spool, &Limits::default());
+            let cut = cut_owner(snapshot, &request, &spool, &limits);
             done.store(true, Ordering::Release);
             (cut, writer.join().expect("writer"))
         });
@@ -232,7 +235,6 @@ mod unix {
         let peak = status_mib("VmHWM:");
         let spooled = std::fs::metadata(&cut.spool)?.len();
         let mib = |bytes: u64| bytes / (1 << 20);
-        let limits = Limits::default();
         println!(
             "profile: {}\nowner file: {} MiB\nrecords: {}\nparts: {}\n\
              snapshot opened under the commit fence: {:.1} ms\n\

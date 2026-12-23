@@ -5001,7 +5001,8 @@ the first transaction after the copy.
   the response is refused, or it ends without its commit frame. Discard an
   incomplete copy and request a new one.
 - The ceilings, the spool quota and the single read phase are those of the
-  store cut. The read phase also holds one of the configured concurrent central
+  store cut. The time and WAL ceilings count from the moment the source pins
+  the owner's snapshot. The read phase also holds one of the configured concurrent central
   reads, because it uses that read's reserved connection. With a concurrency of
   1, other central reads wait or time out until it ends. The owner's own
   readers and its writer stay free. 429 with `Retry-After` means that no

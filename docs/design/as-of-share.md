@@ -336,6 +336,10 @@ these notes govern.
   unchanged: `source` and `watermark_tx` are the owner's identity and
   published local transaction, and `source_head_tx` equals `watermark_tx` so
   that it does not disclose an unpublished head.
+  The time and WAL baselines are taken just before that snapshot is pinned and
+  travel with it, so both ceilings and the reported read phase count the whole
+  pinned interval, including the part before the scan is set up. The disk
+  allowance is fixed before the snapshot opens.
   `examples/owner_copy_budget.rs` measures it on synthetic data under the
   default limits. Release build, a 2,000,000-fact board beside a
   500,000-fact sibling graph, 200 facts in each transaction, a 2.1 GiB owner
