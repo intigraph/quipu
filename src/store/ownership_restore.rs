@@ -4,14 +4,20 @@
 //! cannot grant exclusivity. A snapshot of an enforced store therefore needs
 //! an explicit independent-recovery choice. That choice lifts only this
 //! refusal: enrolled, retired and incomplete sources refuse either way.
-use super::{Store, failure, marked_on};
+#[cfg(not(target_arch = "wasm32"))]
+use super::marked_on;
+use super::{Store, failure};
 use crate::error::Result;
+#[cfg(not(target_arch = "wasm32"))]
 use rusqlite::{Connection, OpenFlags};
+#[cfg(not(target_arch = "wasm32"))]
 use std::fs;
+#[cfg(not(target_arch = "wasm32"))]
 use std::path::Path;
 
 /// Refuse a marked database unless its adoption is complete and the operator
 /// chose independent recovery. An unmarked legacy database passes.
+#[cfg(not(target_arch = "wasm32"))]
 fn admit(conn: &Connection, independent: bool) -> Result<()> {
     if !marked_on(conn)? {
         return Ok(());
@@ -41,6 +47,7 @@ fn admit(conn: &Connection, independent: bool) -> Result<()> {
 /// and judged in a staging directory, then published without replacing
 /// anything. Cleanup only ever removes that staging directory. It is owner-only
 /// on Unix; elsewhere it has the platform's default access for the parent.
+#[cfg(not(target_arch = "wasm32"))]
 fn restore(
     source: &str,
     destination: &str,
@@ -91,6 +98,20 @@ fn restore(
         .persist_noclobber(&target)
         .map_err(failure)?;
     Store::bind_snapshot(destination)
+}
+
+/// Staging needs a native filesystem, so a wasm build refuses every restore.
+#[cfg(target_arch = "wasm32")]
+fn restore(
+    _source: &str,
+    _destination: &str,
+    _independent: bool,
+    _after_check: impl FnOnce(),
+    _before_publish: impl FnOnce(),
+) -> Result<String> {
+    Err(failure(
+        "restore is unavailable in wasm32: it requires a native filesystem",
+    ))
 }
 
 impl Store {
