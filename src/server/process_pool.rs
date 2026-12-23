@@ -241,7 +241,12 @@ async fn proxy(State(routing): State<Arc<Routing>>, req: Request, next: Next) ->
         );
         return response;
     }
-    if !routed(req.uri().path(), req.method().as_str()) {
+    if req
+        .extensions()
+        .get::<super::protection::SplitAsk>()
+        .is_some()
+        || !routed(req.uri().path(), req.method().as_str())
+    {
         return next.run(req).await;
     }
     use crate::resolve_profile::{self, Phase};

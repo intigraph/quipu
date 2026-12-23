@@ -2,7 +2,7 @@ use super::*;
 
 const QUERY: &str = "SELECT ?o WHERE { GRAPH <urn:app> { <urn:s> <urn:p> ?o } }";
 
-fn app(state: &SharedStore, split: bool) -> Router {
+pub(super) fn app(state: &SharedStore, split: bool) -> Router {
     crate::protected_app(
         crate::api_routes(),
         &crate::process_pool::in_process(),
@@ -10,13 +10,10 @@ fn app(state: &SharedStore, split: bool) -> Router {
         None,
         state.clone(),
         crate::auth_guard::Config {
-            auth_policy: quipu::http_auth::BearerPolicy::new(
-                None,
-                None,
-                None,
-                quipu::time::epoch_secs(),
-            )
-            .unwrap(),
+            auth_policy: state.central_reads.get().map_or_else(
+                || crate::auth::bearer_policy(&Default::default()),
+                |s| crate::auth::bearer_policy(&s.auth),
+            ),
             session_keys: Default::default(),
             attest_store: state.clone(),
             replica_config: None,
@@ -82,7 +79,9 @@ async fn local_reader_split_ask_has_populated_owner_alternative() {
         serde_json::from_slice::<JsonValue>(&bytes).unwrap()["rows"],
         before["rows"]
     );
-    refused(&app(&f.state, true), "/ask", input).await;
+    let (status, denied) = call(&app(&f.state, true), "/ask", input).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{denied}");
+    assert!(denied.get("rows").is_none());
 }
 
 async fn refused(app: &Router, path: &str, input: JsonValue) {

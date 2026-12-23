@@ -27,7 +27,9 @@ use crate::error::{Error, Result};
 use crate::sparql;
 use crate::store::Store;
 
-use super::value_to_json;
+use observed::rows;
+#[cfg(unix)]
+pub mod split;
 
 /// The kind of a named-query parameter — drives validation and escaping.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -474,31 +476,7 @@ fn ask(store: &Store, input: &JsonValue) -> Result<JsonValue> {
     let ctx = scope::resolve(store, input, dataset.as_deref())?;
     let result = sparql::query_temporal(store, &sparql, &ctx)?;
 
-    let columns: Vec<String> = result.variables().to_vec();
-    let rows: Vec<JsonValue> = result
-        .rows()
-        .iter()
-        .map(|binding| {
-            let obj: serde_json::Map<String, JsonValue> = columns
-                .iter()
-                .filter_map(|var| {
-                    binding
-                        .get(var)
-                        .map(|val| (var.clone(), value_to_json(store, val)))
-                })
-                .collect();
-            JsonValue::Object(obj)
-        })
-        .collect();
-
-    Ok(serde_json::json!({
-        "query": name,
-        "sparql": sparql,
-        "columns": columns,
-        "rows": rows,
-        "count": rows.len(),
-        "truncated": false,
-    }))
+    Ok(rows(store, name, &sparql, &result))
 }
 
 #[cfg(test)]
