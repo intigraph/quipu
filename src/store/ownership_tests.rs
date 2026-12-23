@@ -20,7 +20,10 @@ fn ownership_respace_requires_adoption_at_the_output_path() {
     std::fs::rename(&staged, &owner).unwrap();
     let path = owner.to_str().unwrap();
     let error = Store::adopt(path).unwrap_err();
-    assert!(error.to_string().contains("unverified placement"), "{error}");
+    assert!(
+        error.to_string().contains("unverified placement"),
+        "{error}"
+    );
 
     std::fs::rename(&owner, &staged).unwrap();
     super::respace::respace_file(&source, &owner, 3).unwrap();
