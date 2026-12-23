@@ -2543,10 +2543,10 @@ index and a query embedding. A graph without vectors can therefore contribute
 keyword hits. The query is embedded once and shared across shards.
 Across shards, reciprocal rank fusion deduplicates graph plus full entity IRI.
 The same IRI in different graphs remains separate evidence; one graph cannot
-lend its admission or score to another graph's text. Normalized shard scores
-break rank ties; final ties sort by IRI then graph. Hits carry a `provenance`
-array with graph/store, original score, local rank and normalized score. The
-merged `score` is an RRF score; raw `similarity` remains cosine evidence.
+lend its admission or score to another graph's text. Hits carry a `provenance`
+array with graph/store, original score, local rank and normalized score.
+Normalization is diagnostic only. The merged `score` is an RRF score, while
+raw `similarity` remains cosine evidence.
 Context admission uses the underlying evidence after merging, and reports
 `context.coverage_partial`. Shard coverage retains backend readiness metadata.
 
@@ -2609,10 +2609,23 @@ get semantic search if the configured mode is `hybrid`. Under the default
 is available, and keyword search otherwise. Explicit hybrid requests are
 refused while disabled. Fusion creates no additional persisted index.
 
-When a search fans out over several graphs, the outer merge re-ranks every
-shard's results with reciprocal rank fusion. The final `score` is that RRF
-score, even for a pure keyword or semantic leg; each hit's `provenance` keeps
-the shard's original score.
+When several graphs respond, the merge pools only the rows already returned
+by each shard. It orders semantic matches by decreasing cosine from the shared
+model. Graphs in one SQLite file share the same FTS5 corpus and BM25 statistics,
+so keyword matches sort by increasing `bm25` (more negative is better).
+Attached files can have different document frequencies and average lengths.
+Across files, or with literal fallback, the merge instead ranks returned text
+by the number of distinct query tokens matched, then favors shorter text for
+equal nonzero counts. Tokens are lowercase alphanumeric runs. This approximation
+cannot recover matches in fields missing from the returned text.
+
+Equal values share a global rank (1, 1, 3). A pure leg scores
+`1 / (rrf_k + rank)`. Hybrid search combines global ranks with weight `alpha`
+for semantic and `1 - alpha` for keyword. A missing leg contributes zero.
+This outer RRF applies even when local candidate selection uses weighted fusion.
+Ties favor the better semantic rank, then keyword rank, then entity IRI and graph.
+One responding graph retains its local order. The shard's original score stays
+in `evidence_score` and `provenance`.
 
 #### Keyword index
 
