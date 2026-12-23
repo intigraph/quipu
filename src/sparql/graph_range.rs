@@ -158,8 +158,9 @@ impl Walk<'_> {
             GP::Distinct { inner } | GP::Reduced { inner } => self.pattern(inner, limit),
             GP::Slice { inner, .. } => self.pattern(inner, None),
             GP::Bgp { .. } | GP::Path { .. } | GP::Values { .. } => {}
-            // SERVICE and algebra this module does not know prove nothing.
-            _ => self.range.unbounded = true,
+            GP::Service { .. } => self.range.unbounded = true,
+            #[cfg(feature = "shacl")]
+            GP::Lateral { .. } => self.range.unbounded = true,
         }
     }
 

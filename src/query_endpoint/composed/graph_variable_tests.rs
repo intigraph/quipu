@@ -614,7 +614,7 @@ async fn names_that_hide_a_routed_graph_refuse() {
                 axum::Json(input.clone()),
             )
         };
-        let single = ask(&f.single).await.ok().expect("one store answers").0;
+        let single = ask(&f.single).await.expect("one store answers").0;
         assert_eq!(single["count"], rows, "fixture: {name}: {single}");
         match ask(&f.split).await {
             Ok(split) => {
