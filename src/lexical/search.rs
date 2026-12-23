@@ -339,6 +339,7 @@ impl Store {
         } else {
             stmt.query(params![expr, valid_at, graph_json])?
         };
+        crate::metrics::search_shards::fanout::scan(split);
         #[cfg(test)]
         shared::counts::record(self.conn.path().unwrap_or_default(), split);
 

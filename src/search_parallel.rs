@@ -6,6 +6,7 @@ use std::time::Duration;
 use rusqlite::OptionalExtension;
 use serde_json::{Value, json};
 
+use crate::metrics::search_shards::fanout;
 use crate::search_graph_scope::GraphScope;
 use crate::{Error, Result, Store};
 
@@ -141,7 +142,8 @@ pub(crate) fn run(
                     let snapshot = reader.conn.unchecked_transaction()?;
                     let as_of_tx = reader.latest_tx_id()?;
                     drop(acquisition);
-                    let _rank = batch.as_ref().and_then(|b| b.attach(reader));
+                    let rank = batch.as_ref().and_then(|b| b.attach(reader));
+                    let _scans = batch.as_ref().map(|_| fanout::worker(rank.is_some()));
                     if automatic {
                         prepare_automatic(reader, &mut request)?;
                     }
@@ -240,6 +242,7 @@ pub(crate) fn run(
     }
     coverage.extend(pending.values().map(|s| status(s, "timeout", None)));
     for entry in &mut coverage {
+        fanout::outcome(entry["status"].as_str().unwrap_or_default());
         traces[&(
             entry["store"].as_str().expect("shard store").to_owned(),
             entry["graph"].as_str().expect("shard graph").to_owned(),

@@ -3728,6 +3728,31 @@ histogram_quantile(0.99,
 sum by (shards) (increase(quipu_search_request_duration_seconds_count[1h]))
 ```
 
+Three process-wide counters show whether a multi-graph search was complete and
+whether its graphs shared one lexical ranking scan. A search can return HTTP
+200 with graphs missing.
+
+- `quipu_search_graph_outcomes_total{outcome}`: each planned graph's final
+  status, `complete`, `timeout`, `capacity`, `busy`, `unavailable` or `error`.
+  Searches planned for one graph, or refused for invalid input, are not counted.
+- `quipu_search_rank_attachments_total{result}`: eligible graph workers that
+  `attached` to the request's shared scan or were `refused`. A refused worker
+  ranks independently. Refusal means that the database changed after the
+  request started, or that the worker could not verify that it had not.
+- `quipu_search_rank_scans_total{kind}`: `shared` and `independent` ranking
+  scans started by those workers. One shared scan serves many graphs, while
+  each independent scan serves one.
+
+Historical and semantic searches do not add ranking scans. With read processes
+enabled, these counters stay in the worker process that ran the search. No
+graph, caller or query text becomes a label.
+
+```promql
+sum by (outcome) (increase(quipu_search_graph_outcomes_total[1h]))
+
+sum by (kind) (increase(quipu_search_rank_scans_total[1h]))
+```
+
 Resolution label-cache counters distinguish full scans from snapshot reuse:
 
 - `quipu_resolution_label_index_total{outcome}`: `hit`, `catch_up`,
