@@ -2521,7 +2521,10 @@ Per-shard retrieval details remain in coverage and hit provenance.
 
 With `explain: true`, each coverage entry also includes `phase_ms`: completed
 semantic, lexical and fusion work, graph-membership preparation, and SQLite
-scan/decode/scoring, sort and survivor metadata durations. These observations
+scan/decode/scoring, sort and survivor metadata durations. For parallel workers,
+`reader_acquisition` measures locking, opening or reusing the reader, configuring
+it and pinning its snapshot. It excludes time before dispatch while all slots
+are occupied. The single-graph path leaves this field null. These observations
 belong to that shard's thread, including completed phases from a failed or
 timed-out shard. A phase that did not finish before the coverage snapshot, or
 was not executed, is `null`; zero means it completed in less than one millisecond.

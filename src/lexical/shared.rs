@@ -29,7 +29,16 @@ pub(super) struct Key {
     pub max: usize,
 }
 
+type Selection = (Option<String>, Option<super::KeywordBound>);
+
+struct RankSelection {
+    expr: String,
+    max: usize,
+    result: Selection,
+}
+
 pub(crate) struct Batch {
+    selection: Mutex<Option<RankSelection>>,
     observer: Mutex<Connection>,
     version: i64,
     graphs: Vec<i64>,
@@ -76,6 +85,7 @@ impl Batch {
             version: version(&conn).ok()?,
             observer: Mutex::new(conn),
             graphs: graphs.to_vec(),
+            selection: Mutex::new(None),
             completed: Mutex::new(None),
         }))
     }
@@ -97,6 +107,28 @@ impl Batch {
         !reader.conn.is_autocommit()
             && reader.conn.path() == observer.path()
             && version(&observer).ok() == Some(self.version)
+    }
+
+    // Both FTS counts are global to the pinned snapshot. Share even
+    // a refusal to rank, but never reuse it for another expression or cap.
+    pub(super) fn select(&self, conn: &Connection, expr: String, max: usize) -> Result<Selection> {
+        let Some(mut slot) = acquire(&self.selection)? else {
+            return super::rank_bound::select(conn, expr, max);
+        };
+        if let Some(previous) = slot.as_ref() {
+            if previous.expr == expr && previous.max == max {
+                return Ok(previous.result.clone());
+            }
+            drop(slot);
+            return super::rank_bound::select(conn, expr, max);
+        }
+        let result = super::rank_bound::select(conn, expr.clone(), max)?;
+        *slot = Some(RankSelection {
+            expr,
+            max,
+            result: result.clone(),
+        });
+        Ok(result)
     }
 
     pub(super) fn take(
@@ -184,5 +216,44 @@ mod tests {
                 .unwrap()
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn shared_bound_counts_once_and_keys_on_expression_and_ceiling() {
+        use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("rank.db");
+        let conn = Connection::open(&file).unwrap();
+        conn.execute_batch(
+            "CREATE VIRTUAL TABLE lexical_fts USING fts5(label,type_names);
+        INSERT INTO lexical_fts(label) VALUES ('needle'),('needle');",
+        )
+        .unwrap();
+        let batch = Batch::start(file.to_str().unwrap(), &[0, 1]).unwrap();
+        let reads = Arc::new(AtomicUsize::new(0));
+        let observed = reads.clone();
+        conn.authorizer(Some(move |ctx: AuthContext<'_>| {
+            if matches!(
+                ctx.action,
+                AuthAction::Read {
+                    table_name: "lexical_fts",
+                    ..
+                }
+            ) {
+                observed.fetch_add(1, Ordering::Relaxed);
+            }
+            Authorization::Allow
+        }))
+        .unwrap();
+        let select = |expr: &str, max| batch.select(&conn, expr.into(), max).unwrap();
+        let refused = select("needle", 1);
+        assert!(refused.0.is_none());
+        let first = reads.load(Ordering::Relaxed);
+        assert!(first > 0);
+        assert_eq!(select("needle", 1), refused);
+        assert_eq!(reads.load(Ordering::Relaxed), first);
+        assert_eq!(select("needle", 2), (Some("needle".into()), None));
+        assert_eq!(select("other", 1), (Some("other".into()), None));
     }
 }

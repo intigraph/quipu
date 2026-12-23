@@ -316,7 +316,7 @@ fn eval_pattern_seeded_inner(
                 return Ok(result);
             }
             let (rows, _) = eval_pattern_seeded(store, inner, ctx, seed)?;
-            Ok(super::group::evaluate(store, rows, variables, aggregates))
+            super::group::evaluate_within(store, rows, variables, aggregates, ctx)
         }
 
         GraphPattern::Extend {
@@ -329,12 +329,12 @@ fn eval_pattern_seeded_inner(
             let extended: Vec<Bindings> = rows
                 .into_iter()
                 .map(|mut row| {
-                    if let Some(val) = super::filter::eval_expr(store, expression, &row) {
+                    if let Some(val) = super::filter::evaluate(store, expression, &row, ctx)? {
                         row.insert(var_name.clone(), val);
                     }
-                    row
+                    Ok(row)
                 })
-                .collect();
+                .collect::<Result<_>>()?;
             if !vars.contains(&var_name) {
                 vars.push(var_name);
             }

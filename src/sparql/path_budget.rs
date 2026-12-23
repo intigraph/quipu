@@ -141,31 +141,7 @@ pub(super) fn contains_path(pattern: &GraphPattern) -> bool {
 }
 
 fn expression_contains_path(expr: &Expression) -> bool {
-    use Expression::*;
-    match expr {
-        Exists(inner) => contains_path(inner),
-        Or(a, b)
-        | And(a, b)
-        | Equal(a, b)
-        | SameTerm(a, b)
-        | Greater(a, b)
-        | GreaterOrEqual(a, b)
-        | Less(a, b)
-        | LessOrEqual(a, b)
-        | Add(a, b)
-        | Subtract(a, b)
-        | Multiply(a, b)
-        | Divide(a, b) => expression_contains_path(a) || expression_contains_path(b),
-        In(a, args) => expression_contains_path(a) || args.iter().any(expression_contains_path),
-        UnaryPlus(inner) | UnaryMinus(inner) | Not(inner) => expression_contains_path(inner),
-        If(a, b, c) => {
-            expression_contains_path(a)
-                || expression_contains_path(b)
-                || expression_contains_path(c)
-        }
-        Coalesce(args) | FunctionCall(_, args) => args.iter().any(expression_contains_path),
-        NamedNode(_) | Literal(_) | Variable(_) | Bound(_) => false,
-    }
+    super::pattern_util::any_exists(expr, contains_path)
 }
 
 #[cfg(test)]

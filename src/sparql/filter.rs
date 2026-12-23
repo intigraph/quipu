@@ -15,7 +15,13 @@ use crate::types::Value;
 
 use super::Bindings;
 
+mod boolean;
+use boolean::eval_bool_function;
 mod cast_eval;
+mod evaluation;
+pub(super) use evaluation::Evaluation;
+pub use evaluation::evaluate;
+
 pub(super) mod ebv;
 use ebv::effective_boolean_value;
 pub(super) mod eval_memo;
@@ -65,16 +71,20 @@ pub(super) fn eval_filter_tv(
     row: &Bindings,
     ctx: &TemporalContext,
 ) -> Result<Option<bool>> {
+    Evaluation::run(store, ctx, |store| filter_value(store, expr, row))?
+}
+
+fn filter_value(store: &Evaluation<'_>, expr: &Expression, row: &Bindings) -> Result<Option<bool>> {
     match expr {
         // SPARQL: F && E = F, T && E = E, E && E = E.
         Expression::And(left, right) => {
             // Short-circuit as before: the right side is not evaluated when
             // the left already decides, so EXISTS cost and errors are unchanged.
-            let l = eval_filter_tv(store, left, row, ctx)?;
+            let l = filter_value(store, left, row)?;
             if l == Some(false) {
                 return Ok(l);
             }
-            let r = eval_filter_tv(store, right, row, ctx)?;
+            let r = filter_value(store, right, row)?;
             Ok(match (l, r) {
                 (_, Some(false)) => Some(false),
                 (Some(true), Some(true)) => Some(true),
@@ -83,18 +93,18 @@ pub(super) fn eval_filter_tv(
         }
         // SPARQL: T || E = T, F || E = E, E || E = E.
         Expression::Or(left, right) => {
-            let l = eval_filter_tv(store, left, row, ctx)?;
+            let l = filter_value(store, left, row)?;
             if l == Some(true) {
                 return Ok(l);
             }
-            let r = eval_filter_tv(store, right, row, ctx)?;
+            let r = filter_value(store, right, row)?;
             Ok(match (l, r) {
                 (_, Some(true)) => Some(true),
                 (Some(false), Some(false)) => Some(false),
                 _ => None,
             })
         }
-        Expression::Not(inner) => Ok(eval_filter_tv(store, inner, row, ctx)?.map(|b| !b)),
+        Expression::Not(inner) => Ok(filter_value(store, inner, row)?.map(|b| !b)),
         // Comparisons are three-valued too: an indeterminate or ill-typed
         // temporal pair is a type error, which `!`, `!=` (parsed as
         // `!(a = b)`) and `NOT IN` must propagate rather than invert into a
@@ -118,35 +128,37 @@ pub(super) fn eval_filter_tv(
             }
             Ok(result)
         }
-        Expression::Greater(left, right) => Ok(compare_values(store, left, right, row, |o| {
+        Expression::Greater(left, right) => Ok(compare_within(store, left, right, row, |o| {
             o == std::cmp::Ordering::Greater
         })),
         Expression::GreaterOrEqual(left, right) => {
-            Ok(compare_values(store, left, right, row, |o| {
+            Ok(compare_within(store, left, right, row, |o| {
                 o == std::cmp::Ordering::Greater || o == std::cmp::Ordering::Equal
             }))
         }
-        Expression::Less(left, right) => Ok(compare_values(store, left, right, row, |o| {
+        Expression::Less(left, right) => Ok(compare_within(store, left, right, row, |o| {
             o == std::cmp::Ordering::Less
         })),
-        Expression::LessOrEqual(left, right) => Ok(compare_values(store, left, right, row, |o| {
+        Expression::LessOrEqual(left, right) => Ok(compare_within(store, left, right, row, |o| {
             o == std::cmp::Ordering::Less || o == std::cmp::Ordering::Equal
         })),
         // A bare variable/literal used directly as a FILTER takes its effective
         // boolean value, e.g. `FILTER(?flag)` or `FILTER("x")`. An unbound
         // variable or a value with no EBV is a type error, not a query failure.
-        Expression::Variable(_) | Expression::Literal(_) => Ok(eval_expr(store, expr, row)
+        Expression::Variable(_)
+        | Expression::Literal(_)
+        | Expression::If(..)
+        | Expression::Coalesce(_) => Ok(eval_value(store, expr, row)
             .as_ref()
             .and_then(effective_boolean_value)),
-        other => eval_filter_two_valued(store, other, row, ctx).map(Some),
+        other => eval_filter_two_valued(store, other, row).map(Some),
     }
 }
 
 fn eval_filter_two_valued(
-    store: &Store,
+    store: &Evaluation<'_>,
     expr: &Expression,
     row: &Bindings,
-    ctx: &TemporalContext,
 ) -> Result<bool> {
     match expr {
         // sameTerm had no FILTER arm, so every form fell to the catch-all
@@ -156,25 +168,7 @@ fn eval_filter_two_valued(
         Expression::SameTerm(left, right) => Ok(expr_eq(store, left, right, row)),
         Expression::Bound(var) => Ok(row.contains_key(var.as_str())),
         Expression::FunctionCall(func, args) => eval_bool_function(store, func, args, row),
-        // EXISTS { pattern } (and NOT EXISTS via the Not arm above). The inner
-        // graph pattern is evaluated through the full pattern engine — so
-        // property paths, OPTIONAL, nested FILTERs etc. all work inside it
-        // (paths under NOT EXISTS were the specific gap this closes). SPARQL
-        // semantics: EXISTS is true for the current row iff some solution of
-        // the inner pattern is COMPATIBLE with it — agrees on every shared
-        // variable. We evaluate the inner pattern fresh and test compatibility
-        // rather than substituting, which is the standard definition and keeps
-        // path/join evaluation untouched.
-        Expression::Exists(inner) => {
-            // Seed the inner pattern with the current row so it is CONSTRAINED
-            // by the outer bindings (SPARQL substitution semantics) — a bound
-            // ?s makes a path traverse only from that ?s. The seeded result is
-            // already exactly the compatible solutions, so EXISTS is simply
-            // "did it produce a row" (replaces the unseeded
-            // per-row full re-eval that held the store mutex O(n x inner)).
-            let (inner_rows, _) = super::pattern::eval_pattern_seeded(store, inner, ctx, row)?;
-            Ok(!inner_rows.is_empty())
-        }
+        Expression::Exists(inner) => store.exists(inner, row),
         other => Err(Error::InvalidValue(format!(
             "unsupported FILTER expression: {other:?}"
         ))),
@@ -190,7 +184,12 @@ fn eval_filter_two_valued(
 /// (`op:dateTime-equal`): the same instant at different offsets is equal, and
 /// an indeterminate or ill-typed pair is an error (aegis-u93). Everything else
 /// falls back to term identity (`expr_eq`), which is what `sameTerm` uses.
-fn sparql_eq(store: &Store, left: &Expression, right: &Expression, row: &Bindings) -> Option<bool> {
+fn sparql_eq(
+    store: &Evaluation<'_>,
+    left: &Expression,
+    right: &Expression,
+    row: &Bindings,
+) -> Option<bool> {
     let (Some(a), Some(b)) = (
         operand::operand(store, left, row),
         operand::operand(store, right, row),
@@ -201,97 +200,11 @@ fn sparql_eq(store: &Store, left: &Expression, right: &Expression, row: &Binding
     operand::equal(a, b)
 }
 
-fn expr_eq(store: &Store, left: &Expression, right: &Expression, row: &Bindings) -> bool {
-    match (eval_expr(store, left, row), eval_expr(store, right, row)) {
+fn expr_eq(store: &Evaluation<'_>, left: &Expression, right: &Expression, row: &Bindings) -> bool {
+    match (eval_value(store, left, row), eval_value(store, right, row)) {
         (Some(l), Some(r)) => l == r,
         _ => false,
     }
-}
-
-/// Evaluate a boolean-returning FILTER builtin (CONTAINS, REGEX, isIRI, …).
-///
-/// Implemented builtins filter correctly; a genuinely unsupported function now
-/// returns an error instead of passing through to `true`. Silently matching
-/// every row for an unrecognised predicate corrupts results invisibly (hq-9hs).
-fn eval_bool_function(
-    store: &Store,
-    func: &spargebra::algebra::Function,
-    args: &[Expression],
-    row: &Bindings,
-) -> Result<bool> {
-    let str_arg = |i: usize| -> Option<String> {
-        args.get(i)
-            .and_then(|e| eval_expr(store, e, row))
-            .and_then(|v| value_to_string(store, &v))
-    };
-    Ok(match func {
-        Function::Contains => match (str_arg(0), str_arg(1)) {
-            (Some(h), Some(n)) => h.contains(&n),
-            _ => false,
-        },
-        Function::StrStarts => match (str_arg(0), str_arg(1)) {
-            (Some(h), Some(n)) => h.starts_with(&n),
-            _ => false,
-        },
-        Function::StrEnds => match (str_arg(0), str_arg(1)) {
-            (Some(h), Some(n)) => h.ends_with(&n),
-            _ => false,
-        },
-        Function::Regex => return eval_regex(store, args, row),
-        Function::LangMatches => match (str_arg(0), str_arg(1)) {
-            (Some(tag), Some(range)) => lang_matches(&tag, &range),
-            _ => false,
-        },
-        Function::IsIri => {
-            matches!(
-                args.first().and_then(|e| eval_expr(store, e, row)),
-                Some(Value::Ref(_))
-            )
-        }
-        Function::IsBlank => matches!(
-            args.first().and_then(|e| eval_expr(store, e, row)),
-            Some(Value::Str(value)) if value.starts_with("_:quipu-query-")
-        ),
-        // Lang and Typed are literals too. Listing the non-literal variants and
-        // negating keeps this correct the next time a variant is added, instead
-        // of silently answering "false" for it.
-        Function::IsLiteral => matches!(
-            args.first().and_then(|e| eval_expr(store, e, row)),
-            Some(v) if !matches!(v, Value::Ref(_) | Value::Triple(_))
-        ),
-        // Numeric Typed literals (xsd:long, xsd:decimal, …) are numeric — they
-        // only became `Typed` instead of `Int`/`Float` so their datatype IRI
-        // would survive. `as_f64` is the one place that knows which they are.
-        Function::IsNumeric => args
-            .first()
-            .and_then(|e| eval_expr(store, e, row))
-            .is_some_and(|v| v.as_f64().is_some()),
-        other => {
-            return Err(Error::InvalidValue(format!(
-                "unsupported FILTER function: {other:?}"
-            )));
-        }
-    })
-}
-
-/// Evaluate `REGEX(text, pattern [, flags])` with a real regex engine.
-///
-/// Replaces the old substring-only stub. An invalid pattern or unsupported flag
-/// is an error (fail loud), never a silent partial match. SPARQL flags i/s/m/x
-/// map to the corresponding inline regex flags.
-fn eval_regex(store: &Store, args: &[Expression], row: &Bindings) -> Result<bool> {
-    let arg_str = |i: usize| -> Option<String> {
-        args.get(i)
-            .and_then(|e| eval_expr(store, e, row))
-            .and_then(|v| value_to_string(store, &v))
-    };
-    // Unbound text or pattern → no match (cannot evaluate, but not an error).
-    let (Some(text), Some(pattern)) = (arg_str(0), arg_str(1)) else {
-        return Ok(false);
-    };
-    let flags = arg_str(2).unwrap_or_default();
-    let re = build_regex(&pattern, &flags)?;
-    Ok(re.is_match(&text))
 }
 
 /// Render a Value as a string for string builtins (STR/CONTAINS/LCASE/…).
@@ -334,8 +247,19 @@ pub(super) fn lexical(v: &Value) -> Option<String> {
 }
 
 /// Evaluate an expression to a Value.
-pub fn eval_expr(store: &Store, expr: &Expression, row: &Bindings) -> Option<Value> {
+pub(super) fn eval_value(
+    store: &Evaluation<'_>,
+    expr: &Expression,
+    row: &Bindings,
+) -> Option<Value> {
+    if store.failed() {
+        return None;
+    }
     match expr {
+        Expression::In(..) => store
+            .capture(filter_value(store, expr, row))?
+            .map(Value::Bool),
+        Expression::Exists(inner) => store.capture(store.exists(inner, row)).map(Value::Bool),
         Expression::Variable(var) => row.get(var.as_str()).cloned(),
         Expression::NamedNode(n) => crate::rdf_terms_v2::reference(store, n.as_str(), || {
             eval_memo::query_ref(store, n.as_str()).ok().map(Value::Ref)
@@ -391,8 +315,8 @@ pub fn eval_expr(store: &Store, expr: &Expression, row: &Bindings) -> Option<Val
             |a, b| a * b,
         ),
         Expression::Divide(left, right) => {
-            let dividend = eval_expr(store, left, row)?;
-            let divisor_value = eval_expr(store, right, row)?;
+            let dividend = eval_value(store, left, row)?;
+            let divisor_value = eval_value(store, right, row)?;
             if let (Some(a), Some(b)) = (
                 crate::numeric_value::decimal(&dividend),
                 crate::numeric_value::decimal(&divisor_value),
@@ -416,8 +340,8 @@ pub fn eval_expr(store: &Store, expr: &Expression, row: &Bindings) -> Option<Val
                 .max(NumericRank::Decimal);
             Some(typed_numeric(rank, dividend.as_f64()? / divisor))
         }
-        Expression::UnaryPlus(inner) => eval_expr(store, inner, row),
-        Expression::UnaryMinus(inner) => match eval_expr(store, inner, row)? {
+        Expression::UnaryPlus(inner) => eval_value(store, inner, row),
+        Expression::UnaryMinus(inner) => match eval_value(store, inner, row)? {
             Value::Int(value) => value.checked_neg().map(Value::Int),
             value => {
                 if let Some(exact) = crate::numeric_value::decimal(&value) {
@@ -434,29 +358,29 @@ pub fn eval_expr(store: &Store, expr: &Expression, row: &Bindings) -> Option<Val
         },
         Expression::If(condition, when_true, when_false) => {
             if eval_expression_boolean(store, condition, row)? {
-                eval_expr(store, when_true, row)
+                eval_value(store, when_true, row)
             } else {
-                eval_expr(store, when_false, row)
+                eval_value(store, when_false, row)
             }
         }
         Expression::Coalesce(expressions) => expressions
             .iter()
-            .find_map(|expression| eval_expr(store, expression, row)),
+            .find_map(|expression| eval_value(store, expression, row)),
         // String-valued builtins so nested calls like CONTAINS(LCASE(STR(?s)), ..)
         // resolve correctly (GH#12).
         Expression::FunctionCall(Function::Str, args) => args
             .first()
-            .and_then(|e| eval_expr(store, e, row))
+            .and_then(|e| eval_value(store, e, row))
             .and_then(|v| value_to_string(store, &v).map(Value::Str)),
         Expression::FunctionCall(Function::Lang, args) => {
-            match eval_expr(store, args.first()?, row)? {
+            match eval_value(store, args.first()?, row)? {
                 Value::Lang { lang, .. } => Some(Value::Str(lang)),
                 Value::Str(_) | Value::Typed { .. } => Some(Value::Str(String::new())),
                 _ => None,
             }
         }
         Expression::FunctionCall(Function::Datatype, args) => {
-            let datatype = match eval_expr(store, args.first()?, row)? {
+            let datatype = match eval_value(store, args.first()?, row)? {
                 Value::Lang { .. } => namespace::RDF_LANG_STRING,
                 Value::Str(_) => namespace::XSD_STRING,
                 Value::Int(_) => namespace::XSD_INTEGER,
@@ -487,7 +411,7 @@ pub fn eval_expr(store: &Store, expr: &Expression, row: &Bindings) -> Option<Val
                 return None;
             }
             let suffix = if let Some(argument) = args.first() {
-                let lexical = value_to_string(store, &eval_expr(store, argument, row)?)?;
+                let lexical = value_to_string(store, &eval_value(store, argument, row)?)?;
                 let mut hasher = std::collections::hash_map::DefaultHasher::new();
                 lexical.hash(&mut hasher);
                 let mut solution: Vec<_> = row
@@ -508,7 +432,7 @@ pub fn eval_expr(store: &Store, expr: &Expression, row: &Bindings) -> Option<Val
             Some(Value::Str(format!("_:quipu-query-{suffix}")))
         }
         Expression::FunctionCall(Function::Iri, args) => {
-            let lexical = value_to_string(store, &eval_expr(store, args.first()?, row)?)?;
+            let lexical = value_to_string(store, &eval_value(store, args.first()?, row)?)?;
             let iri = resolve_query_iri(&lexical)?;
             crate::rdf_terms_v2::reference(store, &iri, || store.intern(&iri).ok().map(Value::Ref))
         }
@@ -518,16 +442,16 @@ pub fn eval_expr(store: &Store, expr: &Expression, row: &Bindings) -> Option<Val
             cast_eval::cast(store, expr, function.as_str(), args, row)
         }
         Expression::FunctionCall(Function::StrLang, args) => {
-            let lexical = simple_string_literal(eval_expr(store, args.first()?, row)?)?;
-            let (lang, _) = string_literal(eval_expr(store, args.get(1)?, row)?)?;
+            let lexical = simple_string_literal(eval_value(store, args.first()?, row)?)?;
+            let (lang, _) = string_literal(eval_value(store, args.get(1)?, row)?)?;
             Some(Value::Lang { lexical, lang })
         }
         Expression::FunctionCall(Function::StrDt, args) => {
-            let lexical = simple_string_literal(eval_expr(store, args.first()?, row)?)?;
+            let lexical = simple_string_literal(eval_value(store, args.first()?, row)?)?;
             let datatype = match args.get(1)? {
                 Expression::NamedNode(datatype) => datatype.as_str().to_string(),
                 other => {
-                    let Value::Ref(datatype) = eval_expr(store, other, row)? else {
+                    let Value::Ref(datatype) = eval_value(store, other, row)? else {
                         return None;
                     };
                     store.resolve(datatype).ok()?
@@ -550,7 +474,7 @@ pub fn eval_expr(store: &Store, expr: &Expression, row: &Bindings) -> Option<Val
             | Function::Tz),
             args,
         ) => {
-            let Value::Typed { lexical, datatype } = eval_expr(store, args.first()?, row)? else {
+            let Value::Typed { lexical, datatype } = eval_value(store, args.first()?, row)? else {
                 return None;
             };
             if datatype != namespace::XSD_DATE_TIME {
@@ -560,21 +484,21 @@ pub fn eval_expr(store: &Store, expr: &Expression, row: &Bindings) -> Option<Val
         }
         Expression::FunctionCall(Function::LCase, args) => args
             .first()
-            .and_then(|e| eval_expr(store, e, row))
+            .and_then(|e| eval_value(store, e, row))
             .and_then(|v| map_string_literal(v, |s| s.to_lowercase())),
         Expression::FunctionCall(Function::UCase, args) => args
             .first()
-            .and_then(|e| eval_expr(store, e, row))
+            .and_then(|e| eval_value(store, e, row))
             .and_then(|v| map_string_literal(v, |s| s.to_uppercase())),
         Expression::FunctionCall(Function::Concat, args) => concat(store, args, row),
         Expression::FunctionCall(Function::SubStr, args) => substring(store, args, row),
         Expression::FunctionCall(Function::StrLen, args) => {
-            let value = eval_expr(store, args.first()?, row)?;
+            let value = eval_value(store, args.first()?, row)?;
             let (lexical, _) = string_literal(value)?;
             i64::try_from(lexical.chars().count()).ok().map(Value::Int)
         }
         Expression::FunctionCall(Function::EncodeForUri, args) => {
-            let value = eval_expr(store, args.first()?, row)?;
+            let value = eval_value(store, args.first()?, row)?;
             let (lexical, _) = string_literal(value)?;
             Some(Value::Str(encode_for_uri(&lexical)))
         }
@@ -593,8 +517,23 @@ pub fn eval_expr(store: &Store, expr: &Expression, row: &Bindings) -> Option<Val
             function @ (Function::Abs | Function::Ceil | Function::Floor | Function::Round),
             args,
         ) => numeric_unary(store, args, row, function),
-        _ => None,
+        Expression::FunctionCall(function, _)
+            if super::pattern_util::any_exists(expr, |_| true) =>
+        {
+            store.capture(Err(Error::InvalidValue(format!(
+                "unsupported function {function} containing EXISTS"
+            ))))
+        }
+        Expression::FunctionCall(..) => None,
     }
 }
 
 include!("filter_functions.rs");
+
+/// Evaluate a standalone expression with default scope, returning `None`
+/// on any failure. Use [`evaluate`] for a fallible query evaluation.
+pub fn eval_expr(store: &Store, expr: &Expression, row: &Bindings) -> Option<Value> {
+    evaluate(store, expr, row, &TemporalContext::default())
+        .ok()
+        .flatten()
+}
