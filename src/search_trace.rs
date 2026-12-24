@@ -192,7 +192,7 @@ fn record(
     state: &State,
     io: Option<ThreadIo>,
     ok: bool,
-    logical_call_id: Option<String>,
+    logical_call_id: Option<&str>,
 ) -> Value {
     let values = state.lock();
     let phases: serde_json::Map<String, Value> = PHASES
@@ -257,7 +257,7 @@ fn observe<T, E>(
             &state,
             io,
             result.is_ok(),
-            call,
+            call.as_deref(),
         )
     });
     (result, slow)
