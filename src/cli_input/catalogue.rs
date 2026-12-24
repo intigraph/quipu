@@ -267,6 +267,7 @@ pub(super) static SPECS: &[Spec] = &[
     spec!("pilot set-cutover", "", 0, 0, "db owner-file graph-set journal publish-catalog legacy-inventory owner-inventory legacy-witness-config owner-witness-config", "execute"),
     spec!("pilot set-cutover-status", "", 0, 0, "db owner-file graph-set journal publish-catalog legacy-inventory owner-inventory legacy-witness-config owner-witness-config", ""),
     spec!("pilot set-admit", "", 0, 0, "db owner-file graph-set graph members journal legacy-inventory owner-inventory legacy-witness-config owner-witness-config", "execute"),
+    spec!("pilot set-move", "", 0, 0, "db owner-file graph-set graph members journal publish-catalog legacy-inventory owner-inventory legacy-witness-config owner-witness-config", "execute"),
     spec!("pilot read-policy", "", 0, 0, "file owner grant-file source", "execute"),
     spec!("pilot enroll", "", 0, 0, "db journal unit principal witness-config identity-registry", "execute"),
     spec!("pilot reverse", "", 0, 0, "db owner-file graph revision generation catalog next-catalog journal", "execute"),

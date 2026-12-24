@@ -1895,6 +1895,7 @@ Register-ArgumentCompleter -Native -CommandName 'quipu' -ScriptBlock {
             [CompletionResult]::new('set-cutover', 'set-cutover', [CompletionResultType]::ParameterValue, 'Cut a prepared graph set over with authenticated witness receipts')
             [CompletionResult]::new('set-cutover-status', 'set-cutover-status', [CompletionResultType]::ParameterValue, 'Read graph-set cutover state with the set-cutover flags; never writes')
             [CompletionResult]::new('set-admit', 'set-admit', [CompletionResultType]::ParameterValue, 'Admit and fence the complete graph set with witness receipts')
+            [CompletionResult]::new('set-move', 'set-move', [CompletionResultType]::ParameterValue, 'Admit, fence and cut over the complete graph set in one stop')
             [CompletionResult]::new('read-policy', 'read-policy', [CompletionResultType]::ParameterValue, 'Build a local owner read policy from a protected grant file')
             [CompletionResult]::new('enroll', 'enroll', [CompletionResultType]::ParameterValue, 'Enroll a full store under a witness-backed owner principal')
             [CompletionResult]::new('reverse', 'reverse', [CompletionResultType]::ParameterValue, 'Reverse a cut-over graph back to the legacy store')
@@ -2008,7 +2009,7 @@ Register-ArgumentCompleter -Native -CommandName 'quipu' -ScriptBlock {
             break
         }
         'quipu;pilot;set-recover' {
-            [CompletionResult]::new('--resume', '--resume', [CompletionResultType]::ParameterName, 'First flag, followed by set-admit, set-cutover, set-reverse or set-retire and its flags')
+            [CompletionResult]::new('--resume', '--resume', [CompletionResultType]::ParameterName, 'First flag, followed by set-admit, set-cutover, set-move, set-reverse or set-retire and its flags')
             [CompletionResult]::new('--owner-file', '--owner-file', [CompletionResultType]::ParameterName, 'Owner store file')
             [CompletionResult]::new('--graph-set', '--graph-set', [CompletionResultType]::ParameterName, 'Graph-set planning catalog')
             [CompletionResult]::new('--db', '--db', [CompletionResultType]::ParameterName, 'Legacy store file')
@@ -2069,6 +2070,23 @@ Register-ArgumentCompleter -Native -CommandName 'quipu' -ScriptBlock {
             [CompletionResult]::new('--graph', '--graph', [CompletionResultType]::ParameterName, 'Exact member graph IRI')
             [CompletionResult]::new('--members', '--members', [CompletionResultType]::ParameterName, 'Member list file')
             [CompletionResult]::new('--journal', '--journal', [CompletionResultType]::ParameterName, 'Journal file')
+            [CompletionResult]::new('--legacy-inventory', '--legacy-inventory', [CompletionResultType]::ParameterName, 'Legacy inventory file')
+            [CompletionResult]::new('--owner-inventory', '--owner-inventory', [CompletionResultType]::ParameterName, 'Owner inventory file')
+            [CompletionResult]::new('--legacy-witness-config', '--legacy-witness-config', [CompletionResultType]::ParameterName, 'Legacy witness configuration file')
+            [CompletionResult]::new('--owner-witness-config', '--owner-witness-config', [CompletionResultType]::ParameterName, 'Owner witness configuration file')
+            [CompletionResult]::new('--execute', '--execute', [CompletionResultType]::ParameterName, 'Write; without it the verb is a read-only dry run')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'quipu;pilot;set-move' {
+            [CompletionResult]::new('--db', '--db', [CompletionResultType]::ParameterName, 'Legacy store file')
+            [CompletionResult]::new('--owner-file', '--owner-file', [CompletionResultType]::ParameterName, 'Owner store file')
+            [CompletionResult]::new('--graph-set', '--graph-set', [CompletionResultType]::ParameterName, 'Graph-set planning catalog')
+            [CompletionResult]::new('--graph', '--graph', [CompletionResultType]::ParameterName, 'Exact member graph IRI')
+            [CompletionResult]::new('--members', '--members', [CompletionResultType]::ParameterName, 'Member list file')
+            [CompletionResult]::new('--journal', '--journal', [CompletionResultType]::ParameterName, 'Journal file')
+            [CompletionResult]::new('--publish-catalog', '--publish-catalog', [CompletionResultType]::ParameterName, 'Catalog file published at cutover')
             [CompletionResult]::new('--legacy-inventory', '--legacy-inventory', [CompletionResultType]::ParameterName, 'Legacy inventory file')
             [CompletionResult]::new('--owner-inventory', '--owner-inventory', [CompletionResultType]::ParameterName, 'Owner inventory file')
             [CompletionResult]::new('--legacy-witness-config', '--legacy-witness-config', [CompletionResultType]::ParameterName, 'Legacy witness configuration file')

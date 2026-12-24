@@ -130,7 +130,7 @@ impl OwnerLock {
     pub(crate) fn prepared_set(&self) -> Result<Option<super::super::set_prepare::Status>> {
         // Validate the sealed journal and live file identity, not the old
         // preparation cut: admitted writes may legitimately have followed.
-        Ok(self.store.read_prepare()?.map(|plan| plan.status().clone()))
+        self.store.read_prepare_status()
     }
 
     #[cfg(all(unix, feature = "ownership-witness-s3"))]

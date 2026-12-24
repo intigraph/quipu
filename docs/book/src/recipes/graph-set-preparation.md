@@ -167,6 +167,10 @@ All three verbs use exact flag allow-lists and ignore environment/server
 configuration. They make no witness or server contact. Configured witness
 contact belongs only to the separate admission and retirement phases.
 
+The two sections after this one describe the separate commands `set-admit` and
+`set-cutover`. [`set-move`](#move-the-set-in-one-stop) runs both in one shorter
+stop, with the same checks and the same journal.
+
 ## Offline witnessed set admission
 
 Builds with `ownership-witness-s3` provide `pilot set-admit`. First prepare the
@@ -325,6 +329,100 @@ exact native literal identity, valid-from and source annotations. Dictionary
 and transaction IDs do not cross files. Keep the journal directory protected;
 this protocol provides crash durability, not protection against whole-host rollback.
 
+## Move the set in one stop
+
+`pilot set-move` does the work of `set-admit` and `set-cutover` in one process.
+Use it when the time that the writers are stopped matters. The two separate
+commands read every legacy member twice, because the second one cannot know
+what happened after the first one ended, and they read every owner member twice
+after the catch-up. `set-move` keeps both exclusive writer leases from its
+first read to the last journal record, so it reads each state once:
+
+```sh
+quipu pilot set-move --db legacy.db --owner-file candidate.db \
+  --graph-set plan.json --graph urn:example:member --members members.json \
+  --journal coordinator.jsonl --publish-catalog generation.json \
+  --legacy-inventory legacy.inventory --owner-inventory candidate.inventory \
+  --legacy-witness-config legacy-witness.toml \
+  --owner-witness-config candidate-witness.toml
+```
+
+The default is a read-only plan. `resumes` names the phase that the journal
+has reached. Add `--execute` to move the set. Enroll both files first, as for
+`set-admit`, and keep both writers stopped until the published catalog is
+configured.
+
+The operation takes these steps, in this order:
+
+1. Authenticate both files against their witness and the installed policies,
+   take both exclusive leases, and compare both file identities with the catalog.
+2. Read the two files at the same time, one thread for each file and one
+   member at a time. The legacy thread digests every member. The owner thread
+   decodes and verifies the sealed preparation once, then proves that the owner
+   still equals it. Nothing is written before both threads agree.
+3. Complete the legacy fence, then fence and journal every member with the
+   digest of step 2 as its seal.
+4. In one owner transaction: copy the later claims of every member, read every
+   owner member in full, compare it with its seal, and record the member
+   boundaries. A difference is compared and repaired in full once; a second
+   difference rolls everything back.
+5. Record the legacy boundary and the `Forwarded` record of each member.
+6. Prove both files unchanged, compare every member of both files with its
+   seal, and publish the catalog. The `Published` records follow.
+
+### What replaces the second read
+
+SQLite counts the commits of all other connections (`data_version`) and every
+row that this connection changed (`total_changes`). Both counters are noted
+before a file is read. The read stays valid only while the first counter is
+equal and the second one moved by exactly the fence and boundary rows that the
+operation itself inserted. The database path must also still name the same
+file.
+
+If that proof fails, the operation reads every member of that file again in
+full and compares it with the seals. It never skips the check. A changed member
+refuses, and nothing is published. A change outside the set costs only the
+second read. The counters see every change that goes through SQLite. They do
+not see bytes that something writes into a stopped database file directly; the
+two separate commands could notice that by chance, so protect the directory as
+the preparation requires.
+
+The receipt reports `legacy_full_reads` and `owner_full_reads`, normally one
+each, and the seconds from the start of the first read to each milestone.
+
+### Interruption
+
+Repeat the same command. The journal has the same records in the same order as
+the one of the two separate commands, so `set-admit` and `set-cutover` can also
+finish an interrupted `set-move`, and `set-move` can finish an interrupted run
+of theirs. `set-status` advises on the next separate command. A crash rolls the
+owner transaction of step 4 back completely, or leaves it committed for every
+member. An interrupted run that already has all `Fenced` records does not check
+the owner against the preparation again; step 4 proves it against the seals.
+
+### Budget the stop
+
+Measure on copies of the real files before you schedule the stop. Every fact is
+read from disk by an index, so the disk usually sets the time, and other load
+on the same disk can multiply it. `set-move` maps the first two gigabytes of
+each file, which lets the system read the surroundings of each page at once.
+
+On one busy shared disk, a synthetic pair with 2,000,000 set facts, 400,000 other
+facts and 5,000 later writes took 646 seconds with the two separate commands and
+69 to 85 seconds with `set-move`, enrollment included. Without mapping, as for
+the part of a file beyond two gigabytes, it took 158 seconds. These are fixture
+timings, not a promise for another disk.
+
+The memory of the stop does not grow with the store. The sealed copy is checked
+one fact at a time. The rows of a member are sorted in runs of at most 512 MiB
+for each of the two files; a larger member continues in unnamed temporary files
+in the directory of its database, which therefore needs free space for about
+the size of that member. Each connection adds a page cache of 256 MiB. Mapped
+file pages also appear in the resident size, but the system can drop them.
+Two cases still load complete members: the comparison after a catch-up that
+does not reach its seal, and the earlier `set-prepare`, which holds the whole
+set and runs before the stop.
+
 ## Restart with an enrolled legacy writer
 
 On Unix with `ownership-witness-s3`, set `catalog_file` to the published
@@ -459,6 +557,7 @@ resume. The phase repeats its own checks and returns its usual receipt.
 | --- | --- |
 | Binding only, missing member or Admitted | Resume `set-admit` to complete all fences. |
 | All Fenced, partial Forwarded or partial Published | Resume `set-cutover` to finish publication. |
+| Any state above, moving in one stop | Resume `set-move` to finish both phases. |
 | All Published | Check the live generation with `set-cutover-status`. Start reverse only on an explicit rollback decision. |
 | Reconciling or partial Reversed | Resume `set-reverse` with the retained plan and successor. |
 | All Reversed | If the plan is still live, resume reverse. If the successor is live, preview or resume `set-retire`. |

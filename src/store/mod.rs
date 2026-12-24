@@ -45,6 +45,8 @@ pub use routed_fence::{FenceClass, FencedColumn};
 /// Canonical producer slice copy between files (per-graph pilot parity).
 mod routed_slice;
 pub use routed_slice::{SliceFact, slice_multiset};
+#[cfg(unix)]
+mod bounded_sort;
 /// Fenced reverse reconciliation of a routed graph back to legacy (pilot).
 mod routed_reverse;
 #[cfg(all(unix, feature = "ownership-witness-s3"))]

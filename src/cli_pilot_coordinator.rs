@@ -10,9 +10,10 @@ pub(super) fn recover(rest: &[String]) -> Out {
     match phase.as_str() {
         "set-admit" => super::set_admit::run(args),
         "set-cutover" => super::set_cutover::run(phase, args),
+        "set-move" => super::set_move::run(args),
         "set-reverse" => super::set_reverse::run(args),
         "set-retire" => retire(args),
-        _ => Err("expected set-admit, set-cutover, set-reverse or set-retire".into()),
+        _ => Err("expected set-admit, set-cutover, set-move, set-reverse or set-retire".into()),
     }
 }
 

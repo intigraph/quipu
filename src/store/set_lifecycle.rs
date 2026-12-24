@@ -3,11 +3,14 @@ use crate::{Error, Result};
 
 #[cfg(all(feature = "ownership-witness-s3", not(target_arch = "wasm32")))]
 #[path = "set_lifecycle_admission.rs"]
-mod admission;
+pub(in crate::store) mod admission;
 #[path = "set_lifecycle_digest.rs"]
 pub(crate) mod digest;
 #[path = "set_lifecycle_journal.rs"]
 pub(crate) mod journal;
+#[cfg(all(feature = "ownership-witness-s3", not(target_arch = "wasm32")))]
+#[path = "set_lifecycle_proof.rs"]
+pub(in crate::store) mod proof;
 #[cfg(all(feature = "ownership-witness-s3", not(target_arch = "wasm32")))]
 pub use admission::{AdmissionRefusal, Admit, admit};
 
@@ -16,28 +19,30 @@ pub(crate) fn refused(why: impl std::fmt::Display) -> Error {
 }
 
 impl super::Store {
-    /// Export after the caller has proved exact catalog membership. An absent
+    /// Export after the caller has proved exact catalog membership.
+    pub(super) fn export_declared_set_member(&self, graph: &str) -> Result<Vec<super::GraphFact>> {
+        match self.declared_set_member(graph)? {
+            Some(g) => self.graph_facts(g),
+            None => Ok(Vec::new()),
+        }
+    }
+
+    /// The graph of an exact set member, or `None` for an empty one. An absent
     /// registry entry is empty only after a successful fact read; staging
     /// graphs and orphaned facts must never be classified as empty.
-    pub(super) fn export_declared_set_member(&self, graph: &str) -> Result<Vec<super::GraphFact>> {
+    fn declared_set_member(&self, graph: &str) -> Result<Option<i64>> {
         let Some(g) = self.lookup(graph)? else {
             self.conn
                 .query_row("SELECT count(*) FROM facts WHERE 0", [], |r| {
                     r.get::<_, i64>(0)
                 })?;
-            return Ok(Vec::new());
+            return Ok(None);
         };
         match self.graph_class(g)?.as_deref() {
-            Some("committed") => self.export_routed_graph(graph),
+            Some("committed") => Ok(Some(g)),
             Some(_) => Err(refused("declared member is not committed")),
-            None => {
-                let facts = self.graph_facts(g)?;
-                if facts.is_empty() {
-                    Ok(facts)
-                } else {
-                    Err(refused("unregistered member has facts"))
-                }
-            }
+            None if self.graph_facts(g)?.is_empty() => Ok(None),
+            None => Err(refused("unregistered member has facts")),
         }
     }
 
