@@ -1,0 +1,194 @@
+//! One full vector ranking for all graphs of a request.
+//!
+//! A search over several graphs runs one reader per graph. Every reader whose
+//! graph owns a large part of the store ranks EVERY stored vector and then
+//! walks that ranking, keeping its own graph's entities. The ranking depends
+//! on the query and the snapshot, not on the graph, so several graphs repeated
+//! the same row check, scan, scoring and sort at the same moment, on the same
+//! cores.
+//!
+//! Readers proven to hold one snapshot share one ranking. The first computes
+//! it, the others wait for it within the request budget, and each walks it
+//! with its own graph filter, so rows, scores and order do not change. The
+//! ranking lives as long as the request. It takes 16 bytes per ranked vector
+//! once, where each reader held its own before.
+use std::sync::{Arc, Mutex};
+
+use super::compact;
+use crate::search_trace::{Phase, phase};
+use crate::snapshot_pin::{SnapshotPin, acquire};
+use crate::{Result, Store};
+
+/// `(entity_id, score)` for every vector in scope, best first.
+pub(super) type Ranking = Arc<Vec<(i64, f64)>>;
+
+#[derive(PartialEq)]
+struct Key {
+    query: Vec<u32>,
+    valid_at: Option<String>,
+    compact: bool,
+}
+
+pub(crate) struct SharedRanking {
+    pin: Arc<SnapshotPin>,
+    done: Mutex<Option<(Key, Ranking)>>,
+}
+
+/// Detaches the reader when its search ends, however it ends.
+pub(crate) struct Attachment<'a>(&'a Store);
+
+impl Drop for Attachment<'_> {
+    fn drop(&mut self) {
+        self.0.vector_ranking.take();
+    }
+}
+
+impl SharedRanking {
+    pub(crate) fn new(pin: Arc<SnapshotPin>) -> Arc<Self> {
+        Arc::new(Self {
+            pin,
+            done: Mutex::new(None),
+        })
+    }
+
+    /// Share with `reader` only if it holds the pinned snapshot.
+    pub(crate) fn attach<'a>(self: &Arc<Self>, reader: &'a Store) -> Option<Attachment<'a>> {
+        if reader.vector_ranking.borrow().is_some() || !self.pin.holds(reader) {
+            return None;
+        }
+        reader.vector_ranking.replace(Some(Arc::clone(self)));
+        Some(Attachment(reader))
+    }
+
+    /// The finished ranking for `key`, or `compute`'s, kept for the others. A
+    /// failed computation keeps nothing, so the next reader reports its own.
+    fn get(&self, key: Key, compute: impl FnOnce() -> Result<Ranking>) -> Result<Ranking> {
+        let wait = phase(Phase::Scan);
+        let slot = acquire(&self.done)?;
+        drop(wait);
+        let Some(mut slot) = slot else {
+            return compute();
+        };
+        if let Some((done, ranking)) = slot.as_ref() {
+            if *done == key {
+                return Ok(Arc::clone(ranking));
+            }
+            drop(slot);
+            return compute();
+        }
+        let ranking = compute()?;
+        *slot = Some((key, Arc::clone(&ranking)));
+        Ok(ranking)
+    }
+}
+
+impl Store {
+    /// Every current (or `valid_at`) vector ranked against `query`, shared
+    /// with the other graphs of this request where that is proven safe.
+    pub(super) fn vector_ranking(&self, query: &[f32], valid_at: Option<&str>) -> Result<Ranking> {
+        // Opt-in compact mirror of the current rows (see `compact`); a temporal
+        // search, or a store without a complete mirror, reads `vectors`.
+        let compact = valid_at.is_none() && self.compact_vectors_active()?;
+        let shared = self.vector_ranking.borrow().clone();
+        let Some(shared) = shared else {
+            return self.rank_vectors(query, valid_at, compact);
+        };
+        let key = Key {
+            query: query.iter().map(|x| x.to_bits()).collect(),
+            valid_at: valid_at.map(str::to_owned),
+            compact,
+        };
+        shared.get(key, || self.rank_vectors(query, valid_at, compact))
+    }
+
+    fn rank_vectors(
+        &self,
+        query: &[f32],
+        valid_at: Option<&str>,
+        compact: bool,
+    ) -> Result<Ranking> {
+        #[cfg(test)]
+        counts::record(self.conn.path().unwrap_or_default());
+        let sql = if valid_at.is_some() {
+            "SELECT entity_id, embedding FROM vectors \
+             WHERE valid_from <= ?1 AND (valid_to IS NULL OR valid_to > ?1)"
+        } else if compact {
+            compact::SCAN_SQL
+        } else {
+            "SELECT entity_id, embedding FROM vectors WHERE valid_to IS NULL"
+        };
+        let scan_trace = phase(Phase::Scan);
+        let cached = match valid_at {
+            None => self.cached_current_scores(query)?,
+            Some(_) => None,
+        };
+        let mut scored = match cached {
+            Some(scored) => scored,
+            None => self.score_vector_rows(sql, query, valid_at)?,
+        };
+        drop(scan_trace);
+        crate::time::check_request_deadline()?;
+        let _sort_trace = phase(Phase::Sort);
+        if compact {
+            compact::rank(&mut scored);
+        } else {
+            scored.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+        }
+        Ok(Arc::new(scored))
+    }
+}
+
+/// Full rankings computed per database, across reader threads.
+#[cfg(test)]
+pub(crate) mod counts {
+    use std::collections::HashMap;
+    use std::sync::{LazyLock, Mutex};
+    static COUNTS: LazyLock<Mutex<HashMap<String, usize>>> = LazyLock::new(Default::default);
+    pub(crate) fn reset(path: &str) {
+        COUNTS.lock().unwrap().insert(path.to_owned(), 0);
+    }
+    pub(super) fn record(path: &str) {
+        if let Some(count) = COUNTS.lock().unwrap().get_mut(path) {
+            *count += 1;
+        }
+    }
+    pub(crate) fn finish(path: &str) -> usize {
+        COUNTS.lock().unwrap().remove(path).unwrap()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::time::{Deadline, set_request_deadline};
+
+    fn key() -> Key {
+        Key {
+            query: vec![1],
+            valid_at: None,
+            compact: false,
+        }
+    }
+
+    #[test]
+    fn a_failed_ranking_is_not_kept_and_a_late_reader_stops_waiting() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("rank.db");
+        let _writer = rusqlite::Connection::open(&path).unwrap();
+        let shared = SharedRanking::new(SnapshotPin::start(path.to_str().unwrap()).unwrap());
+        let failed = shared.get(key(), || Err(crate::Error::Store("scan failed".into())));
+        assert!(failed.is_err());
+        let ranking = shared.get(key(), || Ok(Arc::new(vec![(7, 0.5)]))).unwrap();
+        assert_eq!(*ranking, [(7, 0.5)]);
+        assert_eq!(*shared.get(key(), || unreachable!()).unwrap(), [(7, 0.5)]);
+
+        let held = shared.done.lock().unwrap();
+        // No budget: never wait on another reader, rank independently.
+        let own = shared.get(key(), || Ok(Arc::new(vec![(8, 0.1)]))).unwrap();
+        assert_eq!(*own, [(8, 0.1)]);
+        // A budget that ends while waiting stops the search without a scan.
+        let _deadline = set_request_deadline(Some(Deadline::after_millis(5)));
+        assert!(shared.get(key(), || unreachable!()).is_err());
+        drop(held);
+    }
+}

@@ -270,6 +270,7 @@ pub mod share_review;
 pub mod share_scrub;
 pub mod share_transport;
 pub mod signing;
+mod snapshot_pin;
 pub mod sparql;
 pub mod sparql_structure;
 #[cfg(not(target_arch = "wasm32"))]
