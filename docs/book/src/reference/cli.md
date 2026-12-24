@@ -1705,6 +1705,8 @@ Enroll the first human signing key of a store. See
 | `bootstrap --verifier <name> --public-key <hex> --pop-signature <hex> [--attests <policy>]` | Enroll the key; `--attests` is repeatable. Refused once a human key was ever enrolled |
 | `status` | List the enrolled keys and the registrations without an endorsement |
 
+The options in square brackets are optional; the others are required.
+
 ### `quipu deck`
 
 Configure the Decision Deck, where an enrolled person signs a decision with
@@ -1720,7 +1722,7 @@ also need `[quipu.server] deck_http = true`.
 | `revoke <credential-id>` | Revoke one credential |
 | `status` | Show the scope, the switch and each credential |
 
-All the options shown are required, except `--attests`.
+All the options shown are required.
 
 ### Required recipient profile for project bundles
 
