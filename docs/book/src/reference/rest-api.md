@@ -5134,6 +5134,8 @@ The scoped replication stream (design: `docs/design/local-sync-mode.md` §5). It
 - **Signatures.** They are hex ed25519 by the server's signing key (the verdict key, `QUIPU_SIGNING_KEY`), over `quipu::replicate_wire::message`. That is the domain tag `quipu-replicate/v1`, then length-prefixed fields. A follower pins the public key out of band.
 - **Refusals** are sent before any frame:
   - `400` for a scope the source does not serve, a store identity mismatch, or a `since` that is not a transaction of this source;
+  - `403` when an enrolled store's server holds no valid startup admission. A revoked admission also ends open sessions;
+  - `409` with `code: "member_migration_boundary"` when `since` is older than the end of a graph's migration to or from another owner. The body names the graph. Take a new as-of share and follow from its `watermark_tx`;
   - `503` with `Retry-After` for `stream_capacity_exhausted` (the 64 shared stream slots), or `stream_signing_unavailable` (the server has no signing key, so it serves no unsigned stream). `stream_session_unavailable`, `stream_aborted: <reason>` and `stream_closed` are also 503.
 - **Limits.** The source polls at most 64 transactions at a time and buffers at most 64 frames per session; a slow follower holds the producer back rather than growing the buffer.
 

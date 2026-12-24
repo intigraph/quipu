@@ -17,6 +17,22 @@ impl Store {
         Self::open_checked_reader(path, mounts, |_| Ok(()))
     }
 
+    /// Open one reader of this writer's own pool: the same attachments, on
+    /// read-only file handles, under the same startup admission. A handle
+    /// without an admission shares none, so on an enrolled file its readers
+    /// refuse every ownership check, as the handle itself does. A revocation
+    /// seen by any of them revokes them all.
+    ///
+    /// # Errors
+    /// As [`Self::open_read_only_with_attachments`], and when this writer is
+    /// admitted and `path` is not its own file.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn open_pool_reader(&self, path: &str) -> Result<Self> {
+        let mut reader = Self::open_read_only_with_attachments(path, self.attachments())?;
+        self.share_admission_with(&mut reader)?;
+        Ok(reader)
+    }
+
     /// Check mounts before building any derived state from them.
     pub(crate) fn open_checked_reader(
         path: &str,
