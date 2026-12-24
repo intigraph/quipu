@@ -366,3 +366,63 @@ fn census_cost() {
         println!("OVERRUN limit={limit}ms: {error}");
     }
 }
+
+/// Main may intern an IRI after this connection built its alias table, while a
+/// layer already holds rows under its own id. The lookups must not then read
+/// the main id only.
+#[test]
+fn a_layer_term_that_main_interns_after_opening_keeps_its_rows() {
+    use crate::store::attach::Attachment;
+    let dir = tempfile::tempdir().unwrap();
+    let path = |name: &str| dir.path().join(name).to_str().unwrap().to_string();
+    drop({
+        let mut source = Store::open(&path("source.db")).unwrap();
+        load(
+            &mut source,
+            "layered",
+            "e:x a e:Late . e:y a e:Late ; e:by e:r .",
+        );
+        source
+    });
+    crate::store::respace::respace_file(
+        &dir.path().join("source.db"),
+        &dir.path().join("layer.db"),
+        19,
+    )
+    .unwrap();
+    drop({
+        let mut main = Store::open(&path("main.db")).unwrap();
+        load(&mut main, "local", "e:l a e:Handoff .");
+        main
+    });
+    let open = || {
+        let layer = Attachment::read_only("layer", &path("layer.db"));
+        Store::open_with_attachments(&path("main.db"), &[layer]).unwrap()
+    };
+    let late = "http://example.org/Late";
+    let ctx = TemporalContext::default();
+    let queries = [
+        "SELECT * { GRAPH ?g { ?s a ?t FILTER(?t IN (e:Late)) } }",
+        "SELECT * { GRAPH ?g { ?s a ?t FILTER(?t IN (e:Late, e:Handoff)) } }",
+        "SELECT * { GRAPH ?g { ?s a ?t } FILTER(?t IN (e:Late)) }",
+        "SELECT ?g (COUNT(?s) AS ?n) { GRAPH ?g { ?s a ?t FILTER(?t IN (e:Late)) } } GROUP BY ?g",
+    ];
+
+    let store = open();
+    assert_eq!(store.lookup(late).unwrap(), None, "only the layer has it");
+    for text in queries {
+        same(&store, text, &ctx);
+    }
+    // Another connection writes, as the server's writer does.
+    drop({
+        let mut writer = Store::open(&path("main.db")).unwrap();
+        load(&mut writer, "local", "e:m a e:Late .");
+        writer
+    });
+    assert_eq!(store.lookup_all(late).unwrap().len(), 2);
+    let count = |store: &Store| queries.map(|text| same(store, text, &ctx));
+    let before_reopen = count(&store);
+    drop(store);
+    assert_eq!(before_reopen, [3, 4, 3, 2]);
+    assert_eq!(count(&open()), before_reopen, "reopening changes nothing");
+}

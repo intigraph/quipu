@@ -20,8 +20,10 @@
 //!   solutions and their multiplicity is unchanged;
 //! - each earlier conjunct must be unable to fail the query. `&&` reads left to
 //!   right, so an earlier hard error (an invalid `REGEX`) has to surface;
-//! - an IRI with several ids across attached layers is seeded only when all of
-//!   them canonicalise to the id that bindings carry.
+//! - an IRI with several ids across attached layers is seeded only when the
+//!   alias table of this connection maps all of them to one id. A scan binds
+//!   through that table, so a layer id it does not know stays a layer id in the
+//!   rows, even when main has interned the IRI since.
 //!
 //! It is also restricted to where a lookup per constant cannot cost more than
 //! the scan it replaces: the variable must occur in the FIRST triple pattern,
@@ -124,7 +126,9 @@ fn per_constant(
         };
         if store.has_attachments() {
             for alias in &aliases {
-                if store.canonical_id(*alias)? != id {
+                // Not `canonical_id`: it also sees an IRI main interned after
+                // this connection opened, and the rows would not match the seed.
+                if *alias != id && known_alias(store, *alias)? != Some(id) {
                     return Ok(None);
                 }
             }
@@ -139,6 +143,15 @@ fn per_constant(
         bound
     });
     Ok(Some(starts.collect()))
+}
+
+/// The id the connection's alias table maps `alias` to.
+fn known_alias(store: &Store, alias: i64) -> Result<Option<i64>> {
+    use rusqlite::OptionalExtension;
+    Ok(store
+        .prepare_cached("SELECT canonical_id FROM term_alias WHERE alias_id = ?1")?
+        .query_row([alias], |row| row.get(0))
+        .optional()?)
 }
 
 /// The first triple pattern of the BGP below any `GRAPH` wrappers, when seeding
