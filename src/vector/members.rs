@@ -15,6 +15,7 @@ use std::collections::HashSet;
 
 use rusqlite::params;
 
+use super::shared_ranking::Probe;
 use super::{VectorMatch, scoring, squared_norm};
 use crate::{Error, Result, Store};
 
@@ -178,7 +179,7 @@ impl Store {
                 return Ok(false);
             }
             crate::time::check_request_deadline()?;
-            Ok(ranked.as_ref().is_some_and(|ranked| ranked.ready()))
+            Ok(ranked.as_ref().is_some_and(Probe::ready))
         };
         let mut entities: Vec<i64> = members.iter().copied().collect();
         entities.sort_unstable();
