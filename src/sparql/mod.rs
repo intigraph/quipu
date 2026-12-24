@@ -60,6 +60,8 @@ mod text_validate;
 mod triple_alias;
 #[cfg(test)]
 pub(crate) use triple_alias::probes;
+#[cfg(test)]
+mod type_test_count_tests;
 pub mod update_graphs;
 
 mod bind_join;
