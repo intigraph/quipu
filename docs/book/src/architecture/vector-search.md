@@ -268,9 +268,11 @@ to 66 s reading its members' rows one by one. Reading dominates a cold scan and
 scoring adds little: one reader took 5 to 14 s for every combination of
 reading, decoding and scoring, with differences below the noise.
 
-What remains is mostly the check that the copy is current, which reads all of
-`idx_vectors_current`: 162 ms warm and 1.2 to 1.7 s cold here, against 72 ms to
-score 300,000 rows. A request with several graphs now pays for it once.
+The largest remaining step is the check that the copy is current, which reads
+all of `idx_vectors_current`: 162 ms warm and 1.2 to 1.7 s cold here, against
+72 ms to score 300,000 rows. Only one graph in this store is large enough to
+rank every vector, so these numbers do not show the saving for several large
+graphs, which share one check and one ranking.
 
 ## Shared current-vector copy
 
