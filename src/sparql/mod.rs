@@ -92,7 +92,6 @@ mod left_bind_join_tests;
 mod limited_scan;
 mod literal_exclusion;
 mod minus;
-mod nested_order;
 pub(crate) mod profile;
 mod progress;
 mod read_snapshot;
