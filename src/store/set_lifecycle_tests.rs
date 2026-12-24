@@ -1,3 +1,4 @@
+use super::super::digest;
 use super::*;
 use crate::ownership_handoff_model::AuthorityUnit;
 use crate::ownership_handoff_model::witness::{
@@ -385,6 +386,59 @@ fn removed_fence_or_torn_journal_refuses_without_repairing_evidence() {
     assert!(l.ro().routed_graphs_fenced().unwrap().is_empty());
 }
 
+/// The seal is the digest taken before the fence, so any commit from outside
+/// this handle between the two must refuse. The handle's own fence must not.
+#[test]
+fn a_foreign_commit_between_digest_and_fence_is_never_sealed() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("legacy.db");
+    let mut s = Store::open(db.to_str().unwrap()).unwrap();
+    write(&mut s, MEMBERS[0], Value::Str("first".into()));
+    let before = foreign_commits(&s).unwrap();
+    let digest = digest::current_state_digest(&s, MEMBERS[0]).unwrap();
+    s.fence_routed_graph(MEMBERS[0], 3, 7).unwrap();
+    assert_eq!(sealed_digest(&s, before, Some(&digest)).unwrap(), digest);
+    assert!(sealed_digest(&s, before, None).is_err());
+
+    // A raw connection takes no writer lease; only the change counter sees it.
+    let raw = rusqlite::Connection::open(&db).unwrap();
+    raw.execute("INSERT INTO transactions(timestamp) VALUES (?1)", [AT])
+        .unwrap();
+    assert!(matches!(
+        sealed_digest(&s, before, Some(&digest)),
+        Err(Error::GraphSetAdmission {
+            reason: AdmissionRefusal::FenceBreach
+        })
+    ));
+}
+
+/// A fence without its record must be digested again by the next run: legacy
+/// facts that changed before that fence belong to the seal.
+#[test]
+fn resume_after_an_unrecorded_fence_seals_the_state_it_reads_again() {
+    let l = Lab::new();
+    // Edge 7: the first member is fenced, its Fenced record is not written.
+    l.run(Some(7)).unwrap_err();
+    let conn = rusqlite::Connection::open(&l.legacy).unwrap();
+    let other: i64 = conn
+        .query_row("SELECT id FROM terms WHERE iri=?1", [MEMBERS[1]], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    conn.execute("DELETE FROM facts WHERE g=?1", [other])
+        .unwrap();
+    drop(conn);
+    let result = l.run(None).unwrap();
+    let after = l.ro();
+    for (i, g) in MEMBERS.iter().enumerate() {
+        assert_eq!(
+            result["records"][i * 2 + 1]["legacy_current_digest"],
+            digest::current_state_digest(&after, g).unwrap()
+        );
+    }
+    assert!(after.export_routed_graph(MEMBERS[1]).unwrap().is_empty());
+}
+
 #[test]
 fn declared_empty_member_enrolls_admits_and_fences() {
     let l = Lab::with_empty(true);
@@ -420,12 +474,12 @@ fn store_fenced_before_claim_owners_existed_completes_its_fence_and_admits() {
     let catalog = GraphSetCatalog::from_json(&l.bytes).unwrap();
     let mut request = l.request();
     request.execute = false;
-    preflight(&legacy, &owner, &catalog, &l.bytes, &request).unwrap();
+    let (_, prepared) = preflight(&legacy, &owner, &catalog, &l.bytes, &request).unwrap();
     assert_eq!(
         legacy.routed_fence_triggers_missing().unwrap(),
         CLAIM_OWNER_TRIGGERS
     );
-    check_prepared_members(&legacy, &owner, &catalog, &request).unwrap();
+    check_prepared_members(&legacy, &owner, &catalog, &prepared, &request).unwrap();
     drop((legacy, owner));
     assert_eq!(std::fs::read(&l.legacy).unwrap(), before);
 
