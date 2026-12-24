@@ -61,6 +61,8 @@ REJECTED = {
     "mix does not cover the histogram": (
         lambda d: d["legacy"][5]["requests"].pop("keyword"), "do not add up"),
     "different day": (shift_day, "hour 0: timing mismatch"),
+    "class with zero requests": (
+        lambda d: d["legacy"][5]["requests"].update(unused=0), "each class to a positive integer"),
     "null hour": (lambda d: d["legacy"].__setitem__(7, None), "legacy hour 7: missing sample"),
     "null bucket": (lambda d: d["candidate"][7]["buckets"].update({"1": None}), "no count for le=1"),
     "absent bucket": (lambda d: d["candidate"][7]["buckets"].pop("+Inf"), "no count for le=+Inf"),
@@ -70,6 +72,8 @@ REJECTED = {
     "25 hours": (lambda d: d["legacy"].append(copy.deepcopy(d["legacy"][0])), "25 of 24 hours"),
     "gap in both arms": (
         lambda d: [d[a][23].update(start="2026-01-02T00:00:00Z") for a in windows.ARMS], "gap or overlap"),
+    "overlap at the end of both arms": (
+        lambda d: [d[a][23].update(start=d[a][22]["start"]) for a in windows.ARMS], "gap or overlap"),
     "repeated hour": (lambda d: d["legacy"].__setitem__(4, d["legacy"][3]), "gap or overlap"),
     "missing arm window": (lambda d: d.update(candidate=None), "candidate: missing window"),
     "falling cumulative count": (

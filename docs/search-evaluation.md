@@ -102,6 +102,7 @@ format. Each window lists 24 hours. An hour has its UTC `start`, the full
 commit SHA that served it, the number of `requests` per class, and the
 cumulative `buckets` counted within that hour. Bucket edges are the ones
 `/metrics` exports. Legacy counts must already exclude neighborhood requests.
+The check cannot verify that they do.
 
 The check rejects a file when:
 
@@ -116,6 +117,10 @@ Each hour is judged separately because a fast day can hide a slow hour. The
 report also gives the p95 of the pooled day. Both are interpolated within a
 bucket the way Prometheus does it, so they are estimates. Files with missing or
 malformed hours get no p95 at all.
+
+Hours must be consecutive but may start at any minute, as long as both windows
+use the same starts. There is no minimum sample size: an hour with one request
+passes. That is enough for synthetic files but too weak for real traffic.
 
 The command exits 0 on pass, 1 on reject and 2 if the file is not readable
 JSON. A pass says the check accepts that synthetic file. It is not evidence
