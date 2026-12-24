@@ -390,6 +390,7 @@ fn graph_variable(pattern: &spargebra::algebra::GraphPattern) -> Option<String> 
 /// silent cross-chain comparison the trust axis refuses (§6). Better to refuse
 /// the annotation than to hand back a result that sorts meaninglessly.
 fn annotate_row_labels(store: &Store, result: QueryResult, g_var: &str) -> Result<QueryResult> {
+    use std::collections::hash_map::Entry;
     let QueryResult::Select {
         mut variables,
         rows,
@@ -405,12 +406,23 @@ fn annotate_row_labels(store: &Store, result: QueryResult, g_var: &str) -> Resul
         }
     }
 
+    let mut members = std::collections::HashMap::new();
     let mut seen_chain: Option<String> = None;
     let mut annotated = Vec::with_capacity(rows.len());
     for row in rows {
         let mut row = row;
         if let Some(&Value::Ref(gid)) = row.get(g_var) {
-            let l = store.label_of_id(gid)?;
+            // `?g` carries one id for the graph's IRI. With attached files the
+            // label may be registered under another, so fold all of them.
+            let ids = match members.entry(gid) {
+                Entry::Occupied(known) => known.into_mut(),
+                Entry::Vacant(new) => new.insert(if store.has_attachments() {
+                    store.member_graph_ids(&store.graph_display_name(gid))?
+                } else {
+                    vec![gid]
+                }),
+            };
+            let l = store.dataset_labels(ids)?;
             if let Some(f) = l.freshness.value {
                 row.insert("_freshness".into(), Value::Str(f.as_str().into()));
             }

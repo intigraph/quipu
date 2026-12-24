@@ -190,13 +190,19 @@ fail the query even inside `COALESCE`.
 
 Each attached file has its own dictionary, so one IRI can have several ids. A
 query uses one id per IRI: the main file's, or else that of the first attached
-file that holds the IRI. `VALUES`, joins, `OPTIONAL` and `EXISTS` therefore
-match the rows of every file.
+file that holds the IRI. A term bound by `VALUES`, a join, `OPTIONAL`, `MINUS`
+or `EXISTS` therefore matches the rows of every file. This includes the name in
+`GRAPH ?g`: a graph that several files hold is one graph, and a triple repeated
+in it is one row.
+
+`FILTER(?x = <iri>)` is an exception. While only attached files hold the IRI,
+the comparison is false and the rows are missing without an error. Write the IRI
+in the pattern or in `VALUES` instead.
 
 This follows the current dictionaries. If the main file learns an IRI after the
 store was opened, the next query uses the new id; the store need not be
 reopened. A scan with an unbound subject remembers up to 16,384 of these answers
-until it ends, and needs no lookup for the main file's ids.
+until it ends. The main file's ids and graph names need no such lookup.
 
 ### Aggregates
 

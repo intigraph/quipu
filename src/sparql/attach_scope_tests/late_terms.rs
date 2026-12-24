@@ -14,12 +14,17 @@ struct Layered {
 impl Layered {
     /// `one` and `two` are layers. Main knows neither `ex:Late` nor `ex:Twin`.
     fn new(main: &str, one: &str, two: &str) -> Self {
+        Self::with_graphs(main, ("cold", one), ("ice", two))
+    }
+
+    /// As [`Self::new`], naming the graph each layer holds.
+    fn with_graphs(main: &str, one: (&str, &str), two: (&str, &str)) -> Self {
         let layered = Self {
             dir: tempfile::tempdir().unwrap(),
         };
         layered.write("main.db", "live", main);
-        layered.write("raw1.db", "cold", one);
-        layered.write("raw2.db", "ice", two);
+        layered.write("raw1.db", one.0, one.1);
+        layered.write("raw2.db", two.0, two.1);
         for (raw, layer, space) in [("raw1.db", "one.db", 4), ("raw2.db", "two.db", 5)] {
             crate::store::respace::respace_file(
                 &layered.dir.path().join(raw),
@@ -234,6 +239,154 @@ fn bound_terms_find_both_layers_when_main_does_not_know_the_iri() {
     check(&open, &layered.open(), &cases);
 }
 
+#[test]
+fn a_bound_graph_name_finds_layer_rows_when_main_learns_it_after_opening() {
+    let layered = Layered::new(
+        "ex:m ex:id \"m\" .",
+        "ex:l1 ex:id \"l1\" ; ex:in ex:cold .",
+        "ex:other ex:id \"other\" .",
+    );
+    let bound = [
+        // The constant name was always right; it is the control.
+        ("SELECT ?s ?p ?o { GRAPH ex:cold { ?s ?p ?o } }", 2),
+        (
+            "SELECT * { VALUES ?g { ex:cold } GRAPH ?g { ?s ?p ?o } }",
+            2,
+        ),
+        (
+            "SELECT * { GRAPH ?g { ?s ?p ?o } VALUES ?g { ex:cold } }",
+            2,
+        ),
+        (
+            "SELECT * { VALUES ?g { ex:cold } OPTIONAL { GRAPH ?g { ?s ?p ?o } } }",
+            2,
+        ),
+        // The link and the graph are in one layer.
+        (
+            "SELECT * { GRAPH ?m { ?d ex:in ?g } GRAPH ?g { ?s ?p ?o } }",
+            2,
+        ),
+        (
+            "SELECT * { GRAPH ?g { ?s ?p ?o } GRAPH ?m { ?d ex:in ?g } }",
+            2,
+        ),
+        // A graph that names itself: the seed and the object are one term.
+        ("SELECT * { GRAPH ?g { ?d ex:in ?g } }", 1),
+        (
+            "SELECT ?d { GRAPH ex:cold { ?d ex:in ?g } FILTER EXISTS { GRAPH ?g { ?s ex:id ?o } } }",
+            1,
+        ),
+    ];
+    let open = layered.open();
+    assert_eq!(open.lookup("http://example.org/cold").unwrap(), None);
+    check(&open, &layered.open(), &bound);
+
+    layered.write("main.db", "live", "ex:note ex:about ex:cold .");
+    check(&open, &layered.open(), &bound);
+    let from_main = [
+        (
+            "SELECT * { GRAPH ex:live { ?n ex:about ?g } GRAPH ?g { ?s ?p ?o } }",
+            2,
+        ),
+        (
+            "SELECT ?s { GRAPH ?g { ?s ex:id ?o } FILTER(?g = ex:cold) }",
+            1,
+        ),
+    ];
+    check(&open, &layered.open(), &from_main);
+}
+
+#[test]
+fn a_bound_graph_name_finds_the_graph_when_an_earlier_layer_knows_it() {
+    // Only the second layer holds graph `ex:ice`; both dictionaries name it.
+    let layered = Layered::new(
+        "ex:m ex:id \"m\" .",
+        "ex:l1 ex:about ex:ice .",
+        "ex:t1 ex:id \"t1\" ; ex:in ex:ice .",
+    );
+    let cases = [
+        ("SELECT ?s ?p ?o { GRAPH ex:ice { ?s ?p ?o } }", 2),
+        ("SELECT * { VALUES ?g { ex:ice } GRAPH ?g { ?s ?p ?o } }", 2),
+        (
+            "SELECT * { GRAPH ?m { ?d ex:in ?g } GRAPH ?g { ?s ?p ?o } }",
+            2,
+        ),
+        (
+            "SELECT * { GRAPH ex:cold { ?d ex:about ?g } GRAPH ?g { ?s ?p ?o } }",
+            2,
+        ),
+    ];
+    let open = layered.open();
+    check(&open, &layered.open(), &cases);
+    layered.write("main.db", "live", "ex:note ex:names ex:ice .");
+    check(&open, &layered.open(), &cases);
+}
+
+#[test]
+fn a_graph_that_two_layers_hold_is_one_graph() {
+    let layered = Layered::with_graphs(
+        "ex:m ex:id \"m\" .",
+        ("both", "ex:l1 ex:id \"l1\" ; ex:in ex:both ."),
+        ("both", "ex:t1 ex:id \"t1\" . ex:l1 ex:id \"l1\" ."),
+    );
+    let cases = [
+        // `ex:l1 ex:id "l1"` is in both files and is one triple.
+        ("SELECT ?s ?p ?o { GRAPH ex:both { ?s ?p ?o } }", 3),
+        (
+            "SELECT * { VALUES ?g { ex:both } GRAPH ?g { ?s ?p ?o } }",
+            3,
+        ),
+        (
+            "SELECT * { GRAPH ?m { ?d ex:in ?g } GRAPH ?g { ?s ?p ?o } }",
+            3,
+        ),
+        (
+            "SELECT DISTINCT ?g { GRAPH ?g { ?s ?p ?o . ex:l1 ex:in ?g } }",
+            1,
+        ),
+    ];
+    let open = layered.open();
+    check(&open, &layered.open(), &cases);
+    layered.write("main.db", "live", "ex:note ex:names ex:both .");
+    check(&open, &layered.open(), &cases);
+}
+
+/// The label is stored under the layer's id; `?g` carries the query's id.
+#[test]
+fn a_row_keeps_the_label_of_a_layer_graph_main_has_learned() {
+    use crate::lattice::Freshness;
+    use crate::store::labels::GraphLabel;
+    let layered = Layered::new(
+        "ex:m ex:id \"m\" .",
+        "ex:l1 ex:id \"l1\" .",
+        "ex:other ex:id \"other\" .",
+    );
+    {
+        let mut layer = Store::open(&layered.path("one.db")).unwrap();
+        let label = GraphLabel {
+            freshness: Some(Freshness::Stale),
+            ..GraphLabel::default()
+        };
+        layer
+            .set_graph_label("http://example.org/cold", &label, TS, None)
+            .unwrap();
+    }
+    let labelled = |store: &Store| {
+        let query = format!("{PREFIX}SELECT * {{ GRAPH ?g {{ ex:l1 ex:id ?o }} }}");
+        let result =
+            crate::sparql::query_row_labeled(store, &query, &TemporalContext::default()).unwrap();
+        let rows = result.rows();
+        assert_eq!(rows.len(), 1);
+        rows[0].get("_freshness").cloned()
+    };
+    let open = layered.open();
+    let stale = Some(crate::Value::Str("stale".into()));
+    assert_eq!(labelled(&open), stale, "before main learns the name");
+    layered.write("main.db", "live", "ex:note ex:about ex:cold .");
+    assert_eq!(labelled(&open), stale, "open");
+    assert_eq!(labelled(&layered.open()), stale, "reopened");
+}
+
 thread_local! {
     static TERM_READS: Cell<usize> = const { Cell::new(0) };
 }
@@ -307,4 +460,43 @@ fn a_scan_asks_the_dictionaries_at_most_once_per_layer_term() {
         report.iter().all(|r| r.3),
         "(query, first run, second run, within bounds) {report:#?}"
     );
+}
+
+/// Naming the graphs of `GRAPH ?g` asks the dictionaries about graphs of a
+/// layer only: nothing on a plain store, however many graphs main has.
+#[test]
+fn naming_graphs_asks_the_dictionaries_about_layer_graphs_only() {
+    const GRAPHS: usize = 50;
+    let layered = Layered::new(
+        "ex:m ex:id \"m\" .",
+        "ex:l ex:id \"l\" .",
+        "ex:o ex:id \"o\" .",
+    );
+    let again = |store: &Store| {
+        let ctx = TemporalContext::default();
+        let name = || crate::sparql::pattern::graph_var::candidates(store, &ctx).unwrap();
+        let named = name().len();
+        // The first run filled the term cache.
+        (named, term_reads(store, name).1)
+    };
+    // A file of its own: a composed open registers the layers' graphs in main.
+    layered.write("plain.db", "live", "ex:m ex:id \"m\" .");
+    let both = || {
+        let plain = Store::open(&layered.path("plain.db")).unwrap();
+        (again(&plain), again(&layered.open()))
+    };
+    let few = both();
+    for file in ["plain.db", "main.db"] {
+        let main = Store::open(&layered.path(file)).unwrap();
+        for n in 0..GRAPHS {
+            main.graph_create(&format!("http://example.org/g/{n}"))
+                .unwrap();
+        }
+    }
+    let many = both();
+    assert_eq!(few.0, (1, 0), "a plain store asks nothing");
+    assert_eq!(many.0, (1 + GRAPHS, 0), "nor with many graphs");
+    // At most: each layer, then the layer before it, for each layer graph.
+    assert!(few.1.0 == 3 && few.1.1 <= 4, "{few:?}");
+    assert_eq!(many.1, (3 + GRAPHS, few.1.1), "main's graphs ask nothing");
 }
