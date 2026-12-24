@@ -1,11 +1,13 @@
 //! Offline set cutover. Only a complete, sealed, admitted and fenced set can publish.
-use super::{GraphFact, Store, graph_multiset_sha256};
+use super::{GraphFact, Store};
 use crate::{Error, Result};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
 #[path = "set_coordinator.rs"]
 mod coordinator;
+#[path = "set_cutover_catchup.rs"]
+mod catchup;
 #[path = "set_cutover_io.rs"]
 mod io;
 use super::set_lifecycle::journal;
@@ -55,10 +57,6 @@ pub struct MemberStatus {
 /// annotations. The typed byte annotation preserves native literal identity.
 pub(crate) fn current_digest(store: &Store, graph: &str) -> Result<String> {
     store.member_current_digest_of(graph, &store.export_declared_set_member(graph)?)
-}
-
-fn facts_digest(store: &Store, graph: &str, facts: &[GraphFact]) -> Result<String> {
-    store.member_current_digest_of(graph, facts)
 }
 
 fn run(
@@ -154,7 +152,9 @@ fn run(
             let mut record = journal.last(&set_id, graph).unwrap().clone();
             if record.step == Step::Fenced {
                 let facts = legacy.export_declared_set_member(graph)?;
-                let boundary = io::forward_member(owner, graph, generation, &record.ts, &facts)?;
+                let sealed = record.legacy_current_digest.clone().unwrap_or_default();
+                let boundary =
+                    io::forward_member(owner, graph, generation, &record.ts, &facts, &sealed)?;
                 edge("owner-commit")?;
                 io::source_boundary(legacy, graph, generation, &record.ts)?;
                 edge("legacy-commit")?;
