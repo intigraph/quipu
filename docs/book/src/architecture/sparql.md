@@ -44,6 +44,15 @@ predicate. The SQL leaf still checks the named graph and the assertion
 and retraction transactions. Missing bindings, expressions that could
 observe substitution and wide inputs retain the ordinary join path.
 
+The ordinary join path evaluates each side once and buckets the rows on the
+node columns both sides bind. It uses all of those columns together, so
+`VALUES ?type { ex:A ex:B } ?e a ?type` pairs rows on `?e` and `?type`, not on
+`?type` alone. A column that some rows leave unbound, as after a `UNION`, is
+used only when it leaves fewer pairs to compare. The choice depends on the rows
+alone, so every server process does the same work. An
+[execution profile](../reference/mcp-tool-index.md) reports the pairs compared
+as `join_keyed_pairs` and `join_nested_pairs`.
+
 For repeated pages at one pin, Rust callers can explicitly prepare a
 bounded index. For example, given a store, query text and a temporal
 context with `as_of_tx` set, the following reads the first three keys.
