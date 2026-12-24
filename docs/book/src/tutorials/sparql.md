@@ -595,6 +595,16 @@ ASK { hw:korimako a hw:Host }
 
 Returns `true` or `false`.
 
+To check that a graph holds any facts, ask for one triple pattern in it:
+
+```sparql
+ASK { GRAPH <http://example.org/homelab/inventory> { ?s ?p ?o } }
+```
+
+An ASK over one triple pattern stops at the first match, with or without
+`GRAPH`. An ASK with `FILTER`, `MINUS` or `ORDER BY`, or with several patterns
+inside `GRAPH`, evaluates the whole pattern first.
+
 ### CONSTRUCT: Build New Triples
 
 ```sparql
