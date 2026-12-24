@@ -460,6 +460,8 @@ search-eval cmd="test" *args="":
     @if [ "{{cmd}}" = "test" ]; then python3 scripts/test_search_eval.py && python3 -B scripts/test_fixed_set_trial.py; \
     elif [ "{{cmd}}" = "fixed-set" ]; then python3 scripts/fixed_set_trial.py {{args}}; \
     elif [ "{{cmd}}" = "run" ]; then python3 scripts/search-eval.py {{args}}; \
+    elif [ "{{cmd}}" = "latency" ]; then python3 -B scripts/latency_windows.py {{args}}; \
+    elif [ "{{cmd}}" = "latency-test" ]; then python3 -B scripts/test_latency_windows.py; \
     elif [ "{{cmd}}" = "agents" ]; then cargo test --lib agent_search_tests -- --include-ignored --nocapture; \
     elif [ "{{cmd}}" = "admission" ]; then \
         QUIPU_ADMISSION_REPLAY="{{args}}" cargo test --lib -q judged_admission_replay -- --ignored --nocapture; \
