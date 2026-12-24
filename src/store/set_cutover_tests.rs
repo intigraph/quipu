@@ -53,7 +53,11 @@ impl Lab {
         })
     }
 
-    fn prepared_filled(empty: bool, source: Option<&Store>, fill: &dyn Fn(&mut Store, &str)) -> Self {
+    fn prepared_filled(
+        empty: bool,
+        source: Option<&Store>,
+        fill: &dyn Fn(&mut Store, &str),
+    ) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let lp = dir.path().join("legacy.db");
         let op = dir.path().join("owner.db");
@@ -150,7 +154,6 @@ impl Lab {
             .unwrap();
         for graph in GRAPHS {
             if empty && !arrive && graph == GRAPHS[2] {
-                legacy.fence_routed_graph(graph, 3, 7).unwrap();
                 continue;
             }
             write(
@@ -161,33 +164,38 @@ impl Lab {
                     lang: "en".into(),
                 },
             );
-            legacy.fence_routed_graph(graph, 3, 7).unwrap();
         }
-        let binding = binding(&owner);
-        let jp = dir.path().join("coordinator.json");
-        let mut journal = Journal::open(&jp, &binding).unwrap();
-        for graph in GRAPHS {
-            let mut r = Record {
-                set_id: set_id.clone(),
-                member_graph_iri: graph.into(),
-                step: Step::Admitted,
-                legacy_current_digest: None,
-                owner_file_epoch: owner.log_epoch().unwrap(),
-                tx_id: 0,
-                ts: LATER.into(),
-            };
-            journal.append(r.clone()).unwrap();
-            r.step = Step::Fenced;
-            r.legacy_current_digest = Some(current_digest(&legacy, graph).unwrap());
-            journal.append(r).unwrap();
-        }
-        drop(journal);
-        Self {
+        let lab = Self {
             dir,
             legacy,
             owner,
             catalog,
             set_id,
+        };
+        lab.seal();
+        lab
+    }
+
+    /// Fence every member and journal its admission seal.
+    fn seal(&self) {
+        let binding = binding(&self.owner);
+        let jp = self.dir.path().join("coordinator.json");
+        let mut journal = Journal::open(&jp, &binding).unwrap();
+        for graph in GRAPHS {
+            self.legacy.fence_routed_graph(graph, 3, 7).unwrap();
+            let mut r = Record {
+                set_id: self.set_id.clone(),
+                member_graph_iri: graph.into(),
+                step: Step::Admitted,
+                legacy_current_digest: None,
+                owner_file_epoch: self.owner.log_epoch().unwrap(),
+                tx_id: 0,
+                ts: LATER.into(),
+            };
+            journal.append(r.clone()).unwrap();
+            r.step = Step::Fenced;
+            r.legacy_current_digest = Some(current_digest(&self.legacy, graph).unwrap());
+            journal.append(r).unwrap();
         }
     }
 
@@ -275,6 +283,14 @@ fn three_members_forward_losslessly_and_publish_once_without_changing_legacy() {
 fn interruption_at_every_durable_edge_resumes_without_duplicate_boundaries() {
     // Each member has owner commit, legacy commit, Forwarded record, then
     // one catalog publication and one Published record per member.
+    let rows = |s: &Store| -> i64 {
+        s.conn
+            .query_row("SELECT count(*) FROM facts", [], |r| r.get(0))
+            .unwrap()
+    };
+    let mut straight = Lab::new();
+    straight.run(true, |_| Ok(())).unwrap();
+    let expected = [rows(&straight.legacy), rows(&straight.owner)];
     for stop in 1..=13 {
         let mut l = Lab::new();
         let mut n = 0;
@@ -298,6 +314,14 @@ fn interruption_at_every_durable_edge_resumes_without_duplicate_boundaries() {
         assert!(status.members.iter().all(|m| m.step == "Published"));
         for s in [&l.legacy, &l.owner] {
             assert_eq!(s.member_migration_boundaries().unwrap().len(), 3);
+        }
+        // No fact lost, doubled or rewritten by the resumed run.
+        assert_eq!([rows(&l.legacy), rows(&l.owner)], expected, "edge {stop}");
+        for graph in GRAPHS {
+            assert_eq!(
+                current_digest(&l.owner, graph).unwrap(),
+                current_digest(&l.legacy, graph).unwrap()
+            );
         }
         assert_eq!(l.run(true, |_| Ok(())).unwrap(), status);
     }
@@ -411,6 +435,60 @@ fn member_import_failure_rolls_back_the_crossing_and_cannot_publish() {
         .execute_batch("DROP TRIGGER fail_member")
         .unwrap();
     assert!(l.run(true, |_| Ok(())).unwrap().published);
+}
+
+/// Rows deleted outright leave no transaction for the tail to find. The whole
+/// member comparison must still carry the deletion over instead of publishing
+/// the prepared copy or getting stuck.
+#[test]
+fn a_change_without_a_transaction_is_caught_up_by_the_full_comparison() {
+    let mut l = Lab::prepared(false, None);
+    let g = l.legacy.committed_graph_id(GRAPHS[1]).unwrap().unwrap();
+    let since = l.legacy.latest_tx_id().unwrap();
+    l.legacy
+        .conn
+        .execute("DELETE FROM facts WHERE g=?1", [g])
+        .unwrap();
+    l.seal();
+    assert_eq!(
+        catchup::later_claims(&l.legacy, &l.owner, GRAPHS[1], since).unwrap(),
+        (Vec::new(), Vec::new())
+    );
+    assert!(l.run(true, |_| Ok(())).unwrap().published);
+    assert!(l.owner.export_routed_graph(GRAPHS[1]).unwrap().is_empty());
+}
+
+/// An owner that differs from the prepared copy at a claim legacy never
+/// touched refuses or is repaired by the full comparison, never published.
+#[test]
+fn a_fact_only_the_owner_has_is_never_published() {
+    let mut l = Lab::new();
+    write(&mut l.owner, GRAPHS[0], Value::Str("owner only".into()));
+    let sealed = current_digest(&l.legacy, GRAPHS[0]).unwrap();
+    assert!(l.run(true, |_| Ok(())).unwrap().published);
+    assert_eq!(current_digest(&l.owner, GRAPHS[0]).unwrap(), sealed);
+}
+
+#[test]
+fn member_export_and_tail_seek_indexes_instead_of_walking_the_file() {
+    let l = Lab::prepared(false, None);
+    let plan = |sql: &str, params: &[&dyn rusqlite::ToSql]| -> String {
+        l.legacy
+            .conn
+            .prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
+            .unwrap()
+            .query_map(params, |r| r.get::<_, String>(3))
+            .unwrap()
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .unwrap()
+            .join("; ")
+    };
+    let export = plan(super::super::routed_reverse::GRAPH_FACTS_SQL, &[&1]);
+    assert!(export.contains("(g=?)"), "{export}");
+    let tail = plan(catchup::TOUCHED_SQL, &[&1, &1]);
+    assert!(tail.contains("idx_tx (tx>?)"), "{tail}");
+    assert!(tail.contains("idx_retracted_tx"), "{tail}");
+    assert!(!export.contains("SCAN f") && !tail.contains("SCAN facts"));
 }
 
 fn binding(owner: &Store) -> journal::Binding {

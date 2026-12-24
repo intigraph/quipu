@@ -4,38 +4,89 @@
 //! `QUIPU_SET_TIMING_FACTS=1000000 cargo test --release --lib
 //! --no-default-features --features ownership-witness-s3
 //! set_cutover::tests::timing -- --ignored --nocapture`
+//!
+//! The steps inside the stop run through their real enrolled entry points.
+//! The primitives are timed on the same files first, so a step's total can be
+//! explained by how often it repeats each of them.
 use super::*;
+use crate::ownership_handoff_model::witness::s3_emulator::Emulator;
+use crate::ownership_handoff_model::witness::s3_tls_bridge::TlsBridge;
+use std::os::unix::fs::PermissionsExt;
 use std::time::Instant;
 
 const BATCH: usize = 10_000;
 
-fn int(i: usize) -> Value {
-    Value::Typed {
-        lexical: i.to_string(),
-        datatype: "http://www.w3.org/2001/XMLSchema#integer".into(),
+/// Five facts per subject: one reference, one text, three integers.
+fn value(s: &Store, i: usize, revision: usize) -> Value {
+    match i % 5 {
+        0 => Value::Ref(s.intern(&format!("urn:kind:{}", i % 97)).unwrap()),
+        1 => Value::Str(format!("text {i} revision {revision} {}", "x".repeat(80))),
+        _ => Value::Typed {
+            lexical: (i + revision).to_string(),
+            datatype: "http://www.w3.org/2001/XMLSchema#integer".into(),
+        },
     }
 }
 
-/// Assert `count` distinct facts into `graph`, `BATCH` datums per transaction.
+fn datum(s: &Store, i: usize, revision: usize, op: Op) -> Datum {
+    Datum {
+        entity: s.intern(&format!("urn:e:{}", i / 5)).unwrap(),
+        attribute: s.intern(&format!("urn:p:{}", i % 5)).unwrap(),
+        value: value(s, i, revision),
+        valid_from: AT.into(),
+        valid_to: None,
+        op,
+    }
+}
+
+/// Fixture rows for `count` distinct facts, `BATCH` facts per transaction row.
+/// Written directly in one SQLite transaction: a million facts through the
+/// write path would dominate the run without being any step under test.
 fn bulk(s: &mut Store, graph: &str, from: usize, count: usize) {
     let g = s.graph_create(graph).unwrap();
-    let attribute = s.intern("urn:p").unwrap();
-    let mut done = 0;
-    while done < count {
-        let n = BATCH.min(count - done);
-        let datums: Vec<_> = (from + done..from + done + n)
-            .map(|i| Datum {
-                entity: s.intern(&format!("urn:e:{i}")).unwrap(),
-                attribute,
-                value: int(i),
-                valid_from: AT.into(),
-                valid_to: None,
-                op: Op::Assert,
-            })
-            .collect();
+    let outer = s.conn.unchecked_transaction().unwrap();
+    for start in (from..from + count).step_by(BATCH) {
+        outer
+            .execute(
+                "INSERT INTO transactions(timestamp, source) VALUES (?1, 'snapshot:source')",
+                [LATER],
+            )
+            .unwrap();
+        let tx = outer.last_insert_rowid();
+        let mut insert = outer
+            .prepare_cached(
+                "INSERT INTO facts(e, a, v, g, tx, valid_from) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            )
+            .unwrap();
+        for i in start..(start + BATCH).min(from + count) {
+            let d = datum(s, i, 0, Op::Assert);
+            insert
+                .execute(rusqlite::params![
+                    d.entity,
+                    d.attribute,
+                    d.value.to_bytes(),
+                    g,
+                    tx,
+                    d.valid_from
+                ])
+                .unwrap();
+        }
+    }
+    outer.commit().unwrap();
+}
+
+/// `count` separate small writes: half replace a prepared fact, half add one.
+fn later_writes(s: &mut Store, graph: &str, prepared: usize, count: usize) {
+    let g = s.graph_create(graph).unwrap();
+    for k in 0..count {
+        let datums = if k % 2 == 0 {
+            let i = (k / 2) * 5 + 2;
+            vec![datum(s, i, 0, Op::Retract), datum(s, i, 1, Op::Assert)]
+        } else {
+            vec![datum(s, prepared + k, 0, Op::Assert)]
+        };
         s.transact_to_graph(&datums, LATER, None, Some("snapshot:source"), g)
             .unwrap();
-        done += n;
     }
 }
 
@@ -46,41 +97,17 @@ fn timed<T>(label: &str, f: impl FnOnce() -> T) -> T {
     out
 }
 
-#[test]
-#[ignore = "writes about a million facts; run explicitly for phase timings"]
-fn phase_timings_on_a_synthetic_pair() {
-    let total: usize = std::env::var("QUIPU_SET_TIMING_FACTS")
+fn setting(name: &str, default: usize) -> usize {
+    std::env::var(name)
         .ok()
         .and_then(|v| v.parse().ok())
-        .unwrap_or(30_000);
-    let later: usize = std::env::var("QUIPU_SET_TIMING_LATER")
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(5_000);
-    let per = total / GRAPHS.len();
-    eprintln!(
-        "timing setup: {total} facts, {per} per member, {later} later writes"
-    );
-    let mut l = timed("setup: build and prepare the pair", || {
-        Lab::prepared_filled(false, None, &|s, g| {
-            if GRAPHS.contains(&g) {
-                bulk(s, g, 0, per);
-            } else {
-                bulk(s, g, 0, 1);
-            }
-        })
+        .unwrap_or(default)
+}
+
+fn primitives(l: &Lab) {
+    timed("primitive: decode and verify sealed plan", || {
+        l.owner.read_prepare().unwrap().unwrap()
     });
-    // Writes after the preparation, spread over the members.
-    timed("setup: later writes", || {
-        for (k, graph) in GRAPHS.iter().enumerate() {
-            let share = later / GRAPHS.len() + usize::from(k < later % GRAPHS.len());
-            bulk(&mut l.legacy, graph, per + k * later, share);
-        }
-    });
-    // The admission seal: fence, then one current digest per member.
-    let binding = binding(&l.owner);
-    let jp = l.dir.path().join("coordinator.json");
-    let mut journal = Journal::open(&jp, &binding).unwrap();
     for graph in GRAPHS {
         let facts = timed(&format!("primitive: legacy export {graph}"), || {
             l.legacy.export_declared_set_member(graph).unwrap()
@@ -94,49 +121,124 @@ fn phase_timings_on_a_synthetic_pair() {
         timed(&format!("primitive: owner multiset hash {graph}"), || {
             crate::store::graph_multiset_sha256(graph, &owner)
         });
-        timed(&format!("admission: fence {graph}"), || {
-            l.legacy.fence_routed_graph(graph, 3, 7).unwrap()
-        });
-        let digest = timed(&format!("admission: seal digest {graph}"), || {
-            current_digest(&l.legacy, graph).unwrap()
-        });
-        let mut r = Record {
-            set_id: l.set_id.clone(),
-            member_graph_iri: graph.into(),
-            step: Step::Admitted,
-            legacy_current_digest: None,
-            owner_file_epoch: l.owner.log_epoch().unwrap(),
-            tx_id: 0,
-            ts: LATER.into(),
-        };
-        journal.append(r.clone()).unwrap();
-        r.step = Step::Fenced;
-        r.legacy_current_digest = Some(digest);
-        journal.append(r).unwrap();
     }
-    drop(journal);
-    let start = Instant::now();
-    let mut last = start;
-    let status = l
-        .run(true, |edge| {
-            let now = Instant::now();
-            eprintln!(
-                "timing cutover edge {edge}: +{:.3}s",
-                now.duration_since(last).as_secs_f64()
-            );
-            last = now;
-            Ok(())
+}
+
+#[test]
+#[ignore = "writes about a million facts; run explicitly for phase timings"]
+fn phase_timings_on_a_synthetic_pair() {
+    let total = setting("QUIPU_SET_TIMING_FACTS", 30_000);
+    let unrelated = setting("QUIPU_SET_TIMING_UNRELATED", total);
+    let later = setting("QUIPU_SET_TIMING_LATER", 5_000);
+    let per = total / GRAPHS.len();
+    eprintln!("timing setup: {total} set facts, {unrelated} unrelated, {later} later writes");
+    let mut l = timed("setup: build and prepare the pair", || {
+        Lab::prepared_filled(false, None, &|s, g| {
+            let count = match g {
+                g if GRAPHS.contains(&g) => per,
+                OTHER => unrelated,
+                _ => 1,
+            };
+            bulk(s, g, 0, count);
         })
+    });
+    // Fixture only: the timed steps open their own fully synchronous handles.
+    l.legacy
+        .conn
+        .execute_batch("PRAGMA synchronous=OFF")
         .unwrap();
-    eprintln!(
-        "timing cutover total: {:.3}s",
-        start.elapsed().as_secs_f64()
-    );
+    timed("setup: later writes", || {
+        for (k, graph) in GRAPHS.iter().enumerate() {
+            let share = later / GRAPHS.len() + usize::from(k < later % GRAPHS.len());
+            later_writes(&mut l.legacy, graph, per, share);
+        }
+    });
+    primitives(&l);
+    let Lab {
+        dir,
+        legacy,
+        owner,
+        catalog,
+        ..
+    } = l;
+    drop((legacy, owner));
+
+    let emulators = [Emulator::start(), Emulator::start()];
+    let bridges = [0, 1].map(|i| TlsBridge::start(&emulators[i].endpoint));
+    let config = |i: usize, name: &str| {
+        auth::witness::config(dir.path(), name, &bridges[i], GRAPHS[0], "test-policy")
+    };
+    let (lc, oc) = (config(0, "legacy"), config(1, "owner"));
+    let file = |name: &str| dir.path().join(name);
+    let (lp, op) = (file("legacy.db"), file("owner.db"));
+    let (li, oi) = (file("legacy.inventory"), file("owner.inventory"));
+    let (plan, journal) = (file("plan.json"), file("coordinator.json"));
+    std::fs::write(&plan, &catalog).unwrap();
+    std::fs::set_permissions(&plan, std::fs::Permissions::from_mode(0o600)).unwrap();
+
+    let stop = Instant::now();
+    for (db, name, cfg) in [(&lp, "legacy", &lc), (&op, "owner", &oc)] {
+        timed(&format!("stop: enroll {name}"), || {
+            crate::store::enroll_pilot_owner(
+                cfg,
+                &crate::store::PilotEnroll {
+                    db,
+                    journal: &file(&format!("{name}.journal")),
+                    unit: "full-store",
+                    principal: "urn:test:operator",
+                    execute: true,
+                },
+            )
+            .unwrap()
+        });
+    }
+    let members = GRAPHS.map(String::from);
+    timed("stop: set-admit", || {
+        crate::store::set_lifecycle::admit(
+            &lc,
+            &oc,
+            &crate::store::set_lifecycle::Admit {
+                legacy: &lp,
+                owner: &op,
+                legacy_inventory: &li,
+                owner_inventory: &oi,
+                catalog: &plan,
+                journal: &journal,
+                graph: GRAPHS[0],
+                members: &members,
+                execute: true,
+            },
+        )
+        .unwrap()
+    });
+    let status = timed("stop: set-cutover", || {
+        cutover_pilot_set(
+            &CutoverFile {
+                db: &lp,
+                inventory: &li,
+                witness: &lc,
+            },
+            &CutoverFile {
+                db: &op,
+                inventory: &oi,
+                witness: &oc,
+            },
+            &Cutover {
+                catalog: &catalog,
+                journal: &journal,
+                publish_catalog: &file("published.json"),
+                execute: true,
+            },
+        )
+        .unwrap()
+    });
+    eprintln!("timing stop total: {:.3}s", stop.elapsed().as_secs_f64());
     assert!(status.published);
+    let [legacy, owner] = [&lp, &op].map(|p| Store::open_read_only(p.to_str().unwrap()).unwrap());
     for graph in GRAPHS {
         assert_eq!(
-            current_digest(&l.owner, graph).unwrap(),
-            current_digest(&l.legacy, graph).unwrap()
+            current_digest(&owner, graph).unwrap(),
+            current_digest(&legacy, graph).unwrap()
         );
     }
 }
@@ -145,25 +247,7 @@ fn phase_timings_on_a_synthetic_pair() {
 fn catch_up_writes_only_the_facts_changed_after_preparation() {
     let mut l = Lab::prepared_filled(false, None, &|s, g| bulk(s, g, 0, 40));
     bulk(&mut l.legacy, GRAPHS[0], 40, 2);
-    let binding = binding(&l.owner);
-    let mut journal = Journal::open(&l.dir.path().join("coordinator.json"), &binding).unwrap();
-    for graph in GRAPHS {
-        l.legacy.fence_routed_graph(graph, 3, 7).unwrap();
-        let mut r = Record {
-            set_id: l.set_id.clone(),
-            member_graph_iri: graph.into(),
-            step: Step::Admitted,
-            legacy_current_digest: None,
-            owner_file_epoch: l.owner.log_epoch().unwrap(),
-            tx_id: 0,
-            ts: LATER.into(),
-        };
-        journal.append(r.clone()).unwrap();
-        r.step = Step::Fenced;
-        r.legacy_current_digest = Some(current_digest(&l.legacy, graph).unwrap());
-        journal.append(r).unwrap();
-    }
-    drop(journal);
+    l.seal();
     let rows = |s: &Store, graph: &str| -> i64 {
         let g = s.committed_graph_id(graph).unwrap().unwrap();
         s.conn

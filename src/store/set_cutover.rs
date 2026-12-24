@@ -4,10 +4,10 @@ use crate::{Error, Result};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
-#[path = "set_coordinator.rs"]
-mod coordinator;
 #[path = "set_cutover_catchup.rs"]
 mod catchup;
+#[path = "set_coordinator.rs"]
+mod coordinator;
 #[path = "set_cutover_io.rs"]
 mod io;
 use super::set_lifecycle::journal;
@@ -151,10 +151,9 @@ fn run(
         for graph in &graphs {
             let mut record = journal.last(&set_id, graph).unwrap().clone();
             if record.step == Step::Fenced {
-                let facts = legacy.export_declared_set_member(graph)?;
-                let sealed = record.legacy_current_digest.clone().unwrap_or_default();
+                let since = seal.source_transaction;
                 let boundary =
-                    io::forward_member(owner, graph, generation, &record.ts, &facts, &sealed)?;
+                    io::forward_member(owner, legacy, graph, generation, &record, since)?;
                 edge("owner-commit")?;
                 io::source_boundary(legacy, graph, generation, &record.ts)?;
                 edge("legacy-commit")?;

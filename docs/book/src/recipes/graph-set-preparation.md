@@ -221,10 +221,16 @@ valid-time, exact native literal identity and source annotations. It excludes
 local term IDs and transaction IDs and preserves fact multiplicity. Blank-node
 identities are retained; this is not graph-isomorphism canonicalization.
 
+Each legacy member is exported and digested once per run, before its fence is
+installed, and that digest becomes the seal. The exclusive writer lease keeps
+other Quipu writers out between the two, and SQLite's change counter proves
+that no other connection committed anything to the file. Any such commit is a
+`FenceBreach`, not a stale seal; repeat the command to digest the member again.
+
 Resume by repeating the identical command. It reauthenticates and rechecks file
 identities, catalog, preparation and every recorded fence and digest. An
 interruption between a fence commit and its journal append safely repeats the
-same fence before sealing. Completed records are not duplicated. A changed
+same fence, after digesting the member again. Completed records are not duplicated. A changed
 sealed legacy state or removed fence produces typed `FenceBreach`; a torn or
 malformed journal refuses and requires operator investigation. Never edit or
 truncate the journal to force recovery.
@@ -268,6 +274,14 @@ never from a subset flag. Every member must have durable `Admitted` then
 `Fenced` records, the correct owner epoch, a matching legacy fence at the
 catalog revision/generation and the sealed current-state digest. All members
 are checked before the first crossing. An incomplete or changed packet refuses.
+
+Catch-up copies only the claims that legacy asserted or closed after the
+preparation's source transaction. A claim that still has the same facts, source
+and valid times is left alone, so its row and history do not change. The
+crossing then commits only if the owner's **complete** member equals the sealed
+legacy digest. If a legacy change carried no transaction, such as rows deleted
+outright, that comparison fails and both complete members are compared before
+the crossing is accepted or refused.
 
 Catch-up preserves source claims, exact literal identity and valid times.
 Current prepared claims are closed with normal retractions when replacement
