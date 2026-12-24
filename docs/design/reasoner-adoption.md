@@ -152,13 +152,13 @@ project graph. In the scratch fixture the rule derived nothing in either graph,
 and this query returned both items:
 
 ```sparql
-PREFIX aegis: <http://aegis.gastown.local/ontology/>
+PREFIX board: <https://example.org/board#>
 PREFIX schema: <https://schema.org/>
 SELECT ?directive ?item
 FROM <urn:quipu:graph:root>
 FROM <https://example.org/project/lab>
 WHERE {
-  ?directive aegis:trackedBy ?epic .
+  ?directive board:trackedBy ?epic .
   ?item schema:isPartOf ?epic .
 }
 ```
