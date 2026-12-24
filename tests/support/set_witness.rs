@@ -8,6 +8,9 @@ pub fn config(
     graph: &str,
     policy: &str,
 ) -> IngestPilotConfig {
+    // Startup compares the configured root with canonical database paths, and
+    // a temporary directory may sit behind a symlink (macOS `/var`).
+    let dir = &dir.canonicalize().unwrap();
     let credentials = dir.join(format!("{name}.credentials"));
     let ca = dir.join(format!("{name}.der"));
     std::fs::write(&credentials,br#"{"access_key_id":"AKIAIOSFODNN7EXAMPLE","secret_access_key":"wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"}"#).unwrap();

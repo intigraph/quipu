@@ -6,7 +6,7 @@ use crate::ownership_handoff_model::witness::s3_tls_bridge::TlsBridge;
 use std::os::unix::fs::PermissionsExt;
 
 #[path = "../../tests/support/set_witness.rs"]
-mod witness;
+pub(super) mod witness;
 
 #[test]
 fn authenticated_cutover_keeps_dry_run_read_only_and_requires_fresh_routed_restart() {

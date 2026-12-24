@@ -19,14 +19,6 @@ pub fn is_rdf_type_pattern(tp: &TriplePattern) -> bool {
         && matches!(&tp.object, TermPattern::NamedNode(_))
 }
 
-/// Does a constant `rdf:type` pattern expand over subclasses in this scope?
-///
-/// The class hierarchy is rooted in graph 0, so only a scope that still
-/// contains the ROOT default graph expands; see the caller in `triple.rs`.
-pub(super) fn expands_subclasses(ctx: &TemporalContext) -> bool {
-    ctx.graph.is_root_default() || (ctx.entails_rdfs && ctx.graph.includes_root_default())
-}
-
 /// Collect a class and all its subclasses (transitive) from the fact log.
 ///
 /// Uses rdfs:subClassOf triples: `SubClass rdfs:subClassOf SuperClass`.
@@ -193,7 +185,7 @@ pub fn withheld_types(store: &Store, query: &str, ctx: &TemporalContext) -> Vec<
     // entailment-regime case (aegis-g6bu6d). These two gates must agree: if the
     // evaluator expands and this does not, the answer is inferred and carries no
     // marker saying so — the silent direction this marker exists to end.
-    if !expands_subclasses(ctx) {
+    if !(ctx.graph.is_root_default() || (ctx.entails_rdfs && ctx.graph.includes_root_default())) {
         return Vec::new();
     }
     let Ok(Ok(parsed)) = crate::sparql_structure::parse_query(super::sparql_parser(), query) else {

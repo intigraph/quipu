@@ -35,9 +35,12 @@ const SAVEPOINT: &str = "quipu_routed_reverse";
 /// Receipt spelling when no readable owner retirement evidence is available.
 pub const WITNESS_STATE: &str = "UNKNOWN";
 
-const GRAPH_FACTS_SQL: &str = "SELECT f.e, f.a, f.v, f.valid_from, t.source \
+/// `f.g` stays indexable: `idx_current_gea` then seeks this graph's current
+/// facts in the order asked for. Written as `+f.g` the plan walked every fact
+/// of the file, history included, once per exported member.
+pub(super) const GRAPH_FACTS_SQL: &str = "SELECT f.e, f.a, f.v, f.valid_from, t.source \
      FROM facts f JOIN transactions t ON f.tx = t.id \
-     WHERE +f.g = ?1 AND f.op = 1 AND f.valid_to IS NULL \
+     WHERE f.g = ?1 AND f.op = 1 AND f.valid_to IS NULL \
      ORDER BY f.e, f.a, f.v, f.valid_from, t.source";
 
 fn refused(message: impl std::fmt::Display) -> Error {
@@ -174,9 +177,18 @@ impl Store {
     }
 
     pub(super) fn graph_facts(&self, g: i64) -> Result<Vec<GraphFact>> {
-        let mut stmt = self.conn.prepare(GRAPH_FACTS_SQL)?;
+        self.read_graph_facts(GRAPH_FACTS_SQL, [g])
+    }
+
+    /// Facts selected as `(e, a, v, valid_from, source)` in portable form.
+    pub(super) fn read_graph_facts(
+        &self,
+        sql: &str,
+        params: impl rusqlite::Params,
+    ) -> Result<Vec<GraphFact>> {
+        let mut stmt = self.conn.prepare_cached(sql)?;
         let rows = stmt
-            .query_map([g], |r| {
+            .query_map(params, |r| {
                 Ok((
                     r.get::<_, i64>(0)?,
                     r.get::<_, i64>(1)?,
