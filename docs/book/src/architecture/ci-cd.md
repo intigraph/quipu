@@ -40,6 +40,11 @@ workflows, so nightly coverage cannot diverge into another copy. A manual CI
 run exercises the same gate without publishing. `just ci test` checks this topology
 and the release guards offline, including failure and missing-evidence cases.
 
+Every PR also packs the Python source package without compiling it and refuses
+one that lacks a file its Rust code embeds (`scripts/check-python-sdist.py`, a
+pre-commit hook). maturin is pinned to one exact version for the check, the
+workflow and `pip` builds, so a new maturin arrives in a PR, not in a nightly.
+
 ### Experimental nightly channel
 
 Only a scheduled run on `main` can publish a nightly GitHub prerelease. All

@@ -54,7 +54,7 @@ pub(super) fn implementation() -> Option<ValidatorImplementation> {
             .collect();
         Some(ValidatorImplementation {
             artifact: ContentDigest(hash.finish().as_ref().try_into().ok()?),
-            dependency_lock: digest(include_bytes!("../../../Cargo.lock")),
+            dependency_lock: digest(include_bytes!(concat!(env!("OUT_DIR"), "/dependency.lock"))),
             compiled_features,
             options: BTreeMap::from([
                 ("engine".into(), "shacl-rust/locked".into()),
