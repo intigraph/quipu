@@ -5,25 +5,33 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Quipu — Knowledge Graph Explorer</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='8' cy='8' r='4' fill='%234cc9f0'/%3E%3Ccircle cx='24' cy='10' r='4' fill='%234ecca3'/%3E%3Ccircle cx='16' cy='24' r='4' fill='%23e94560'/%3E%3Cpath d='M8 8L24 10L16 24Z' fill='none' stroke='%238892a4' stroke-width='1.5'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.css">
-<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/theme/material-darker.min.css">
+<!-- Vendored and served by this server: the page makes no request to another host. -->
+<link rel="stylesheet" href="/vendor/codemirror.css">
 <style>
+/* Colours are the shared control-page theme tokens (rikuy web/theme/tokens.css,
+   Apache-2.0, release rikuy-v0.16.0 at b71792e5ad18695c5e7a5fa1186b7dd0bad5665f),
+   copied as values so the page needs no other file. Teal means verified and is
+   used only for success; the accent is the cream structure colour. */
 :root {
-  --bg: #1a1a2e;
-  --bg-surface: #16213e;
-  --bg-elevated: #0f3460;
-  --text: #e0e0e0;
-  --text-muted: #8892a4;
-  --accent: #e94560;
-  --accent-dim: #533483;
-  --border: #2a2a4a;
-  --success: #4ecca3;
-  --warning: #fca311;
-  --error: #e94560;
-  --node-host: #4cc9f0;
-  --node-service: #4ecca3;
-  --node-person: #f7a072;
-  --node-default: #8892a4;
+  color-scheme: dark;
+  --bg: #0e1822;          /* --c-field */
+  --bg-surface: #172533;  /* --c-panel */
+  --bg-elevated: #22323f; /* --c-hatch */
+  --text: #efe2c3;        /* --c-cord */
+  --text-muted: #8fa0af;  /* --c-dim */
+  --accent: #efe2c3;      /* --c-cord */
+  --on-accent: #0e1822;   /* --c-field */
+  --accent-dim: #2d6fbe;  /* --c-chart-1 */
+  --border: #2c3f4f;
+  --success: #5cc8b8;     /* --c-live */
+  --warning: #f0a94a;     /* --c-ask */
+  --error: #e9715f;       /* --c-fail */
+  --keyword: #ad7ff4;     /* --c-chart-4 */
+  --string: #6ab138;      /* --c-chart-2 */
+  --node-host: #2d6fbe;
+  --node-service: #6ab138;
+  --node-person: #ad7ff4;
+  --node-default: #8fa0af;
   --radius: 6px;
   --mono: 'SF Mono', 'Cascadia Code', 'Fira Code', 'Consolas', monospace;
 }
@@ -32,7 +40,7 @@
 html, body { height: 100%; }
 
 body {
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-family: "Saira", -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, system-ui, sans-serif;
   background: var(--bg);
   color: var(--text);
   display: flex;
@@ -424,7 +432,7 @@ main {
 .btn {
   padding: 0.3rem 0.8rem;
   background: var(--accent);
-  color: white;
+  color: var(--on-accent);
   border: none;
   border-radius: var(--radius);
   font-size: 0.8rem;
@@ -438,6 +446,7 @@ main {
 
 .btn-secondary {
   background: var(--bg-elevated);
+  color: var(--text);
   border: 1px solid var(--border);
 }
 
@@ -450,6 +459,24 @@ main {
   height: 100%;
   font-size: 0.85rem;
 }
+
+/* Editor theme from the same tokens; every ink is AA on --bg. */
+.cm-s-quipu.CodeMirror { background: var(--bg); color: var(--text); font-family: var(--mono); }
+.cm-s-quipu .CodeMirror-gutters { background: var(--bg-surface); border-right: 1px solid var(--border); }
+.cm-s-quipu .CodeMirror-linenumber { color: var(--text-muted); }
+.cm-s-quipu .CodeMirror-cursor { border-left: 2px solid var(--text); }
+.cm-s-quipu div.CodeMirror-selected,
+.cm-s-quipu.CodeMirror-focused div.CodeMirror-selected { background: var(--bg-elevated); }
+.cm-s-quipu .CodeMirror-line::selection,
+.cm-s-quipu .CodeMirror-line > span::selection,
+.cm-s-quipu .CodeMirror-line > span > span::selection { background: var(--bg-elevated); }
+.cm-s-quipu .cm-keyword, .cm-s-quipu .cm-number { color: var(--keyword); }
+.cm-s-quipu .cm-string, .cm-s-quipu .cm-string-2 { color: var(--string); }
+.cm-s-quipu .cm-variable-2 { color: var(--text); font-weight: 600; }
+.cm-s-quipu .cm-variable-3, .cm-s-quipu .cm-atom { color: var(--text); text-decoration: underline dotted var(--text-muted); }
+.cm-s-quipu .cm-comment { color: var(--text-muted); font-style: italic; }
+.cm-s-quipu .cm-operator, .cm-s-quipu .cm-bracket { color: var(--text-muted); }
+.cm-s-quipu .cm-error { color: var(--error); }
 
 #workbench .results-area {
   flex: 1;
@@ -822,12 +849,12 @@ pre.json-result {
 }
 
 .validation-result.violation {
-  background: rgba(233, 69, 96, 0.1);
+  background: rgba(233, 113, 95, 0.1);
   border-left-color: var(--error);
 }
 
 .validation-result.warning {
-  background: rgba(252, 163, 17, 0.1);
+  background: rgba(240, 169, 74, 0.1);
   border-left-color: var(--warning);
 }
 
@@ -918,7 +945,7 @@ pre.json-result {
   position: absolute;
   top: 8px;
   right: 8px;
-  background: rgba(22, 33, 62, 0.9);
+  background: rgba(23, 37, 51, 0.9);
   border: 1px solid var(--border);
   border-radius: var(--radius);
   padding: 4px 8px;
@@ -1172,8 +1199,7 @@ LIMIT 25</textarea>
   window.Datalinks = Datalinks;
   window.dispatchEvent(new Event('graph-canvas-ready'));
 </script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/sparql/sparql.min.js"></script>
+<script src="/vendor/codemirror.js"></script>
 <script>
 'use strict';
 
@@ -2277,12 +2303,12 @@ document.getElementById('entity-search').addEventListener('keydown', (e) => {
 
 // ── Workbench ──
 function initEditor() {
-  // Idempotent; if CodeMirror failed to load (e.g. no CDN), leave the plain
+  // Idempotent; if CodeMirror failed to load (vendored asset missing), leave the plain
   // textarea as the editor (monospace fallback) — GH#9.
   if (state.editor || typeof CodeMirror === 'undefined') return;
   state.editor = CodeMirror.fromTextArea(document.getElementById('sparql-editor'), {
     mode: 'sparql',
-    theme: 'material-darker',
+    theme: 'quipu',
     lineNumbers: true,
     matchBrackets: true,
     indentUnit: 2,

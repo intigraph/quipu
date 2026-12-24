@@ -4257,11 +4257,11 @@ evidence for individual slow requests, not proof of a historical cause.
 ### UI assets (not documented individually)
 
 `GET /` and `GET /ui` serve the built-in web UI; `GET /quipu-components.js`,
-`GET /graph-canvas.js`, `GET /datalinks.js` and
-`GET /vendor/three.module.min.js` serve its static assets, vendored so the
-graph views render on an air-gapped deploy. The SPARQL Workbench's CodeMirror
-editor is the exception: it loads from cdnjs, and without it the Workbench falls
-back to a plain text box. These routes are part of the UI, not the API surface.
+`GET /graph-canvas.js`, `GET /datalinks.js`, `GET /vendor/three.module.min.js`,
+`GET /vendor/codemirror.js` and `GET /vendor/codemirror.css` serve its static
+assets, vendored so the graph views and the SPARQL Workbench editor render on an
+air-gapped deploy. The page makes no request to another host. These routes are
+part of the UI, not the API surface.
 
 ## Export
 

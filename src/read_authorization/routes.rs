@@ -168,6 +168,8 @@ const CENSUS: &[&str] = &[
     "/update/seal",
     "/update/status",
     "/validate",
+    "/vendor/codemirror.css",
+    "/vendor/codemirror.js",
     "/vendor/three.module.min.js",
     "/verdict/verify",
     "/verifier/authorized",

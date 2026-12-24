@@ -414,6 +414,12 @@
   "/validate": [
     "post"
   ],
+  "/vendor/codemirror.css": [
+    "get"
+  ],
+  "/vendor/codemirror.js": [
+    "get"
+  ],
   "/vendor/three.module.min.js": [
     "get"
   ],
