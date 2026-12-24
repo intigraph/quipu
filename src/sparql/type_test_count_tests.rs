@@ -15,6 +15,10 @@ thread_local! {
     static TYPE_SCANS: Cell<usize> = const { Cell::new(0) };
 }
 
+#[allow(
+    clippy::needless_pass_by_value,
+    reason = "the rusqlite trace callback takes the event by value"
+)]
 fn count_type_scans(event: TraceEvent<'_>) {
     if let TraceEvent::Stmt(_, sql) = event
         && sql.starts_with("SELECT DISTINCT e, v FROM facts WHERE a = ")
