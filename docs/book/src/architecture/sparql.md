@@ -12,6 +12,30 @@
 Quipu evaluates SPARQL against the SQLite fact log. Eligible joins can
 use the [in-memory read model](read-model.md) for current facts in one graph.
 
+## Pattern order in groups with a type
+
+You can write the patterns of a group in any order. This includes a group
+with a constant type, such as `?a a ex:Activity`, which matches subclasses
+too and so runs as a nested loop instead of a hash join.
+
+Quipu starts at the pattern that matches the fewest facts, then prefers
+patterns that share a variable with the rows it already has. It counts at
+most 4,096 facts per pattern. Above that it uses a fixed order: a pattern
+with a constant subject or object first, then a type, then a whole
+predicate. A small class does not displace a constant on another subject,
+because its size says nothing about how many rows join to it.
+
+Three cases differ:
+
+- A text `FILTER` on a variable of the group, such as `CONTAINS`, keeps the
+  written order, because its text index serves only the first pattern.
+- A store with attached layers uses the fixed order without counting.
+- `COUNT` and `GROUP BY` queries that stream their group keep the written
+  order.
+
+Without `ORDER BY`, the order of the result rows is not defined, and `LIMIT`
+may return any matching rows.
+
 ## Preparing ordered historical pages
 
 A small join or OPTIONAL at a transaction pin can probe incoming edges
