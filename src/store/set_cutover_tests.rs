@@ -204,6 +204,7 @@ impl Lab {
         execute: bool,
         edge: impl FnMut(&str) -> Result<()>,
     ) -> Result<CutoverStatus> {
+        self.settle_journal_lock();
         run(
             &mut self.legacy,
             &mut self.owner,
@@ -215,6 +216,20 @@ impl Lab {
             },
             edge,
         )
+    }
+
+    /// A sibling test that forks while the last journal handle was open keeps
+    /// its released lock until `exec`. Wait that out, then unlock explicitly,
+    /// which also frees any copy forked meanwhile. Production never waits.
+    fn settle_journal_lock(&self) {
+        use rustix::fs::{FlockOperation, flock};
+        let file = std::fs::File::open(self.dir.path().join("coordinator.json")).unwrap();
+        for _ in 0..1000 {
+            if flock(&file, FlockOperation::NonBlockingLockExclusive).is_ok() {
+                return flock(&file, FlockOperation::Unlock).unwrap();
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
     }
 
     fn reopen(self) -> Self {
