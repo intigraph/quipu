@@ -82,6 +82,12 @@ repos:
         language: system
         pass_filenames: false
         files: ^scripts/(search-outcome-replay|test_search_outcome_replay)\.py$
+      - id: fixed-set-trial
+        name: fixed-set paired trial controls
+        entry: python3 -B scripts/test_fixed_set_trial.py
+        language: system
+        pass_filenames: false
+        files: ^scripts/(test_)?fixed_set_trial\.py$
       # #696 dropped the README badge row and nothing noticed for 12 days
       # (aegis-58r). Cheap and always run, so a README-only PR is checked too.
       - id: readme-badges
