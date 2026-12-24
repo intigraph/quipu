@@ -39,6 +39,8 @@ fn relabel(store: &mut Store, n: usize, label: &str) {
     .unwrap();
 }
 
+type Change = fn(&mut Store);
+
 fn rows(index: &LabelIndex) -> Vec<(i64, String)> {
     let mut rows: Vec<_> = index
         .entries
@@ -156,7 +158,7 @@ fn a_caught_up_index_equals_a_full_rebuild_after_every_kind_of_change() {
     );
     let reader = Store::open_read_only(path.to_str().unwrap()).unwrap();
     assert!(reader.prepare_resolution_index().unwrap());
-    let changes: [(&str, fn(&mut Store)); 6] = [
+    let changes: [(&str, Change); 6] = [
         ("add", |s| write(s, &[(4, "Dave", Op::Assert)])),
         ("second label", |s| write(s, &[(1, "Alicia", Op::Assert)])),
         ("retract", |s| write(s, &[(2, "Bob", Op::Retract)])),
