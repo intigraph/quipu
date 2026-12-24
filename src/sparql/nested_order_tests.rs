@@ -115,7 +115,10 @@ const GROUP: [&str; 3] = [
 fn every_order_reads_one_small_repository_and_not_the_whole_class() {
     let store = activities(2_000);
     let mut costs = Vec::new();
-    for order in permutations(3) {
+    // The first query on a connection also pays for one-time work, such as
+    // compiling cached statements. Whichever order runs first is not dearer.
+    let orders = permutations(3);
+    for order in std::iter::once(orders[0].clone()).chain(orders) {
         let body: String = order.iter().map(|&i| GROUP[i]).collect();
         let text = format!("{PREFIXES}SELECT ?a WHERE {{ {body} }}");
         let parsed = sparql_parser().parse_query(&text).unwrap();
@@ -134,6 +137,7 @@ fn every_order_reads_one_small_repository_and_not_the_whole_class() {
     for (order, _, rows) in &costs {
         assert_eq!(*rows.as_ref().unwrap(), 40, "order {order:?}");
     }
+    let costs = &costs[1..];
     let least = costs.iter().map(|c| c.1).min().unwrap();
     let most = costs.iter().map(|c| c.1).max().unwrap();
     assert!(least > 0, "the instrument must observe work");
