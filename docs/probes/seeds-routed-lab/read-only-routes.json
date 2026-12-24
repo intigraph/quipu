@@ -95,6 +95,8 @@
   "GET /ui": {},
   "GET /vendor/codemirror.css": {},
   "GET /vendor/codemirror.js": {},
+  "GET /vendor/theme/0.16.0-0f96e5647cad/theme.css": {},
+  "GET /vendor/theme/0.16.0-0f96e5647cad/tokens.css": {},
   "GET /vendor/three.module.min.js": {},
   "GET /version": {},
   "GET /watermark": {},

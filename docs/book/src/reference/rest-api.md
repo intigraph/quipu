@@ -4258,10 +4258,14 @@ evidence for individual slow requests, not proof of a historical cause.
 
 `GET /` and `GET /ui` serve the built-in web UI; `GET /quipu-components.js`,
 `GET /graph-canvas.js`, `GET /datalinks.js`, `GET /vendor/three.module.min.js`,
-`GET /vendor/codemirror.js` and `GET /vendor/codemirror.css` serve its static
-assets, vendored so the graph views and the SPARQL Workbench editor render on an
-air-gapped deploy. The page makes no request to another host. These routes are
-part of the UI, not the API surface.
+`GET /vendor/codemirror.js`, `GET /vendor/codemirror.css`,
+`GET /vendor/theme/0.16.0-0f96e5647cad/tokens.css` and
+`GET /vendor/theme/0.16.0-0f96e5647cad/theme.css` serve its static assets,
+vendored so the graph views, the SPARQL Workbench editor and the shared
+control-page theme render on an air-gapped deploy. The theme folder is the
+release pinned by `ui/theme.pin.json`, copied unchanged; a new pin is a new
+folder name. The page makes no request to another host. These routes are part
+of the UI, not the API surface.
 
 ## Export
 

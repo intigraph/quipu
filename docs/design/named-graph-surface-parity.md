@@ -126,6 +126,8 @@ Homelab proxy is a separate compatibility surface and is not this inventory.
 | `/validate` | `quipu_validate` |
 | `/vendor/codemirror.css` | No dedicated native tool |
 | `/vendor/codemirror.js` | No dedicated native tool |
+| `/vendor/theme/0.16.0-0f96e5647cad/theme.css` | No dedicated native tool |
+| `/vendor/theme/0.16.0-0f96e5647cad/tokens.css` | No dedicated native tool |
 | `/vendor/three.module.min.js` | No dedicated native tool |
 | `/verdict/verify` | `quipu_verdict_verify` |
 | `/verifier/authorized` | `quipu_verifier_authorized` |

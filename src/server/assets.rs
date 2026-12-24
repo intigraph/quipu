@@ -23,6 +23,20 @@ pub(crate) const CODEMIRROR_JS: &str = concat!(
 );
 pub(crate) const CODEMIRROR_CSS: &str = include_str!("../../ui/vendor/codemirror.css");
 
+/// The shared control-page theme release pinned by `ui/theme.pin.json`, copied
+/// unchanged into `ui/vendor/theme/<release>/` and served from this origin.
+/// Changing the pin means a new folder name here, in the routes and in the page.
+macro_rules! theme_release {
+    () => {
+        "0.16.0-0f96e5647cad"
+    };
+}
+pub(crate) const THEME_RELEASE: &str = theme_release!();
+pub(crate) const THEME_TOKENS_CSS: &str =
+    include_str!(concat!("../../ui/vendor/theme/", theme_release!(), "/tokens.css"));
+pub(crate) const THEME_CSS: &str =
+    include_str!(concat!("../../ui/vendor/theme/", theme_release!(), "/theme.css"));
+
 /// The UI and its vendored assets. These handlers already lived here; the
 /// routes did not, which made this the one server submodule whose caller had
 /// to know its URL space.
@@ -36,6 +50,14 @@ pub(crate) fn routes() -> Router<SharedStore> {
         .route("/vendor/three.module.min.js", get(three_js))
         .route("/vendor/codemirror.js", get(codemirror_js))
         .route("/vendor/codemirror.css", get(codemirror_css))
+        .route(
+            concat!("/vendor/theme/", theme_release!(), "/tokens.css"),
+            get(theme_tokens_css),
+        )
+        .route(
+            concat!("/vendor/theme/", theme_release!(), "/theme.css"),
+            get(theme_css),
+        )
 }
 
 pub(crate) async fn ui() -> Html<&'static str> {
@@ -59,9 +81,14 @@ javascript_asset!(datalinks_js, DATALINKS_JS);
 javascript_asset!(three_js, THREE_JS);
 javascript_asset!(codemirror_js, CODEMIRROR_JS);
 
-pub(crate) async fn codemirror_css() -> impl IntoResponse {
-    (
-        [(axum::http::header::CONTENT_TYPE, "text/css")],
-        CODEMIRROR_CSS,
-    )
+macro_rules! css_asset {
+    ($name:ident, $body:ident) => {
+        pub(crate) async fn $name() -> impl IntoResponse {
+            ([(axum::http::header::CONTENT_TYPE, "text/css")], $body)
+        }
+    };
 }
+
+css_asset!(codemirror_css, CODEMIRROR_CSS);
+css_asset!(theme_tokens_css, THEME_TOKENS_CSS);
+css_asset!(theme_css, THEME_CSS);

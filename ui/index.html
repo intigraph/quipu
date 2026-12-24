@@ -5,34 +5,37 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Quipu — Knowledge Graph Explorer</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='8' cy='8' r='4' fill='%234cc9f0'/%3E%3Ccircle cx='24' cy='10' r='4' fill='%234ecca3'/%3E%3Ccircle cx='16' cy='24' r='4' fill='%23e94560'/%3E%3Cpath d='M8 8L24 10L16 24Z' fill='none' stroke='%238892a4' stroke-width='1.5'/%3E%3C/svg%3E">
-<!-- Vendored and served by this server: the page makes no request to another host. -->
+<!-- Vendored and served by this server: the page makes no request to another host.
+     The theme folder is the shared control-page theme release pinned by
+     ui/theme.pin.json, copied unchanged; ui_theme_tests checks it for drift. -->
+<link rel="stylesheet" href="/vendor/theme/0.16.0-0f96e5647cad/tokens.css">
+<link rel="stylesheet" href="/vendor/theme/0.16.0-0f96e5647cad/theme.css">
 <link rel="stylesheet" href="/vendor/codemirror.css">
 <style>
-/* Colours are the shared control-page theme tokens (rikuy web/theme/tokens.css,
-   Apache-2.0, release rikuy-v0.16.0 at b71792e5ad18695c5e7a5fa1186b7dd0bad5665f),
-   copied as values so the page needs no other file. The accent is the cream
-   structure colour; links take --c-live, as the shared theme's links do. */
+/* Page roles mapped onto the shared theme tokens; no colour is copied here.
+   The accent is the cream structure colour; links take --c-live, as the
+   shared theme's links do. */
 :root {
-  color-scheme: dark;
-  --bg: #0e1822;          /* --c-field */
-  --bg-surface: #172533;  /* --c-panel */
-  --bg-elevated: #22323f; /* --c-hatch */
-  --text: #efe2c3;        /* --c-cord */
-  --text-muted: #8fa0af;  /* --c-dim */
-  --accent: #efe2c3;      /* --c-cord */
-  --on-accent: #0e1822;   /* --c-field */
-  --accent-dim: #2d6fbe;  /* --c-chart-1 */
-  --border: #2c3f4f;
-  --success: #5cc8b8;     /* --c-live */
-  --warning: #f0a94a;     /* --c-ask */
-  --error: #e9715f;       /* --c-fail */
-  --keyword: #ad7ff4;     /* --c-chart-4 */
-  --string: #6ab138;      /* --c-chart-2 */
-  --link: #5cc8b8;        /* --c-live */
-  --node-host: #2d6fbe;
-  --node-service: #6ab138;
-  --node-person: #ad7ff4;
-  --node-default: #8fa0af;
+  --bg: var(--c-field);
+  --bg-surface: var(--c-panel);
+  --bg-elevated: var(--c-hatch);
+  --text: var(--c-cord);
+  --text-muted: var(--c-dim);
+  --accent: var(--c-cord);
+  --on-accent: var(--c-field);
+  --accent-dim: var(--c-chart-1);
+  --border: var(--c-hatch);
+  --success: var(--c-live);
+  --warning: var(--c-ask);
+  --error: var(--c-fail);
+  --keyword: var(--c-chart-4);
+  --string: var(--c-chart-2);
+  --link: var(--c-live);
+  --focus: var(--c-live);
+  --node-host: var(--c-chart-1);
+  --node-service: var(--c-chart-2);
+  --node-person: var(--c-chart-4);
+  --node-default: var(--c-dim);
   --radius: 6px;
   --mono: 'SF Mono', 'Cascadia Code', 'Fira Code', 'Consolas', monospace;
 }
@@ -41,7 +44,7 @@
 html, body { height: 100%; }
 
 body {
-  font-family: "Saira", -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, system-ui, sans-serif;
+  font-family: var(--body);
   background: var(--bg);
   color: var(--text);
   display: flex;
@@ -92,9 +95,14 @@ nav {
   background: var(--bg-surface);
   border-bottom: 1px solid var(--border);
   flex-shrink: 0;
+  /* On a narrow screen the tabs scroll inside the strip, not the page. */
+  overflow-x: auto;
+  scrollbar-width: thin;
 }
 
 nav a {
+  flex: none;
+  white-space: nowrap;
   padding: 0.6rem 1.2rem;
   color: var(--text-muted);
   text-decoration: none;
@@ -109,6 +117,12 @@ nav a.active {
   color: var(--accent);
   border-bottom-color: var(--accent);
 }
+
+/* Keyboard focus: one visible ring on every control, drawn in the theme's
+   live colour (3:1 or better against the field and panel surfaces). */
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+nav a:focus-visible { outline-offset: -3px; }
+.entity-item:focus-visible, .example-query:focus-visible { outline-offset: -2px; }
 
 /* ── Main ── */
 main {
@@ -357,6 +371,8 @@ main {
 }
 
 #explorer .detail-panel.open { display: block; }
+#explorer .detail-panel .phone-hint { display: none; font-size: 0.72rem;
+  color: var(--text-muted); margin-bottom: 0.4rem; }
 
 #explorer .detail-panel h3 {
   font-size: 0.9rem;
@@ -402,6 +418,7 @@ main {
 
 #workbench .editor-toolbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem;
   padding: 0.4rem 0.6rem;
@@ -850,12 +867,12 @@ pre.json-result {
 }
 
 .validation-result.violation {
-  background: rgba(233, 113, 95, 0.1);
+  background: color-mix(in srgb, var(--error) 10%, transparent);
   border-left-color: var(--error);
 }
 
 .validation-result.warning {
-  background: rgba(240, 169, 74, 0.1);
+  background: color-mix(in srgb, var(--warning) 10%, transparent);
   border-left-color: var(--warning);
 }
 
@@ -946,7 +963,7 @@ pre.json-result {
   position: absolute;
   top: 8px;
   right: 8px;
-  background: rgba(23, 37, 51, 0.9);
+  background: color-mix(in srgb, var(--bg-surface) 90%, transparent);
   border: 1px solid var(--border);
   border-radius: var(--radius);
   padding: 4px 8px;
@@ -1041,9 +1058,15 @@ pre.json-result {
 
 /* ── Responsive ── */
 @media (max-width: 768px) {
+  nav a { padding: 0.6rem 0.9rem; }
   #explorer { flex-direction: column; }
   #explorer .sidebar { width: 100%; height: 200px; min-width: 0; border-right: none; border-bottom: 1px solid var(--border); }
-  #explorer .detail-panel { width: 100%; min-width: 0; border-left: none; border-top: 1px solid var(--border); max-height: 300px; }
+  /* A selected entity's detail sits right under the list, so it is on screen
+     the moment it opens; the graph follows below it. */
+  #explorer .detail-panel { order: 2; width: 100%; min-width: 0; border-left: none; border-top: 1px solid var(--border); max-height: 300px; flex-shrink: 0; }
+  #explorer .graph-area { order: 3; min-height: 280px; }
+  #explorer .detail-panel .phone-hint { display: block; }
+  #workbench .editor-toolbar input[type="text"] { width: 120px; }
   #shapes { flex-direction: column; }
   #shapes .shapes-sidebar { width: 100%; height: 200px; border-right: none; border-bottom: 1px solid var(--border); }
 }
@@ -1380,7 +1403,9 @@ const SLOT_COLORS = [
   '#3987e5', '#d95926', '#199e70', '#c98500',
   '#d55181', '#008300', '#9085e9', '#e66767',
 ];
-const OTHER_COLOR = '#8892a4';
+// The neutral "Other" slot is the theme's secondary ink, read from the pinned
+// tokens (linked in <head>, so they apply before this script runs).
+const OTHER_COLOR = getComputedStyle(document.documentElement).getPropertyValue('--c-dim').trim();
 const PROV_COLOR = '#5a5a7a';
 
 // typeIri -> slot index, or -1 for the folded "Other" slot. Rebuilt only when
@@ -1417,7 +1442,11 @@ function navigate() {
   const view = document.getElementById(hash);
   const link = document.querySelector(`nav a[href="#${hash}"]`);
   if (view) view.classList.add('active');
-  if (link) link.classList.add('active');
+  if (link) {
+    link.classList.add('active');
+    // Keep the active tab visible when the strip scrolls on a narrow screen.
+    link.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+  }
 
   // Dereferenced IRI: open that node's page FIRST. Its two exact-IRI queries
   // are cheap, but the store serializes on one mutex — fired after the big
@@ -1930,7 +1959,8 @@ function showDetail(ent) {
       <span class="rel-target">${escapeHtml(name)}</span></div>`;
   };
 
-  let html = `<h3 title="${escapeHtml(ent.iri)}">${escapeHtml(ent._label)}</h3>`;
+  let html = `<p class="phone-hint">Selected entity · the graph is below this panel</p>`;
+  html += `<h3 title="${escapeHtml(ent.iri)}">${escapeHtml(ent._label)}</h3>`;
   html += `<div class="detail-sub">${typeBadges || '<span class="mini-type">untyped</span>'}</div>`;
   // The IRI is first-class: visible, copyable, and dereferenceable (the server
   // connegs /entity/{iri} — humans get this UI, machines get JSON-LD/turtle).
@@ -1972,6 +2002,11 @@ function showDetail(ent) {
   wireIriCopy(panel);
   const pageLink = panel.querySelector('.node-page-link');
   if (pageLink) pageLink.onclick = (e) => { e.preventDefault(); openNodePage(pageLink.dataset.iri); };
+  // On a phone the panel stacks under the list; bring it on screen.
+  if (window.matchMedia('(max-width: 768px)').matches) {
+    panel.scrollTop = 0;
+    panel.scrollIntoView({ block: 'nearest' });
+  }
 }
 
 // ── IRI + deep-link fragments (shared by panel and node page) ──
@@ -2185,7 +2220,22 @@ function ensureGraphCanvas() {
   if (graphCanvas) return graphCanvas;
   const el = document.getElementById('graph-canvas');
   if (!el || !window.GraphCanvas) return null;
+  const token = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  // Canvas colour parsing is older than color-mix(); give it rgba().
+  const withAlpha = (hex, a) => {
+    const n = parseInt(hex.replace('#', ''), 16);
+    return `rgba(${n >> 16 & 255}, ${n >> 8 & 255}, ${n & 255}, ${a})`;
+  };
   graphCanvas = new window.GraphCanvas(el, {
+    // Draw the canvas in the pinned theme's inks, not the module defaults.
+    inks: {
+      surface: token('--c-panel'),
+      edge: withAlpha(token('--c-dim'), 0.38),
+      edgeHl: token('--c-cord'),
+      text: token('--c-cord'),
+      textMuted: token('--c-dim'),
+      other: OTHER_COLOR,
+    },
     onSelect: (nd) => {
       const ent = state.byIri.get(nd.iri);
       if (ent) selectEntity(ent, { fromCanvas: true });
@@ -2271,7 +2321,7 @@ function renderLegend(entries) {
     `<div class="legend-row">${legendSwatch(e.color, e.shape)}${escapeHtml(e.label)} <span style="opacity:.6">${e.count}</span></div>`);
   if (folded.length) {
     const n = folded.reduce((a, e) => a + e.count, 0);
-    rows.push(`<div class="legend-row">${legendSwatch('#8892a4', 'circle')}Other (${folded.length} types) <span style="opacity:.6">${n}</span></div>`);
+    rows.push(`<div class="legend-row">${legendSwatch(OTHER_COLOR, 'circle')}Other (${folded.length} types) <span style="opacity:.6">${n}</span></div>`);
   }
   legend.innerHTML = `<summary>Types (${entries.length})</summary>` + rows.join('');
 }
@@ -2323,6 +2373,14 @@ function initEditor() {
   });
 }
 
+// Without CodeMirror the plain textarea keeps the same keyboard shortcut.
+document.getElementById('sparql-editor').addEventListener('keydown', (e) => {
+  if (!state.editor && e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+    e.preventDefault();
+    runQuery();
+  }
+});
+
 function editorValue() {
   return state.editor
     ? state.editor.getValue()
@@ -2358,18 +2416,26 @@ async function runQuery() {
     state.lastResult = data;
     meta.textContent = `${data.count || 0} rows | ${elapsed}s`;
 
-    // Hide examples
-    document.getElementById('query-examples').style.display = 'none';
+    hideExamples();
     renderResults();
   } catch (e) {
+    // Drop the previous result so no stale rows come back on a format switch.
+    state.lastResult = null;
     meta.textContent = 'error';
     const container = document.getElementById('results-container');
-    document.getElementById('query-examples').style.display = 'none';
+    hideExamples();
     container.innerHTML = `<pre class="json-result" style="color:var(--error)">${escapeHtml(e.message)}</pre>`;
   } finally {
     btn.disabled = false;
     btn.textContent = 'Run';
   }
+}
+
+// The examples block lives inside the results container, so the first render
+// removes it; later runs must not assume it is still there.
+function hideExamples() {
+  const examples = document.getElementById('query-examples');
+  if (examples) examples.style.display = 'none';
 }
 
 function renderResults() {
@@ -2662,7 +2728,7 @@ async function runValidation() {
   try {
     const result = await api('/validate', { shapes, data });
     if (result.conforms) {
-      resultsEl.innerHTML = '<div class="validation-result" style="border-left-color:var(--success);background:rgba(92,200,184,0.1)">Data conforms to shapes.</div>';
+      resultsEl.innerHTML = '<div class="validation-result" style="border-left-color:var(--success);background:color-mix(in srgb, var(--success) 10%, transparent)">Data conforms to shapes.</div>';
     } else {
       let html = `<div style="margin-bottom:0.5rem;font-size:0.85rem;color:var(--error)">${result.violations} violation(s), ${result.warnings} warning(s)</div>`;
       for (const issue of (result.issues || [])) {
