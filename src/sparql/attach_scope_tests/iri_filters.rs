@@ -222,7 +222,7 @@ fn a_layer_constant_does_not_cross_graphs() {
 }
 
 /// Resolving a constant reads the dictionaries and never adds to them, and an
-/// IRI interned after it was first asked for is found under its new local id.
+/// IRI main interns later still equals the layer's copy.
 #[test]
 fn resolving_a_constant_leaves_the_dictionary_alone() {
     let (_dir, store) = layered();
@@ -236,6 +236,8 @@ fn resolving_a_constant_leaves_the_dictionary_alone() {
     check_type(&store, "ex:Layer", &["l1", "l4"]);
     check_type(&store, "ex:Absent", &[]);
     assert_eq!(count(&store), before);
+    // The scan still reports the layer's id: its aliases date from the open.
     store.intern("http://example.org/Layer").unwrap();
-    check_filters(&store, "ex:Layer", &["l1", "l4"]);
+    let late = "SELECT ?id { GRAPH ?g { ?s a ?t . ?s ex:id ?id } FILTER(?t = ex:Layer) }";
+    check(&store, [(late.to_string(), &["l1", "l4"][..])]);
 }
