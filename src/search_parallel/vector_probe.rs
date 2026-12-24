@@ -50,7 +50,12 @@ pub(super) fn generate(path: &str, rows: usize) {
         .intern("http://www.w3.org/2000/01/rdf-schema#label")
         .unwrap();
     let conn = &store.conn;
-    conn.execute_batch("BEGIN").unwrap();
+    // A disposable file: keep its pages in memory rather than spill them twice.
+    conn.execute_batch(
+        "PRAGMA cache_size=-2097152; PRAGMA synchronous=OFF; \
+         PRAGMA temp_store=MEMORY; BEGIN",
+    )
+    .unwrap();
     conn.execute(
         "INSERT OR IGNORE INTO transactions(id, timestamp) VALUES (1, '2026-01-01')",
         [],
@@ -135,6 +140,15 @@ fn open(path: &str) -> Store {
     store
 }
 
+fn roomy_caches(store: &Store) {
+    let roomy = "PRAGMA cache_size=-1048576";
+    store.conn.execute_batch(roomy).unwrap();
+    for reader in store.search_readers.borrow().values() {
+        let guard = reader.lock().unwrap();
+        guard.as_ref().unwrap().conn.execute_batch(roomy).unwrap();
+    }
+}
+
 fn request(embedding: &[f32], graphs: usize) -> Value {
     let names: Vec<String> = (0..graphs)
         .map(|n| match n {
@@ -144,6 +158,23 @@ fn request(embedding: &[f32], graphs: usize) -> Value {
         .collect();
     json!({"mode":"semantic","query":"probe","embedding":embedding,"graphs":names,
            "limit":10,"explain":true,"verbose":true})
+}
+
+/// CPU milliseconds and MiB read from disk by this process so far. Unlike
+/// elapsed time, neither depends on what else the machine is doing.
+fn used() -> (u64, u64) {
+    let stat = std::fs::read_to_string("/proc/self/stat").unwrap();
+    let fields: Vec<&str> = stat
+        .rsplit(')')
+        .next()
+        .unwrap()
+        .split_whitespace()
+        .collect();
+    // utime and stime, in 10 ms ticks.
+    let ticks: u64 = fields[11].parse::<u64>().unwrap() + fields[12].parse::<u64>().unwrap();
+    let io = std::fs::read_to_string("/proc/self/io").unwrap();
+    let read = io.lines().find_map(|l| l.strip_prefix("read_bytes: "));
+    (ticks * 10, read.unwrap().parse::<u64>().unwrap() >> 20)
 }
 
 /// Milliseconds, the response's rows, and each graph's phases.
@@ -217,31 +248,59 @@ fn five_graph_vector_probe() {
 
     evict(&path);
     let store = open(&path);
+    let before = used();
     let (ms, rows, phases) = timed(&store, &request(&queries[0], 5));
+    let after = used();
     rows.to_string().hash(&mut digest);
-    println!("cold_process five ms={ms:.0} {phases}");
-    // Any in-memory copy survives a quiet period; the file's pages may not.
+    println!(
+        "cold_process ms={ms:.0} cpu_ms={} read_mib={} {phases}",
+        after.0 - before.0,
+        after.1 - before.1
+    );
     drop(store);
-    evict(&path);
-    let store = open(&path);
-    let (ms, _, phases) = timed(&store, &request(&queries[1], 5));
-    println!("cold_file five ms={ms:.0} {phases}");
+    // Any in-memory copy survives a quiet period; the file's pages may not.
+    let mut store = open(&path);
+    for query in &queries[1..4] {
+        evict(&path);
+        store = open(&path);
+        let before = used();
+        let (ms, _, phases) = timed(&store, &request(query, 5));
+        let after = used();
+        println!(
+            "cold_file ms={ms:.0} cpu_ms={} read_mib={} {phases}",
+            after.0 - before.0,
+            after.1 - before.1
+        );
+    }
 
     for graphs in [1, 5] {
         let mut samples = Vec::new();
-        for round in 0..3 {
+        let mut before = used();
+        for round in 0..4 {
+            // Round 0 opens the readers. Then each gets room for every page it
+            // reads, so that warm stays warm on a machine short of page cache.
+            if round > 0 {
+                roomy_caches(&store);
+            }
+            if round == 2 {
+                before = used();
+            }
             for query in &queries {
                 let (ms, rows, phases) = timed(&store, &request(query, graphs));
                 rows.to_string().hash(&mut digest);
-                if round > 0 {
+                if round > 1 {
                     samples.push(ms);
                 }
-                if round == 2 && query == &queries[0] {
+                if round == 3 && query == &queries[0] {
                     println!("warm graphs={graphs} example {phases}");
                 }
             }
         }
-        println!("warm graphs={graphs} ms {}", summary(&mut samples));
+        println!(
+            "warm graphs={graphs} ms {} cpu_ms_per_search={}",
+            summary(&mut samples),
+            (used().0 - before.0) / samples.len() as u64
+        );
     }
     println!(
         "results_digest={:016x} peak_rss_mib={} rss_mib={}",

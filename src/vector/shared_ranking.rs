@@ -9,9 +9,11 @@
 //!
 //! Readers proven to hold one snapshot share one ranking. The first computes
 //! it, the others wait for it within the request budget, and each walks it
-//! with its own graph filter, so rows, scores and order do not change. The
-//! ranking lives as long as the request. It takes 16 bytes per ranked vector
-//! once, where each reader held its own before.
+//! with its own graph filter, so rows, scores and order do not change. A
+//! reader of a smaller graph scores only its members' rows, and moves to the
+//! ranking if that is finished first (see `members`). The ranking lives as long
+//! as the request. It takes 16 bytes per ranked vector once, where each reader
+//! held its own before.
 use std::sync::{Arc, Mutex};
 
 use super::compact;
@@ -27,6 +29,16 @@ struct Key {
     query: Vec<u32>,
     valid_at: Option<String>,
     compact: bool,
+}
+
+impl Key {
+    fn new(query: &[f32], valid_at: Option<&str>, compact: bool) -> Self {
+        Self {
+            query: query.iter().map(|x| x.to_bits()).collect(),
+            valid_at: valid_at.map(str::to_owned),
+            compact,
+        }
+    }
 }
 
 pub(crate) struct SharedRanking {
@@ -60,6 +72,13 @@ impl SharedRanking {
         Some(Attachment(reader))
     }
 
+    /// Whether the ranking for `key` is finished. Never waits.
+    fn ready(&self, key: &Key) -> bool {
+        self.done
+            .try_lock()
+            .is_ok_and(|slot| slot.as_ref().is_some_and(|(done, _)| done == key))
+    }
+
     /// The finished ranking for `key`, or `compute`'s, kept for the others. A
     /// failed computation keeps nothing, so the next reader reports its own.
     fn get(&self, key: Key, compute: impl FnOnce() -> Result<Ranking>) -> Result<Ranking> {
@@ -82,7 +101,26 @@ impl SharedRanking {
     }
 }
 
+/// Asks whether this request already ranked every current vector.
+pub(super) struct Probe(Arc<SharedRanking>, Key);
+
+impl Probe {
+    pub(super) fn ready(&self) -> bool {
+        self.0.ready(&self.1)
+    }
+}
+
 impl Store {
+    /// A probe for the current ranking against `query`, or `None` when this
+    /// reader shares nothing.
+    pub(super) fn shared_ranking_probe(&self, query: &[f32]) -> Result<Option<Probe>> {
+        let Some(shared) = self.vector_ranking.borrow().clone() else {
+            return Ok(None);
+        };
+        let key = Key::new(query, None, self.compact_vectors_active()?);
+        Ok(Some(Probe(shared, key)))
+    }
+
     /// Every current (or `valid_at`) vector ranked against `query`, shared
     /// with the other graphs of this request where that is proven safe.
     pub(super) fn vector_ranking(&self, query: &[f32], valid_at: Option<&str>) -> Result<Ranking> {
@@ -93,11 +131,7 @@ impl Store {
         let Some(shared) = shared else {
             return self.rank_vectors(query, valid_at, compact);
         };
-        let key = Key {
-            query: query.iter().map(|x| x.to_bits()).collect(),
-            valid_at: valid_at.map(str::to_owned),
-            compact,
-        };
+        let key = Key::new(query, valid_at, compact);
         shared.get(key, || self.rank_vectors(query, valid_at, compact))
     }
 

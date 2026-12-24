@@ -114,7 +114,9 @@ vector-scan command:
         shared) cargo test --release --no-default-features --lib vector::current_cache::benchmark::baseline_candidate_control -- --ignored --nocapture ;;
         cold) cargo test --release --no-default-features --lib cold_start -- --ignored --nocapture ;;
         neighborhood) cargo test --release --no-default-features --features owl --lib neighborhood_vector_profile -- --ignored --nocapture ;;
-        *) echo 'Use: just vector-scan benchmark|shared|cold|neighborhood' >&2; exit 2 ;;
+        graphs) cargo test --release --no-default-features --lib five_graph_vector_probe -- --ignored --nocapture ;;
+        split) cargo test --release --no-default-features --lib scan_phase_split -- --ignored --nocapture ;;
+        *) echo 'Use: just vector-scan benchmark|shared|cold|neighborhood|graphs|split' >&2; exit 2 ;;
     esac
 
 # Offline replay controls: restart, deduplication, corruption and private files.

@@ -4,16 +4,18 @@ use crate::snapshot_pin::SnapshotPin;
 use crate::vector::shared_ranking::{SharedRanking, counts};
 
 const GRAPHS: [&str; 3] = [ROOT, "urn:rank:a", "urn:rank:b"];
+/// Too small to rank the whole store; scores its own members.
+const SMALL: &str = "urn:rank:small";
 
-/// Three graphs of twenty entities, interleaved in the table. Vectors repeat
+/// Three graphs of twenty entities, interleaved in the table, and a small one. Vectors repeat
 /// every seven entities, so many scores tie and only scan order decides them.
 fn ranked_fixture() -> (tempfile::TempDir, Store) {
     let dir = tempfile::tempdir().unwrap();
     let mut store = Store::open(dir.path().join("rank.db").to_str().unwrap()).unwrap();
     store.initialize_lexical_index().unwrap();
-    for n in 0..60 {
-        let entity = format!("urn:entity:{:02}", (n * 37) % 60);
-        let graph = GRAPHS[n % 3];
+    for n in 0..66 {
+        let entity = format!("urn:entity:{:02}", (n * 37) % 66);
+        let graph = if n % 11 == 10 { SMALL } else { GRAPHS[n % 3] };
         let text = if n % 4 == 0 {
             "blue whale"
         } else {
@@ -75,12 +77,14 @@ fn a_shared_ranking_gives_every_graph_its_own_unchanged_answer() {
                     }
                     request
                 };
-                let shared: Vec<_> = GRAPHS
+                // The small graph runs before and after the ranking exists.
+                let order = [SMALL, GRAPHS[0], GRAPHS[1], GRAPHS[2], SMALL];
+                let shared: Vec<_> = order
                     .iter()
                     .map(|g| shard(path, &request(g), &config, Some(&share)))
                     .collect();
                 let rankings = counts::finish(path);
-                let alone: Vec<_> = GRAPHS
+                let alone: Vec<_> = order
                     .iter()
                     .map(|g| shard(path, &request(g), &config, None))
                     .collect();
@@ -97,11 +101,11 @@ fn a_request_over_several_graphs_ranks_the_vectors_once() {
     let path = store.conn.path().unwrap();
     for (mode, expected) in [("keyword", 0), ("semantic", 1), ("hybrid", 1)] {
         let mut request = input(mode, 10);
-        request["graphs"] = json!(GRAPHS);
+        request["graphs"] = json!([GRAPHS[0], GRAPHS[1], GRAPHS[2], SMALL]);
         counts::reset(path);
         let out = crate::tool_search(&store, &request).unwrap();
         assert_eq!(counts::finish(path), expected, "{mode}");
-        assert_eq!(out["search_scope"]["searched"], 3, "{out}");
+        assert_eq!(out["search_scope"]["searched"], 4, "{out}");
         assert_eq!(out["search_scope"]["partial"], false, "{out}");
         for reader in store.search_readers.borrow().values() {
             let guard = reader.lock().unwrap();
