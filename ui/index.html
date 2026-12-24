@@ -10,8 +10,8 @@
 <style>
 /* Colours are the shared control-page theme tokens (rikuy web/theme/tokens.css,
    Apache-2.0, release rikuy-v0.16.0 at b71792e5ad18695c5e7a5fa1186b7dd0bad5665f),
-   copied as values so the page needs no other file. Teal means verified and is
-   used only for success; the accent is the cream structure colour. */
+   copied as values so the page needs no other file. The accent is the cream
+   structure colour; links take --c-live, as the shared theme's links do. */
 :root {
   color-scheme: dark;
   --bg: #0e1822;          /* --c-field */
@@ -28,6 +28,7 @@
   --error: #e9715f;       /* --c-fail */
   --keyword: #ad7ff4;     /* --c-chart-4 */
   --string: #6ab138;      /* --c-chart-2 */
+  --link: #5cc8b8;        /* --c-live */
   --node-host: #2d6fbe;
   --node-service: #6ab138;
   --node-person: #ad7ff4;
@@ -319,7 +320,7 @@ main {
   padding: 6px 8px; background: var(--bg); border: 1px solid var(--border);
   border-radius: var(--radius); font-family: var(--mono); font-size: 11px; }
 .iri-label { color: var(--text-muted); font-weight: 600; letter-spacing: 0.5px; }
-.iri-value { color: var(--node-host); overflow-wrap: anywhere; flex: 1;
+.iri-value { color: var(--link); overflow-wrap: anywhere; flex: 1;
   text-decoration: none; }
 .iri-value:hover { text-decoration: underline; }
 .iri-copy { background: var(--bg-elevated); color: var(--text); border: 1px solid
@@ -330,7 +331,7 @@ main {
 .deep-link { display: inline-block; padding: 3px 10px; border-radius: 12px;
   background: var(--accent-dim); color: #fff; text-decoration: none;
   font-size: 12px; }
-.deep-link:hover { background: var(--accent); }
+.deep-link:hover { background: var(--accent); color: var(--on-accent); }
 .node-page-link { color: var(--text-muted); font-size: 12px; cursor: pointer;
   text-decoration: none; }
 .node-page-link:hover { color: var(--accent); }
@@ -2661,7 +2662,7 @@ async function runValidation() {
   try {
     const result = await api('/validate', { shapes, data });
     if (result.conforms) {
-      resultsEl.innerHTML = '<div class="validation-result" style="border-left-color:var(--success);background:rgba(78,204,163,0.1)">Data conforms to shapes.</div>';
+      resultsEl.innerHTML = '<div class="validation-result" style="border-left-color:var(--success);background:rgba(92,200,184,0.1)">Data conforms to shapes.</div>';
     } else {
       let html = `<div style="margin-bottom:0.5rem;font-size:0.85rem;color:var(--error)">${result.violations} violation(s), ${result.warnings} warning(s)</div>`;
       for (const issue of (result.issues || [])) {
