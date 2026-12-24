@@ -108,7 +108,8 @@ fn check_filters(store: &Store, class: &str, expected: &[&str]) {
         format!("SELECT ?id {{ {body} BIND({class} AS ?want) FILTER(?t = ?want) }}"),
     ];
     check(store, forms.map(|query| (query, expected)));
-    // The streaming aggregate evaluates its filters on its own path.
+    // A variable graph name keeps this COUNT on the ordinary evaluator;
+    // `streaming_counts_agree_with_the_selected_rows` covers the streaming one.
     for test in [
         format!("?t = {class}"),
         format!("?t IN ({class}, ex:Absent)"),
@@ -240,4 +241,49 @@ fn resolving_a_constant_leaves_the_dictionary_alone() {
     store.intern("http://example.org/Layer").unwrap();
     let late = "SELECT ?id { GRAPH ?g { ?s a ?t . ?s ex:id ?id } FILTER(?t = ex:Layer) }";
     check(&store, [(late.to_string(), &["l1", "l4"][..])]);
+}
+
+/// COUNT over a constant graph or a `FROM` dataset evaluates its filters on the
+/// streaming path, which must admit exactly the rows SELECT returns.
+fn check_streaming(store: &Store, class: &str, expected: &[&str]) {
+    let bodies = [
+        format!("?s a ?t . ?s ex:id ?id FILTER(?t = {class})"),
+        format!("?s a ?t . ?s ex:id ?id FILTER(?t IN ({class}, ex:Absent))"),
+        format!("?s a ?t . ?s ex:id ?id BIND({class} AS ?want) FILTER(?t = ?want)"),
+        format!("?s a ?t . ?s ex:id ?id BIND({class} AS ?want) FILTER(!(?t != ?want))"),
+        format!("?s a ?t . ?s ex:id ?id BIND({class} AS ?want) FILTER(sameTerm(?t, ?want))"),
+        // The comparison inside a BIND compiles separately from a FILTER.
+        format!(
+            "?s a ?t . ?s ex:id ?id BIND({class} AS ?want) BIND(IF(?t = ?want, 1, 0) AS ?hit) FILTER(?hit = 1)"
+        ),
+    ];
+    let from = "FROM ex:live FROM ex:cold FROM ex:ice";
+    let n = i64::try_from(expected.len()).unwrap();
+    for body in bodies {
+        let graphs = ["ex:live", "ex:cold", "ex:ice"]
+            .map(|graph| format!("{{ GRAPH {graph} {{ {body} }} }}"))
+            .join(" UNION ");
+        for (dataset, pattern) in [(from, body), ("", graphs)] {
+            check(
+                store,
+                [(format!("SELECT ?id {dataset} {{ {pattern} }}"), expected)],
+            );
+            let query = format!("SELECT (COUNT(?s) AS ?n) {dataset} {{ {pattern} }}");
+            assert_eq!(rows(store, &query), [format!("n=Int({n})")], "{query}");
+        }
+    }
+}
+
+#[test]
+fn streaming_counts_agree_with_the_selected_rows() {
+    let (_dir, store) = layered();
+    check_streaming(&store, "ex:Base", &["m1"]);
+    check_streaming(&store, "ex:Layer", &["l1", "l4"]);
+    check_streaming(&store, "ex:Both", &["l2", "l4", "m2"]);
+    check_streaming(&store, "ex:Twin", &["l3", "t1"]);
+    check_streaming(&store, "ex:Absent", &[]);
+    // Interned after the open: the scan reports the layer's id, the constant
+    // carries the local one.
+    store.intern("http://example.org/Layer").unwrap();
+    check_streaming(&store, "ex:Layer", &["l1", "l4"]);
 }

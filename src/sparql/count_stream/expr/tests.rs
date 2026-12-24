@@ -46,8 +46,8 @@ fn check(expressions: &[Expression]) {
     let store = Store::open_in_memory().unwrap();
     let ctx = TemporalContext::default();
     for expr in expressions {
-        let filter = Program::filter(expr).expect("must exercise the compiled FILTER");
-        let bind = Program::bind(expr).expect("must exercise the compiled BIND");
+        let filter = Program::filter(&store, expr).expect("must exercise the compiled FILTER");
+        let bind = Program::bind(&store, expr).expect("must exercise the compiled BIND");
         for a in values() {
             for b in values() {
                 let mut row = Bindings::default();
@@ -95,10 +95,11 @@ fn boolean_truth_tables_keep_filter_and_bind_distinct() {
         Expression::And(a.clone(), b.clone()),
         Expression::Or(a, b),
     ]);
+    let store = Store::open_in_memory().unwrap();
     let row = Bindings::default();
     let expr = Expression::Or(Box::new(variable("a")), Box::new(literal(true)));
-    assert!(Program::filter(&expr).unwrap().matches(&row));
-    assert_eq!(Program::bind(&expr).unwrap().value(&row), None);
+    assert!(Program::filter(&store, &expr).unwrap().matches(&row));
+    assert_eq!(Program::bind(&store, &expr).unwrap().value(&row), None);
 }
 #[test]
 fn lazy_if_coalesce_and_nested_boolean_bind_match() {
@@ -112,7 +113,7 @@ fn lazy_if_coalesce_and_nested_boolean_bind_match() {
             Box::new(variable("missing")),
         )),
     );
-    let program = Program::bind(&expr).unwrap();
+    let program = Program::bind(&store, &expr).unwrap();
     for a in values() {
         let mut row = Bindings::default();
         if let Some(a) = a {
@@ -120,32 +121,33 @@ fn lazy_if_coalesce_and_nested_boolean_bind_match() {
         }
         assert_eq!(program.value(&row), filter::eval_expr(&store, &expr, &row));
     }
-    assert!(Program::filter(&expr).is_none());
+    assert!(Program::filter(&store, &expr).is_none());
 }
 #[test]
 fn unsupported_subtrees_and_excess_slots_fall_back_whole() {
     use spargebra::algebra::Function;
+    let store = Store::open_in_memory().unwrap();
     for expr in [
         Expression::FunctionCall(Function::Rand, vec![]),
         Expression::Add(Box::new(variable("a")), Box::new(variable("b"))),
     ] {
-        assert!(Program::bind(&expr).is_none());
-        assert!(Program::filter(&expr).is_none());
+        assert!(Program::bind(&store, &expr).is_none());
+        assert!(Program::filter(&store, &expr).is_none());
         let nested = Expression::If(
             Box::new(literal(false)),
             Box::new(expr),
             Box::new(literal(true)),
         );
-        assert!(Program::bind(&nested).is_none());
+        assert!(Program::bind(&store, &nested).is_none());
     }
     let expr = Expression::Coalesce(
         (0..=MAX_SLOTS)
             .map(|i| variable(&format!("v{i}")))
             .collect(),
     );
-    assert!(Program::bind(&expr).is_none());
+    assert!(Program::bind(&store, &expr).is_none());
     let repeated = Expression::Coalesce((0..100).map(|_| variable("a")).collect());
-    assert_eq!(Program::bind(&repeated).unwrap().names, ["a"]);
+    assert_eq!(Program::bind(&store, &repeated).unwrap().names, ["a"]);
 }
 
 /// Paired, local CPU control only; this is not a production stats benchmark.
@@ -165,7 +167,7 @@ fn paired_expression_cpu_control() {
         Box::new(Expression::Literal(Literal::from(1))),
         Box::new(Expression::Literal(Literal::from(0))),
     );
-    let compiled = Program::bind(&expression).unwrap();
+    let compiled = Program::bind(&store, &expression).unwrap();
     let rows: Vec<_> = ["open", "closed", "deferred"]
         .iter()
         .map(|status| {
