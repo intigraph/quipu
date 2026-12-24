@@ -4300,11 +4300,15 @@ evidence for individual slow requests, not proof of a historical cause.
 ### UI assets (not documented individually)
 
 `GET /` and `GET /ui` serve the built-in web UI; `GET /quipu-components.js`,
-`GET /graph-canvas.js`, `GET /datalinks.js` and
-`GET /vendor/three.module.min.js` serve its static assets, vendored so the
-graph views render on an air-gapped deploy. The SPARQL Workbench's CodeMirror
-editor is the exception: it loads from cdnjs, and without it the Workbench falls
-back to a plain text box. These routes are part of the UI, not the API surface.
+`GET /graph-canvas.js`, `GET /datalinks.js`, `GET /vendor/three.module.min.js`,
+`GET /vendor/codemirror.js`, `GET /vendor/codemirror.css`,
+`GET /vendor/theme/0.16.0-0f96e5647cad/tokens.css` and
+`GET /vendor/theme/0.16.0-0f96e5647cad/theme.css` serve its static assets,
+vendored so the graph views, the SPARQL Workbench editor and the shared
+control-page theme render on an air-gapped deploy. The theme folder is the
+release pinned by `ui/theme.pin.json`, copied unchanged; a new pin is a new
+folder name. The page makes no request to another host. These routes are part
+of the UI, not the API surface.
 
 ## Export
 

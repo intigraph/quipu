@@ -17,10 +17,13 @@ repos:
       # its sandbox; these two fixers open every file rb+ (even with no fix), so
       # `just check` refused there. Only the rewriting fixers skip it; check-json/yaml
       # still read it.
+      # ui/vendor/codemirror.{js,css} are vendored byte-for-byte from the npm
+      # tarball (the CSS carries one upstream trailing space); a rewrite would
+      # make them differ from the published release.
       - id: trailing-whitespace
-        exclude: ^(docs/book/mermaid\.min\.js|benchmark/demm/upstream-quipu-regime\.patch|packaging/(man|completions)/.*|\.codex/.*)$
+        exclude: ^(docs/book/mermaid\.min\.js|benchmark/demm/upstream-quipu-regime\.patch|packaging/(man|completions)/.*|\.codex/.*|ui/vendor/codemirror\.(js|css))$
       - id: end-of-file-fixer
-        exclude: ^(docs/book/mermaid\.min\.js|benchmark/demm/upstream-quipu-regime\.patch|packaging/(man|completions)/.*|\.codex/.*)$
+        exclude: ^(docs/book/mermaid\.min\.js|benchmark/demm/upstream-quipu-regime\.patch|packaging/(man|completions)/.*|\.codex/.*|ui/vendor/codemirror\.(js|css))$
       - id: check-yaml
       - id: check-json
         types: [json]
