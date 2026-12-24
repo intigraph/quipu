@@ -225,6 +225,15 @@ Status: ☐ open · ☑ done (this change).
 - **Q-TRANSITION** ☐ `boundary:"transition"` enforcement at step transitions
   (the second half of the boundary enum). *AC:* a transition policy gates its
   workflow step the way `action` gates a write.
+- **Q-PRIOR-SELECT** ☐ Opt-in prior-or-post selection for action-boundary
+  policies. Today the gate selects policies from an entity's post-state
+  types, so a write that deletes or reclassifies a governed entity runs none
+  of the policies on the type it leaves. Decided in
+  [prior-state-write-guards.md](prior-state-write-guards.md): a per-policy
+  `aegis:selectsOn "prior-or-post"` also selects class exits and evaluates an
+  `aegis:exitClaim` against the post-state. Ordinary post-state claims stay
+  mandatory, and policies without the property are unchanged. *AC:* fixtures
+  PS-1 to PS-13 in that document hold.
 - **Q-VERDICT-PERSIST** ☑ Persist the write-gate verdict as a signed, bitemporal
   Verdict fact (reuse `signing.rs`). *AC:* every enforced decision is auditable
   and replayable, not just an accept/reject.

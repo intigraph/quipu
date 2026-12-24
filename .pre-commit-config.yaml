@@ -50,6 +50,21 @@ repos:
         additional_dependencies: [jsonschema==4.23.0]
         pass_filenames: false
         files: ^(cliff\.toml|CHANGELOG\.md|releases/|scripts/(breaking-changes|breaking_changes/|test_breaking_changes)|docs/book/src/reference/breaking-changes\.md|justfile)
+      # The nightly was the first thing to build the Python source package, so a
+      # file missing from it stayed hidden until then. This packs it (no compile).
+      - id: python-sdist-inputs
+        name: Python source package carries every compile-time input
+        entry: python scripts/check-python-sdist.py
+        language: python
+        additional_dependencies: [maturin==1.17.0]
+        pass_filenames: false
+        files: ^((src|crates|build)/|build\.rs$|Cargo\.(toml|lock)$|bindings/python/|\.github/workflows/python-bindings\.yml$|\.pre-commit-config\.yaml$|scripts/(check-python-sdist|sync-python-binding)\.py$)
+      - id: python-sdist-inputs-controls
+        name: Python source package check controls
+        entry: python3 -B scripts/test_check_python_sdist.py
+        language: system
+        pass_filenames: false
+        files: ^scripts/(check-python-sdist|test_check_python_sdist)\.py$
       - id: server-artifact-rehearsal
         name: verified server install and rollback
         entry: python3 -B scripts/test_server_artifact.py

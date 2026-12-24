@@ -396,6 +396,11 @@ fn eval_pattern_seeded_inner(
                 let mut produced = 0;
                 for at in graph_pace::order(candidates.len(), pace.is_some()) {
                     let graph = &candidates[at];
+                    // Every row kept below is a solution, so a pushed-down cap
+                    // that is already met leaves later graphs unread.
+                    if ctx.row_limit.is_some_and(|cap| produced >= cap) {
+                        break;
+                    }
                     let mut graph_seed = seed.clone();
                     graph_seed.insert(graph_var.clone(), Value::Ref(graph.name));
                     let mut graph_ctx = ctx.clone();
