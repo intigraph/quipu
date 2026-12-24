@@ -23,6 +23,7 @@ use crate::namespace::RDF_TYPE;
 use crate::owl::Axioms;
 use crate::store::{Delta, Store, TransactObserver};
 use crate::types::Value;
+use crate::write_observation::observers;
 
 /// Observer that re-materializes the loaded ontologies on relevant deltas.
 pub struct ReactiveOwl;
@@ -144,8 +145,13 @@ impl TransactObserver for ReactiveOwl {
                 op: crate::types::Op::Assert,
             })
             .collect();
-        ontology.materialize_delta(store, &timestamp, &seed)?;
+        let report = ontology.materialize_delta(store, &timestamp, &seed)?;
+        observers::tuples(report.total, 0);
         Ok(())
+    }
+
+    fn name(&self) -> &'static str {
+        observers::OWL
     }
 }
 

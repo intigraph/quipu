@@ -10,6 +10,8 @@
 use super::*;
 use crate::write_kind::WriteKind;
 
+pub(crate) mod reactive;
+
 /// One committed write's counts. `submitted` are the caller's datums;
 /// `inferred` are datums OWL domain/range inference added to the same batch;
 /// `asserted`/`retracted` are the staged datums that changed the current-fact
@@ -46,6 +48,7 @@ const OUTCOMES: [&str; 6] = [
 #[derive(Default)]
 pub(super) struct WriteMetrics {
     counts: Mutex<BTreeMap<(WriteKind, bool, &'static str), u64>>,
+    reactive: reactive::ReactiveMetrics,
 }
 
 impl WriteMetrics {
@@ -83,5 +86,6 @@ impl WriteMetrics {
                 kind.as_str()
             );
         }
+        self.reactive.render(out);
     }
 }

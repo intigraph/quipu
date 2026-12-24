@@ -24,8 +24,11 @@ impl Trace {
     pub(crate) fn annotate(&self, coverage: &mut Value) {
         if let Some(state) = &self.0 {
             let values = state.lock();
+            // The coordinator loads prefixes after every shard has finished, so
+            // no shard can own that phase.
             coverage["phase_ms"] = PHASES
                 .iter()
+                .filter(|p| !matches!(p, Phase::PrefixLoad))
                 .map(|p| (p.label().to_owned(), json!(values[*p as usize])))
                 .collect::<serde_json::Map<_, _>>()
                 .into();

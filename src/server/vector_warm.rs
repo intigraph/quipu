@@ -63,19 +63,8 @@ fn spawn(
     let (finished, done) = mpsc::channel();
     let thread = std::thread::Builder::new().name("quipu-vector-warm".into());
     let spawned = thread.spawn(move || {
-        match load() {
-            Ok(VectorWarm::Ready { rows, load, search }) => eprintln!(
-                "vector copy: loaded {rows} vectors in {} ms, first search {} ms",
-                load.as_millis(),
-                search.as_millis()
-            ),
-            Ok(VectorWarm::Empty | VectorWarm::Disabled) => {}
-            Ok(VectorWarm::Unavailable) => {
-                eprintln!("vector copy: unavailable for this store; searches scan SQLite");
-            }
-            Err(error) => {
-                eprintln!("vector copy: load failed, the first search retries it: {error}");
-            }
+        if let Some(line) = report(&load()) {
+            eprintln!("vector copy: {line}");
         }
         let _ = finished.send(());
     });
@@ -85,6 +74,27 @@ fn spawn(
             eprintln!("vector copy: not loaded before serving: {error}");
             None
         }
+    }
+}
+
+/// The log line for a finished load, if it left anything to report. A failed
+/// load and a failed test search differ: only the first leaves no copy.
+fn report(outcome: &quipu::Result<VectorWarm>) -> Option<String> {
+    match outcome {
+        Ok(VectorWarm::Ready { rows, load, search }) => Some(format!(
+            "loaded {rows} vectors in {} ms, first search {} ms",
+            load.as_millis(),
+            search.as_millis()
+        )),
+        Ok(VectorWarm::SearchFailed { rows, load, error }) => Some(format!(
+            "loaded {rows} vectors in {} ms, but the test search failed: {error}",
+            load.as_millis()
+        )),
+        Ok(VectorWarm::Empty | VectorWarm::Disabled) => None,
+        Ok(VectorWarm::Unavailable) => {
+            Some("unavailable for this store; searches scan SQLite".into())
+        }
+        Err(error) => Some(format!("load failed, the first search retries it: {error}")),
     }
 }
 
@@ -150,6 +160,32 @@ mod tests {
         let panicked = spawn(LONG, || panic!("synthetic"));
         assert!(wait(panicked));
         assert!(wait(None));
+    }
+
+    #[test]
+    fn a_failed_load_and_a_failed_test_search_read_differently() {
+        let load = Duration::from_millis(7);
+        let ready = VectorWarm::Ready {
+            rows: 3,
+            load,
+            search: Duration::from_millis(2),
+        };
+        assert_eq!(
+            report(&Ok(ready)).unwrap(),
+            "loaded 3 vectors in 7 ms, first search 2 ms"
+        );
+        let searched = VectorWarm::SearchFailed {
+            rows: 3,
+            load,
+            error: "synthetic".into(),
+        };
+        assert_eq!(
+            report(&Ok(searched)).unwrap(),
+            "loaded 3 vectors in 7 ms, but the test search failed: synthetic"
+        );
+        let failed = report(&Err(quipu::Error::Store("synthetic".into()))).unwrap();
+        assert!(failed.starts_with("load failed, the first search retries it: "));
+        assert_eq!(report(&Ok(VectorWarm::Empty)), None);
     }
 
     #[test]

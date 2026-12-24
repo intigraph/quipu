@@ -80,6 +80,7 @@ impl Store {
         #[cfg(feature = "reactive-reasoner")]
         {
             use crate::store::Delta;
+            use crate::write_observation::observers as cost;
 
             if !self.observers.is_empty() {
                 let delta = Delta {
@@ -97,9 +98,11 @@ impl Store {
                 // derived writes about unrelated nodes and answered 400 for a
                 // write that had landed.
                 let request_shapes = self.write_shapes.take();
+                let write = cost::write();
                 let notified = observers
                     .iter()
-                    .try_for_each(|obs| obs.after_commit(self, &delta));
+                    .try_for_each(|obs| cost::run(obs.name(), || obs.after_commit(self, &delta)));
+                drop(write);
                 self.write_shapes = request_shapes;
                 notified?;
             }

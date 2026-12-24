@@ -5,7 +5,7 @@ pub(super) fn defs() -> Vec<Value> {
     vec![
         serde_json::json!({
             "name": "quipu_reason",
-            "description": "Run stored or inline Datalog rules to fixpoint and persist derivations. Omitted graph means ROOT; pass graph to scope premises. Derivations persist in that graph's reserved companion inferred graph, not alongside asserted facts.",
+            "description": "Run stored or inline Datalog rules to fixpoint and persist derivations. Omitted graph means ROOT; pass graph to scope premises. Derivations persist in that graph's reserved companion inferred graph, not alongside asserted facts. A rule that cannot run is listed in rejected and does not stop the others. To withdraw what a rule that is no longer stored derived, pass withdraw alone.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -20,6 +20,11 @@ pub(super) fn defs() -> Vec<Value> {
                     },
                     "timestamp": {
                         "type": "string"
+                    },
+                    "withdraw": {
+                        "type": "array",
+                        "items": { "type": "string" },
+                        "description": "Ids of rules that are no longer stored. Withdraws their derived facts from every graph; evaluates nothing else."
                     }
                 },
                 "required": [],

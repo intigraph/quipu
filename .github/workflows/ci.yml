@@ -294,6 +294,52 @@ jobs:
           # aegis-4qv.6: import-slice --into lives in its own target; it is empty without ownership-witness-s3.
           cargo test --locked --no-default-features --features shacl,onnx,server,ownership-witness-s3 --test pilot_cli_into -- --test-threads=2 --color never | tee "$RUNNER_TEMP/pilot-cli-into-tests.txt"
           grep -Fx 'test import_slice_into_retargets_a_root_slice_only_to_the_fenced_graph ... ok' "$RUNNER_TEMP/pilot-cli-into-tests.txt"
+      # These targets are empty or not built without all four features, so no other
+      # PR job runs them. Each must pass its named tests with none ignored or filtered.
+      - name: Pilot set reverse, reverse probes, episode and recovery rehearsals
+        if: runner.os == 'Linux'
+        timeout-minutes: 15
+        env:
+          CARGO_BUILD_JOBS: 2
+          CARGO_PROFILE_TEST_DEBUG: 0
+        shell: bash
+        run: |
+          pilot() {
+            local target=$1 log="$RUNNER_TEMP/$1.txt" name
+            shift
+            cargo test --locked --no-default-features --features shacl,onnx,server,ownership-witness-s3 --test "$target" -- --test-threads=2 --color never | tee "$log"
+            grep -E '^test result: ok\. [1-9][0-9]* passed; 0 failed; 0 ignored; 0 measured; 0 filtered out;' "$log"
+            for name in "$@"; do grep -Fx "test $name ... ok" "$log"; done
+          }
+          pilot pilot_set_reverse reverse_and_retire_enrolled_wal_set
+          pilot pilot_reverse_probes refuses_a_partial_last_journal_record matches_members_by_whole_iri
+          pilot pilot_episode pilot_episode_round_trip
+          # Required as soon as the target is in the tree; reported, not hidden, until then.
+          if [[ -e tests/pilot_recovery.rs ]]; then
+            pilot pilot_recovery killed_handoff_and_reverse_recover_exactly
+          else
+            echo '::warning title=Pilot recovery not covered::tests/pilot_recovery.rs is not in this tree, so it did not run.'
+          fi
+      # The full quipu-server suite runs nightly; this selects only concurrent ingress.
+      - name: Concurrent ingress on the server
+        if: runner.os == 'Linux'
+        timeout-minutes: 10
+        env:
+          CARGO_BUILD_JOBS: 2
+          CARGO_PROFILE_TEST_DEBUG: 0
+        shell: bash
+        run: |
+          log="$RUNNER_TEMP/concurrent-ingress-tests.txt"
+          cargo test --locked --no-default-features --features shacl,onnx,server,ownership-witness-s3 --bin quipu-server -- phase_tests::episode_ingress_ composed::tests::ingress_isolation_tests:: --test-threads=2 --color never | tee "$log"
+          grep -E '^test result: ok\. [1-9][0-9]* passed; 0 failed; 0 ignored; 0 measured;' "$log"
+          grep -Fx 'test tools::episode_handler::phase_tests::episode_ingress_reader_progress_during_preparation ... ok' "$log"
+          # Required as soon as the module is in the tree; reported, not hidden, until then.
+          if [[ -e src/query_endpoint/composed/ingress_isolation_tests.rs ]]; then
+            grep -Fx 'test query_endpoint::composed::tests::ingress_isolation_tests::overlapping_owner_writes_compose_every_accepted_fact_once ... ok' "$log"
+            grep -Fx 'test query_endpoint::composed::tests::ingress_isolation_tests::simultaneous_redeliveries_stay_outside_an_open_composed_read ... ok' "$log"
+          else
+            echo '::warning title=Ingress isolation not covered::ingress_isolation_tests.rs is not in this tree, so it did not run.'
+          fi
       # aegis-n0wc.5: the library enrolled controls (shared S1 helper, graph-set
       # owners and the graph_sets startup refusal) are not reached by the binary
       # filter above. Named-test proofs keep this step from passing on zero tests.

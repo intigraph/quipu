@@ -35,6 +35,35 @@ acquisition, provider and read-authorization views add no series.
 Candidate, admitted-context and result cardinalities are independently nullable.
 Missing metadata is not zero. SPARQL `ASK false` is one boolean answer.
 
+## Correlate a slow search
+
+A `/search`, `/hybrid_search` or `/search_query` pipeline over 500 ms writes one
+`search_phase_slow` line to the process log. Two of its fields connect that
+line to a call and to the final merge of a parallel-graph search:
+
+| Field | Meaning |
+| --- | --- |
+| `logical_call_id` | The random identity of the call that owns the request. The call's `search_outcome` line and its private journal event carry the same value. |
+| `phase_ms.prefix_load` | Milliseconds spent loading IRI prefix bindings, which the merge uses to shorten entity IRIs. |
+
+Join the two log lines on `logical_call_id`, not on time or duration. The value
+is generated per call. It is not derived from the query, caller or session, and
+it never becomes a metric label. It is `null` when no call owns the thread or
+the system could not supply randomness. After a timeout, the blocking worker can
+finish late and write its slow line after the `search_outcome` line.
+
+`prefix_load` is `null` when the merge did not load bindings. This happens when
+the request sets `verbose: true`, when the search failed before the merge, and
+when the search did not use parallel graph execution. A measured `0` means the
+load took less than one millisecond, which is usual when the store connection
+already holds the bindings. The time is part of `search_tool`, so do not add the
+two. A load that fails still reports its duration.
+
+A large `prefix_load` shows that this request waited for the bindings. A small
+one rules them out for that request only. Shard entries returned by
+`explain: true` do not contain this phase, because the merge runs after every
+shard has finished.
+
 ## Live metrics
 
 `quipu_search_requests_total` counts terminal calls by bounded surface, operation

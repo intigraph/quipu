@@ -9,11 +9,14 @@
 // this records "unknown" rather than a plausible-looking wrong value. An
 // unknown SHA must never be mistaken for a known one.
 use std::process::Command;
+#[path = "build/dependency_lock.rs"]
+mod dependency_lock;
 #[cfg(feature = "bundled-onnx")]
 #[path = "build/onnx_runtime.rs"]
 mod onnx_runtime;
 
 fn main() {
+    dependency_lock::stage();
     #[cfg(feature = "bundled-onnx")]
     onnx_runtime::bundle();
     let sha = Command::new("git")

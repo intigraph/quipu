@@ -15,10 +15,9 @@
 //!   recursion is allowed and handled inside a single stratum.
 //! - **Evaluation:** full re-derivation per call. Not yet incremental — the
 //!   reactive [`TransactObserver`] path lands in Phase 3.
-//! - **Body shapes:** 1-atom (projection) and 2-atom (single shared join
-//!   variable) rules are supported. 3+ atoms and negation-as-failure are
-//!   parsed and stratified but rejected at eval time with a clear error.
-//!   Later phases will extend compilation, not the DSL.
+//! - **Rule shapes:** see [`compile`]. [`check`] refuses the others when a
+//!   rule is loaded, and [`settle`] brings the facts in line after a load or
+//!   a removal.
 //!
 //! The datafrog crate is pulled in to do the work inside each stratum. At
 //! the aegis homelab's 50K-fact target, datafrog's semi-naive evaluation is
@@ -26,6 +25,7 @@
 //! open for larger workloads without redesign.
 
 pub mod ast;
+pub mod check;
 mod compile;
 pub mod editions;
 pub mod evaluate;
@@ -41,7 +41,10 @@ pub mod provenance;
 pub mod raw_history;
 #[cfg(feature = "reactive-reasoner")]
 pub mod reactive;
+pub mod settle;
 pub mod stratify;
+#[cfg(feature = "reactive-reasoner")]
+mod wake;
 
 #[cfg(test)]
 mod evaluate_tests;
@@ -49,12 +52,15 @@ mod evaluate_tests;
 mod parse_tests;
 #[cfg(test)]
 mod prefix_tests;
+#[cfg(test)]
+mod project_tests;
 #[cfg(all(test, feature = "reactive-reasoner"))]
 mod reactive_tests;
 #[cfg(test)]
 mod stratify_tests;
 
 pub use ast::{Atom, BodyAtom, Rule, Term};
+pub use check::{Checked, Rejected, check_rules};
 pub use evaluate::{EvalReport, evaluate, evaluate_in_graph};
 pub use parse::{RuleSet, parse_rules};
 
@@ -144,6 +150,16 @@ pub enum ReasonerError {
     /// A store error surfaced while reading or writing facts.
     #[error("store error: {0}")]
     Store(#[from] crate::Error),
+}
+
+impl From<ReasonerError> for crate::Error {
+    fn from(error: ReasonerError) -> Self {
+        match error {
+            ReasonerError::Store(inner) => inner,
+            // Everything else is a fault of the rules the caller supplied.
+            error => Self::InvalidValue(error.to_string()),
+        }
+    }
 }
 
 /// Result alias for reasoner operations.

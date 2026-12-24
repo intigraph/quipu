@@ -121,6 +121,7 @@
 - [Search outcome accounting](reference/search-outcomes.md)
 - [CI/CD and Releases](architecture/ci-cd.md)
 - [Contributing](reference/contributing.md)
+  - [Your first contribution](reference/first-contribution.md)
 - [Related work](reference/related-work.md)
 
 # Map

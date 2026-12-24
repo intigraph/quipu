@@ -1,5 +1,8 @@
 # Contributing to quipu
 
+New here? Start with
+[Your first contribution](docs/book/src/reference/first-contribution.md).
+
 ## Using Just
 
 This project uses [just](https://github.com/casey/just) as a command runner. **Always prefer `just` commands over raw tool commands** — they're configured with sensible defaults.
