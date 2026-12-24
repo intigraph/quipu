@@ -218,10 +218,24 @@ the tarball directly.
 | `src/server/assets.rs` | `include_str!`, routes and handlers for `/datalinks.js`, `/graph-canvas.js` and `/vendor/three.module.min.js` (all compiled into the binary) |
 | `src/http_auth.rs` | Both paths on the unauthenticated read allowlist |
 | `scripts/ingest-repos.py` | Repo → Turtle for CodeModule / CodeSymbol / Document / Section |
+| `scripts/test-explorer-datalinks.cjs` | Browser check of the served view at five page sizes: layout, inks, picking, keyboard, resize, offline |
 | `scripts/export-datalinks.sh` | Produces a canonical outward text share for the Pages demo |
 | `docs/book/src/datalinks/` | The published demo: page + committed text pendant |
 | `scripts/stage-datalinks.sh` | Copies `datalinks.js`, `graph-canvas.js` and the vendored three.js into the book and packs the demo pendant |
 | `justfile` | `just datalinks`, `just ingest-repos`, `just docs-assets`, `just docs-data` |
+
+## Host options
+
+The module draws the same for every host unless the host asks otherwise. The
+Explorer passes two options; the published demo passes neither.
+
+- `inks` replaces the module's surface, fog, edge, "Other" and unreached
+  colours. The Explorer passes its page roles, so the canvas matches the theme.
+- `aimOnPress` picks at the point of the press. A touch tap sends no pointer
+  move first, so without it a tap picks where the pointer last was.
+
+Below 768px the Explorer puts the entry panel under the graph. Its height is
+fixed at 40% of the view, so selecting a node never resizes the canvas.
 
 ## The published demo
 
