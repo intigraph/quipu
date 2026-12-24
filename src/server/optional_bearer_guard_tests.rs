@@ -109,3 +109,29 @@ async fn no_bearer_stays_not_required_and_unattributed() {
             .is_none()
     );
 }
+
+/// The bearer refusal must describe signed requests the way the verifier treats
+/// them: accepted on reads, and on exactly the attested write routes.
+#[tokio::test]
+async fn bearer_refusal_names_the_accepted_signed_methods() {
+    let response = call("/set", None).await;
+    assert_eq!(response.status(), 401);
+    let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(body["reason"], "missing_or_invalid_bearer_token");
+    let text = body["provisioning"].as_str().unwrap();
+    let writes = quipu::verified_write::ATTESTED_PATHS.join(", ");
+    assert!(
+        text.contains(&format!(
+            "Signed authentication is accepted on read endpoints and, for writes, only on {writes}."
+        )),
+        "{text}"
+    );
+    assert!(!text.contains("signed-write routes"), "{text}");
+    assert!(
+        text.contains("registered, unexpired identity with write scope"),
+        "{text}"
+    );
+}

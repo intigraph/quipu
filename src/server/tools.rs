@@ -511,6 +511,8 @@ rw_handler!(project_graph, quipu::tool_project);
 // `/report` is read-only (god-nodes + surprising connections + suggested
 // questions; hq-ct27). POST takes a JSON body of options; GET returns the
 // report with defaults so a browser/skill can fetch it with no payload.
+// Only POST is a pooled read. GET takes the WRITER lock, so it waits for and
+// delays writes; the report itself does not need that lock.
 ro_handler!(report, quipu::tool_report);
 pub(crate) async fn report_get(
     State(s): State<SharedStore>,
