@@ -213,6 +213,67 @@ without the mirror against 0.22 s to 0.26 s with it.
    While the triggers exist they keep the mirror correct for every writer,
    older binaries included, so step 2 can wait.
 
+## Several graphs in one request
+
+A search over several graphs runs one reader per graph. A reader whose graph
+owns more than a quarter of the current vectors ranks every current vector and
+walks that ranking, keeping its own graph's entities. The ranking depends on
+the query and the snapshot, not on the graph, so the readers of one request
+share it: the first computes it, the others wait for it within the request
+budget. Readers share only when they are proven to hold the same committed
+snapshot. A reader that sees a later commit, or a graph in an attached file,
+ranks for itself.
+
+A reader whose graph owns fewer vectors scores only its members' rows. It finds
+their places in `idx_vectors_current` and reads the wide `vectors` table in file
+order. When another graph of the request finishes the shared ranking first, the
+reader stops and walks that ranking instead. It never waits for it, so a small
+graph can still answer when a large one runs out of time.
+
+Rows, scores and order are the same on every path. The shared ranking takes 16
+bytes per current vector and lasts as long as the request; before, each large
+graph held its own.
+
+### Measured effect
+
+`just vector-scan graphs` times this on a generated file. Set
+`QUIPU_FIVE_GRAPH_DB` to a new path. The first run writes the store
+(`QUIPU_FIVE_GRAPH_ROWS` current rows, 40,000 by default) and every later run
+measures it in a new process. `just vector-scan split` then times reading,
+decoding and scoring separately on the same file.
+
+The store below held 300,000 current and 300,000 superseded vectors of 384
+dimensions in a 1.9 GiB file, with 60, 22, 10, 5 and 3 percent of the entities
+in five graphs. The mirror and the shared in-memory copy were on. "Cold file"
+means a new connection with the file evicted from the OS page cache and the
+copy still in memory, as after a quiet period. Both builds returned the same
+rows, scores and order for every query.
+
+| Five graphs | Before | After |
+| --- | ---: | ---: |
+| Cold file, elapsed (3 before, 6 after) | 24 to 67 s | 1.2 to 4.8 s |
+| Cold file, CPU per search | 4.1 to 5.8 s | 1.0 to 1.4 s |
+| Cold file, read from disk | 414 to 657 MiB | 38 to 150 MiB |
+| Warm, elapsed p50 / p95 | 1721 / 2551 ms | 250 to 313 / 460 to 1092 ms |
+| Warm, CPU per search | 1.9 s | 0.57 s |
+| Peak process memory | 1929 MiB | 1379 to 1483 MiB |
+
+The machine was overloaded and its disk was busy, so compare the columns and do
+not read the elapsed times as a prediction. CPU time and bytes read depend less
+on the load.
+
+The small graphs explain the cold case. With the copy in memory, the 60 percent
+graph spent 0.6 to 1.2 s in its scan phase, while the 22 percent graph spent 24
+to 66 s reading its members' rows one by one. Reading dominates a cold scan and
+scoring adds little: one reader took 5 to 14 s for every combination of
+reading, decoding and scoring, with differences below the noise.
+
+The largest remaining step is the check that the copy is current, which reads
+all of `idx_vectors_current`: 162 ms warm and 1.2 to 1.7 s cold here, against
+72 ms to score 300,000 rows. Only one graph in this store is large enough to
+rank every vector, so these numbers do not show the saving for several large
+graphs, which share one check and one ranking.
+
 ## Shared current-vector copy
 
 `search.shared_vector_copy = true` (the default) keeps current vectors in

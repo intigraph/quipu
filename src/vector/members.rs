@@ -4,7 +4,8 @@
 //! only then drop the ones outside the graph, so a small plane paid for the
 //! whole store. When the caller already holds the graph's member ids, the
 //! current rows of just those entities are read through `idx_vectors_current`
-//! instead, and the cost follows the plane's size.
+//! instead, and the cost follows the plane's size. When another graph of the
+//! same request ranks every vector first, the plane walks that ranking.
 //!
 //! The ranking is unchanged: survivors are put back in table (`rowid`) order,
 //! which is the order the full scan visits them, before the same stable
@@ -14,6 +15,7 @@ use std::collections::HashSet;
 
 use rusqlite::params;
 
+use super::shared_ranking::Probe;
 use super::{VectorMatch, scoring, squared_norm};
 use crate::{Error, Result, Store};
 
@@ -59,6 +61,15 @@ impl Store {
             "SELECT entity_id FROM vectors INDEXED BY idx_vectors_current WHERE valid_to IS NULL"
         } else {
             "SELECT entity_id FROM vectors WHERE valid_to IS NULL"
+        })
+    }
+
+    fn member_rows_sql(&self) -> Result<&'static str> {
+        Ok(if self.has_current_vector_index()? {
+            "SELECT rowid FROM vectors INDEXED BY idx_vectors_current \
+             WHERE entity_id = ?1 AND valid_to IS NULL"
+        } else {
+            "SELECT rowid FROM vectors WHERE entity_id = ?1 AND valid_to IS NULL"
         })
     }
 
@@ -120,44 +131,15 @@ impl Store {
             members
         };
         let scan_trace = crate::search_trace::phase(crate::search_trace::Phase::Scan);
-        let mut stmt = self.conn.prepare_cached(
-            "SELECT rowid, embedding FROM vectors WHERE entity_id = ?1 AND valid_to IS NULL",
-        )?;
-        let query_norm = squared_norm(query).sqrt();
-        let mut scored: Vec<(i64, i64, f64)> = Vec::new();
-        for (seq, &entity_id) in members.iter().enumerate() {
-            if seq.is_multiple_of(64) {
-                crate::time::check_request_deadline()?;
-            }
-            let mut rows = stmt.query(params![entity_id])?;
-            while let Some(row) = rows.next()? {
-                let rowid: i64 = row.get(0)?;
-                let value = row.get_ref(1)?;
-                let blob = value.as_blob().map_err(|_| {
-                    rusqlite::Error::InvalidColumnType(1, "embedding".into(), value.data_type())
-                })?;
-                let dimensions = blob.len() / 4;
-                if dimensions != 0 && dimensions != query.len() {
-                    return Err(Error::Store(format!(
-                        "embedding dimension mismatch: query has {} dims but the stored \
-                         vector for entity {} has {} — re-embed after changing the \
-                         embedding model/dimension",
-                        query.len(),
-                        entity_id,
-                        dimensions
-                    )));
-                }
-                count_scored();
-                scored.push((
-                    rowid,
-                    entity_id,
-                    scoring::cosine_bytes(query, blob, query_norm),
-                ));
-            }
-        }
+        // Another graph of this request may finish ranking every vector while
+        // these rows are read, one disk seek each when the file is cold. The
+        // walk over that ranking gives the same answer, so stop reading then.
+        let Some(mut scored) = self.score_members(query, members)? else {
+            drop(scan_trace);
+            return self.scan_vectors(query, limit, None, Some(&mut both));
+        };
         drop(scan_trace);
         let sort_trace = crate::search_trace::phase(crate::search_trace::Phase::Sort);
-        scored.sort_unstable_by_key(|(rowid, _, _)| *rowid);
         if self.compact_vectors_active()? {
             scored.sort_by(|a, b| {
                 b.2.partial_cmp(&a.2)
@@ -179,6 +161,82 @@ impl Store {
         drop(sort_trace);
         let _metadata_trace = crate::search_trace::phase(crate::search_trace::Phase::Metadata);
         self.fetch_vector_matches(kept, None)
+    }
+
+    /// `(rowid, entity_id, score)` for the members' current rows, in `rowid`
+    /// order. `None` once this request has a ranking of every vector.
+    ///
+    /// The index gives the rows' places first, so the wide table is read in
+    /// file order rather than in the set's arbitrary order.
+    fn score_members(
+        &self,
+        query: &[f32],
+        members: &HashSet<i64>,
+    ) -> Result<Option<Vec<(i64, i64, f64)>>> {
+        let ranked = self.shared_ranking_probe(query)?;
+        let checkpoint = |seq: usize| -> Result<bool> {
+            if !seq.is_multiple_of(64) {
+                return Ok(false);
+            }
+            crate::time::check_request_deadline()?;
+            Ok(ranked.as_ref().is_some_and(Probe::ready))
+        };
+        let mut entities: Vec<i64> = members.iter().copied().collect();
+        entities.sort_unstable();
+        let mut stmt = self.conn.prepare_cached(self.member_rows_sql()?)?;
+        let mut places: Vec<i64> = Vec::with_capacity(entities.len());
+        for (seq, &entity_id) in entities.iter().enumerate() {
+            if checkpoint(seq)? {
+                return Ok(None);
+            }
+            let mut rows = stmt.query(params![entity_id])?;
+            while let Some(row) = rows.next()? {
+                places.push(row.get(0)?);
+            }
+        }
+        places.sort_unstable();
+        // Outside a snapshot a row can be closed, and its rowid reused, between
+        // the two reads. Check again that it is a member's current row.
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT entity_id, embedding FROM vectors WHERE rowid = ?1 AND valid_to IS NULL",
+        )?;
+        let query_norm = squared_norm(query).sqrt();
+        let mut scored = Vec::with_capacity(places.len());
+        for (seq, &rowid) in places.iter().enumerate() {
+            if checkpoint(seq)? {
+                return Ok(None);
+            }
+            let mut rows = stmt.query(params![rowid])?;
+            let Some(row) = rows.next()? else {
+                continue;
+            };
+            let entity_id: i64 = row.get(0)?;
+            if !members.contains(&entity_id) {
+                continue;
+            }
+            let value = row.get_ref(1)?;
+            let blob = value.as_blob().map_err(|_| {
+                rusqlite::Error::InvalidColumnType(1, "embedding".into(), value.data_type())
+            })?;
+            let dimensions = blob.len() / 4;
+            if dimensions != 0 && dimensions != query.len() {
+                return Err(Error::Store(format!(
+                    "embedding dimension mismatch: query has {} dims but the stored \
+                     vector for entity {} has {} — re-embed after changing the \
+                     embedding model/dimension",
+                    query.len(),
+                    entity_id,
+                    dimensions
+                )));
+            }
+            count_scored();
+            scored.push((
+                rowid,
+                entity_id,
+                scoring::cosine_bytes(query, blob, query_norm),
+            ));
+        }
+        Ok(Some(scored))
     }
 }
 
