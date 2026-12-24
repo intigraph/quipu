@@ -4,7 +4,7 @@
 //! derived tuples to the rule that produced them, and is the whole derivation
 //! for a reactive stratum with no recursion.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap};
 
 use super::ast::{Atom, BodyAtom, Rule, Term};
 use super::evaluate::World;
@@ -29,54 +29,39 @@ pub(super) fn project_rule_body(rule: &Rule, world: &World, out: &mut BTreeSet<(
     if positives.is_empty() || !binary(&rule.head) || !rule.body.iter().all(|b| binary(b.atom())) {
         return;
     }
+    // A row holds one value per variable, in this order.
+    let vars = rule.body_vars();
+    let slot = |v: &str| vars.iter().position(|b| *b == v);
     // Safety, mirroring compile: a negated atom over a variable no positive
     // atom binds derives nothing rather than something surprising.
-    let positive_vars: BTreeSet<&str> = positives
+    if negatives
         .iter()
-        .flat_map(|a| a.args.iter())
-        .filter_map(|t| match t {
-            Term::Var(v) => Some(v.as_str()),
-            _ => None,
-        })
-        .collect();
-    for neg in &negatives {
-        for term in &neg.args {
-            if let Term::Var(v) = term
-                && !positive_vars.contains(v.as_str())
-            {
-                return;
-            }
-        }
+        .any(|a| a.vars().any(|v| slot(v).is_none()))
+    {
+        return;
     }
-
-    let head_tuple = |row: &BTreeMap<&str, i64>| -> Option<(i64, i64)> {
-        let mut out_row = [0_i64; 2];
-        for (i, term) in rule.head.args.iter().enumerate() {
-            out_row[i] = match term {
-                Term::Var(v) => row.get(v.as_str()).copied()?,
-                Term::Iri(iri) => *world.const_ids.get(iri)?,
-                Term::Str(_) => return None,
-            };
-        }
-        Some((out_row[0], out_row[1]))
+    let head = |term: &Term| match term {
+        Term::Var(v) => slot(v).map(Source::Slot),
+        Term::Iri(iri) => world.const_ids.get(iri).copied().map(Source::Constant),
+        Term::Str(_) => None,
+    };
+    let (Some(head0), Some(head1)) = (head(&rule.head.args[0]), head(&rule.head.args[1])) else {
+        return;
     };
 
     // Left-deep join over the positive atoms.
-    let mut rows: Vec<BTreeMap<&str, i64>> = vec![BTreeMap::new()];
-    let mut bound: BTreeSet<&str> = BTreeSet::new();
+    let mut rows: Vec<Vec<i64>> = vec![Vec::new()];
+    let mut bound = 0;
     for atom in &positives {
-        let index = AtomIndex::new(atom, world, &bound);
-        bound.extend(atom.args.iter().filter_map(|t| match t {
-            Term::Var(v) => Some(v.as_str()),
-            _ => None,
-        }));
+        let index = AtomIndex::new(atom, world, &vars[..bound]);
+        bound += index.new_columns.len();
         let mut next = Vec::new();
         for row in &rows {
-            for &(c0, c1) in index.candidates(row) {
-                let mut candidate = row.clone();
-                if bind_atom(atom, &[c0, c1], world, &mut candidate) {
-                    next.push(candidate);
-                }
+            for tuple in index.matches(row) {
+                let mut joined = Vec::with_capacity(bound);
+                joined.extend_from_slice(row);
+                joined.extend(index.new_columns.iter().map(|&column| tuple[column]));
+                next.push(joined);
             }
         }
         rows = next;
@@ -89,90 +74,108 @@ pub(super) fn project_rule_body(rule: &Rule, world: &World, out: &mut BTreeSet<(
     // An absent predicate has no tuples: the negation holds vacuously.
     let negatives: Vec<_> = negatives
         .into_iter()
-        .map(|neg| (neg, AtomIndex::new(neg, world, &positive_vars)))
+        .map(|neg| AtomIndex::new(neg, world, &vars))
         .collect();
-    'row: for row in rows {
-        for (neg, index) in &negatives {
-            for &(c0, c1) in index.candidates(&row) {
-                let mut probe = row.clone();
-                if bind_atom(neg, &[c0, c1], world, &mut probe) {
-                    continue 'row;
-                }
-            }
-        }
-        if let Some(t) = head_tuple(&row) {
-            out.insert(t);
+    for row in rows {
+        if negatives.iter().all(|neg| neg.matches(&row).is_empty()) {
+            out.insert((head0.value(&row), head1.value(&row)));
         }
     }
 }
 
-/// One atom's tuples, grouped by a column whose variable is already bound, so
-/// a join visits matching tuples instead of the whole predicate per row.
-struct AtomIndex<'a> {
-    /// The already-bound variable the groups are keyed on. `None` keeps every
-    /// tuple in one group: nothing is bound yet, or the join is a cross join.
-    key: Option<&'a str>,
-    groups: HashMap<i64, Vec<(i64, i64)>>,
+/// Where one head column's value comes from.
+enum Source {
+    Constant(i64),
+    Slot(usize),
 }
 
-impl<'a> AtomIndex<'a> {
-    fn new(atom: &'a Atom, world: &World, bound: &BTreeSet<&str>) -> Self {
-        let column = atom.args.iter().enumerate().find_map(|(i, t)| {
-            let Term::Var(v) = t else {
-                return None;
-            };
-            bound.contains(v.as_str()).then_some((i, v.as_str()))
-        });
-        let mut groups: HashMap<i64, Vec<(i64, i64)>> = HashMap::new();
-        for &(c0, c1) in world.tuples.get(&atom.predicate).into_iter().flatten() {
-            let key = column.map_or(0, |(i, _)| [c0, c1][i]);
-            groups.entry(key).or_default().push((c0, c1));
+impl Source {
+    fn value(&self, row: &[i64]) -> i64 {
+        match self {
+            Self::Constant(id) => *id,
+            Self::Slot(slot) => row[*slot],
+        }
+    }
+}
+
+/// One atom's tuples, grouped by every column whose variable is already bound.
+///
+/// Constants and a repeated new variable are applied while building, so each
+/// tuple in a row's group joins with that row. Keying on only one of two bound
+/// columns would make a join cost the square of a hub node's degree.
+struct AtomIndex {
+    /// Per column, the row slot of its already-bound variable.
+    key: [Option<usize>; 2],
+    /// Columns that bind a new variable, in row order.
+    new_columns: Vec<usize>,
+    /// Matching tuples by key. An unbound column is 0 in every key.
+    groups: HashMap<[i64; 2], Vec<[i64; 2]>>,
+}
+
+impl AtomIndex {
+    /// Index `atom`, given the variables that rows already bind.
+    fn new(atom: &Atom, world: &World, bound: &[&str]) -> Self {
+        let mut key = [None; 2];
+        let mut new_columns = Vec::new();
+        // The term id a column must hold. An IRI that was never interned, like
+        // a literal, matches nothing rather than everything: skipping it once
+        // made `rdf:type(?x, <Commit>)` match every typed entity.
+        let mut pinned = [None; 2];
+        let mut satisfiable = true;
+        for (column, term) in atom.args.iter().enumerate() {
+            match term {
+                Term::Var(v) => {
+                    key[column] = bound.iter().position(|b| b == v);
+                    // `p(?x, ?x)` binds a new `?x` once.
+                    if key[column].is_none() && (column == 0 || atom.args[0] != *term) {
+                        new_columns.push(column);
+                    }
+                }
+                Term::Iri(iri) => {
+                    pinned[column] = world.const_ids.get(iri).copied();
+                    satisfiable &= pinned[column].is_some();
+                }
+                // Facts are `Value::Ref` triples; a literal cannot match one.
+                Term::Str(_) => satisfiable = false,
+            }
+        }
+        let repeated = atom.args[0] == atom.args[1];
+
+        let mut groups: HashMap<[i64; 2], Vec<[i64; 2]>> = HashMap::new();
+        let tuples = world.tuples.get(&atom.predicate).filter(|_| satisfiable);
+        for &(c0, c1) in tuples.into_iter().flatten() {
+            let tuple = [c0, c1];
+            let selected = (0..2).all(|i| pinned[i].is_none_or(|id| id == tuple[i]));
+            if selected && (!repeated || c0 == c1) {
+                let group = [0, 1].map(|i| key[i].map_or(0, |_| tuple[i]));
+                groups.entry(group).or_default().push(tuple);
+            }
         }
         Self {
-            key: column.map(|(_, v)| v),
+            key,
+            new_columns,
             groups,
         }
     }
 
-    /// Tuples that can still match `row`; [`bind_atom`] decides which do.
-    fn candidates(&self, row: &BTreeMap<&str, i64>) -> &[(i64, i64)] {
-        let key = self.key.map_or(0, |v| row[v]);
-        self.groups.get(&key).map_or(&[], Vec::as_slice)
+    /// The tuples that satisfy the atom under `row`'s bindings.
+    fn matches(&self, row: &[i64]) -> &[[i64; 2]] {
+        let key = self.key.map(|slot| slot.map_or(0, |slot| row[slot]));
+        let found = self.groups.get(&key).map_or(&[][..], Vec::as_slice);
+        #[cfg(test)]
+        CANDIDATES.with(|n| n.set(n.get() + found.len()));
+        found
     }
 }
 
-/// Unify one body atom against one stored tuple.
-///
-/// Returns false — rejecting the tuple — when a constant column disagrees
-/// with the fact, or when an already-bound variable would have to take a
-/// second value (the shared-variable check for a two-atom join).
-///
-/// The constant arm matters: this function used to bind variables and
-/// *silently skip* `Term::Iri`, so `rdf:type(?x, <Commit>)` matched every
-/// typed entity in the graph and the reactive path derived `GitCommit` for
-/// all of them. A constant column is a filter, and an unresolvable constant
-/// matches nothing rather than matching everything.
-fn bind_atom<'a>(
-    atom: &'a Atom,
-    row: &[i64],
-    world: &World,
-    out: &mut BTreeMap<&'a str, i64>,
-) -> bool {
-    for (term, &val) in atom.args.iter().zip(row.iter()) {
-        match term {
-            Term::Var(name) => match out.get(name.as_str()) {
-                Some(existing) if *existing != val => return false,
-                _ => {
-                    out.insert(name.as_str(), val);
-                }
-            },
-            Term::Iri(iri) => match world.const_ids.get(iri) {
-                Some(&id) if id == val => {}
-                _ => return false,
-            },
-            // Facts are `Value::Ref` triples; a literal cannot match one.
-            Term::Str(_) => return false,
-        }
-    }
-    true
+#[cfg(test)]
+thread_local! {
+    /// Stored tuples visited by joins on this thread, for the cost tests.
+    static CANDIDATES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Read and reset the visited-tuple count.
+#[cfg(test)]
+pub(super) fn take_candidates() -> usize {
+    CANDIDATES.with(std::cell::Cell::take)
 }
