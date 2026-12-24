@@ -58,6 +58,7 @@ pub(super) fn predicate(
         || ctx.as_of_tx.is_some()
         || graphs.len() != 1
         || graphs[0] == 0
+        || loop_object_leaf(store, ctx, pattern, seed)?
     {
         return Ok(None);
     }
@@ -111,6 +112,43 @@ fn current_g_index(store: &Store) -> Result<bool> {
 #[cfg(test)]
 mod tests;
 
+/// An object-bound leaf with an unbound subject, read once per graph of a
+/// `GRAPH ?g` loop. `idx_vaet` would visit the object's rows in EVERY graph at
+/// every step; the current value and graph index visits each row once over the
+/// whole loop. It needs a plain `g = ?`, so [`predicate`] declines here too.
+fn loop_object_leaf(
+    store: &Store,
+    ctx: &TemporalContext,
+    pattern: &TriplePattern,
+    seed: &Bindings,
+) -> Result<bool> {
+    let bound = |name: &str| {
+        seed.get(name)
+            .is_some_and(|value| !matches!(value, crate::Value::Ref(id) if *id < 0))
+    };
+    // The wildcard also excludes the feature-dependent RDF-star Triple term.
+    #[allow(clippy::match_wildcard_for_single_variants)]
+    let object = match &pattern.object {
+        TermPattern::NamedNode(_) | TermPattern::Literal(_) => true,
+        TermPattern::Variable(v) => bound(v.as_str()),
+        _ => false,
+    };
+    Ok(ctx.graph_loop
+        && object
+        && matches!(&ctx.graph, super::GraphScope::Named(graphs) if graphs.len() == 1 && graphs[0] > 0)
+        && matches!(&pattern.subject, TermPattern::Variable(v) if !seed.contains_key(v.as_str()))
+        && matches!(&pattern.predicate, NamedNodePattern::NamedNode(_))
+        && !store.has_attachments()
+        && ctx.valid_at.is_none()
+        && ctx.as_of_tx.is_none()
+        && active_vge_index(store)?)
+}
+
+fn active_vge_index(store: &Store) -> Result<bool> {
+    Ok(index_sql(store, "idx_active_vge")?.as_deref()
+        == Some("createindexidx_active_vgeonfacts(v,g,e)whereop=1andvalid_toisnull"))
+}
+
 /// Choose a covering source for a current, object-bound local leaf.
 ///
 /// A request `graph` field reads one named graph as the default graph. That
@@ -152,10 +190,11 @@ pub(super) fn object_source(
     }
     if matches!(&ctx.graph, super::GraphScope::Default(_)) {
         // Partial (current-only) index: an as_of read keeps SQLite's choice.
-        let current = ctx.as_of_tx.is_none()
-            && index_sql(store, "idx_active_vge")?.as_deref()
-                == Some("createindexidx_active_vgeonfacts(v,g,e)whereop=1andvalid_toisnull");
+        let current = ctx.as_of_tx.is_none() && active_vge_index(store)?;
         return Ok(current.then_some("facts INDEXED BY idx_active_vge"));
+    }
+    if loop_object_leaf(store, ctx, pattern, seed)? {
+        return Ok(Some("facts INDEXED BY idx_active_vge"));
     }
     if index_sql(store, "idx_vaet")?.as_deref()
         != Some("createindexidx_vaetonfacts(v,a,e,valid_from)")

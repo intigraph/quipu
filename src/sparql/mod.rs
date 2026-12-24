@@ -16,6 +16,7 @@ pub mod dataset_plan;
 pub mod exists;
 pub mod filter;
 pub(crate) mod filter_drive;
+mod filter_in;
 mod filter_join;
 pub mod filter_pushdown;
 #[cfg(test)]
@@ -335,6 +336,14 @@ pub struct TemporalContext {
     /// (aegis-tl2q4j). Set only by a `Filter` directly over a BGP; `None` on
     /// every other path.
     pub string_narrows: Option<std::sync::Arc<Vec<string_pushdown::StringNarrow>>>,
+    /// The patterns being evaluated feed a `GROUP BY` or an aggregate, so no
+    /// answer exists until all of them have been read. A `GRAPH ?g` loop below
+    /// it may then refuse as soon as it provably cannot finish in time.
+    pub grouped: bool,
+    /// The current named graph is one step of a `GRAPH ?g` loop. A leaf that is
+    /// cheap for one graph but reads every graph's facts repeats that per step,
+    /// so leaves prefer an index that seeks the graph as well.
+    pub graph_loop: bool,
 }
 
 /// Execute a SPARQL query against the store (current state).

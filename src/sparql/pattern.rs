@@ -20,6 +20,7 @@ use super::{Bindings, GraphScope, TemporalContext};
 
 mod entry;
 mod graph_join;
+mod graph_pace;
 pub(super) mod graph_var;
 
 pub(crate) use entry::limit_pushdown_safe;
@@ -87,6 +88,10 @@ fn eval_pattern_seeded_inner(
         }
 
         GraphPattern::Filter { expr, inner } => {
+            // `?v IN (<a>, <b>)` over an unbound scan is one lookup per IRI.
+            if let Some(done) = super::filter_in::try_eval(store, pattern, ctx, seed)? {
+                return Ok(done);
+            }
             // aegis-o3l46b: seed `?v` from a top-level `FILTER(?v = <iri>)`.
             let pushed = super::filter_pushdown::seed_iri_equalities(store, expr, inner, seed)?;
             let inner_seed = pushed.as_ref().unwrap_or(seed);
@@ -316,7 +321,11 @@ fn eval_pattern_seeded_inner(
             {
                 return Ok(result);
             }
-            let (rows, _) = eval_pattern_seeded(store, inner, ctx, seed)?;
+            let input = TemporalContext {
+                grouped: true,
+                ..ctx.clone()
+            };
+            let (rows, _) = eval_pattern_seeded(store, inner, &input, seed)?;
             super::group::evaluate_within(store, rows, variables, aggregates, ctx)
         }
 
@@ -380,15 +389,18 @@ fn eval_pattern_seeded_inner(
                 if let Some(Value::Ref(bound)) = seed.get(&graph_var) {
                     candidates.retain(|graph| graph.name == *bound || graph.ids.contains(bound));
                 }
-                let mut rows = Vec::new();
-                let mut vars = Vec::new();
                 let has_path = super::path_budget::contains_path(inner);
                 super::path_budget::check_graphs(has_path, candidates.len())?;
-                for graph in candidates {
+                let mut pace = graph_pace::Pace::start(ctx, candidates.len());
+                let mut found = vec![(Vec::new(), Vec::new()); candidates.len()];
+                let mut produced = 0;
+                for at in graph_pace::order(candidates.len(), pace.is_some()) {
+                    let graph = &candidates[at];
                     let mut graph_seed = seed.clone();
                     graph_seed.insert(graph_var.clone(), Value::Ref(graph.name));
                     let mut graph_ctx = ctx.clone();
-                    graph_ctx.graph = GraphScope::Named(graph.ids);
+                    graph_ctx.graph = GraphScope::Named(graph.ids.clone());
+                    graph_ctx.graph_loop = true;
                     graph_ctx.graph_candidates = None;
                     if has_path && graph_ctx.path_steps.is_none() {
                         graph_ctx.path_steps = Some(Default::default());
@@ -407,13 +419,17 @@ fn eval_pattern_seeded_inner(
                             true
                         }
                     });
-                    rows.append(&mut graph_rows);
-                    for var in graph_vars {
-                        if !vars.contains(&var) {
-                            vars.push(var);
-                        }
+                    produced += graph_rows.len();
+                    found[at] = (graph_rows, graph_vars);
+                    // Each graph's rows are aggregate input that must be held.
+                    if ctx.grouped {
+                        super::pattern_util::check_eval_budget(ctx, 0, produced)?;
+                    }
+                    if let Some(pace) = &mut pace {
+                        pace.finished_graph()?;
                     }
                 }
+                let (rows, mut vars) = graph_pace::in_registry_order(found);
                 if !vars.contains(&graph_var) {
                     vars.push(graph_var);
                 }

@@ -571,7 +571,8 @@ fn query_error_exit_code(error: &quipu::Error) -> i32 {
     match error {
         quipu::Error::QueryTimeout { .. }
         | quipu::Error::RequestTimeout { .. }
-        | quipu::Error::QueryComplexity { .. } => 2,
+        | quipu::Error::QueryComplexity { .. }
+        | quipu::Error::GroupByOverBudget { .. } => 2,
         _ => 1,
     }
 }
