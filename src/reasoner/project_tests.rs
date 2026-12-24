@@ -58,7 +58,6 @@ fn world(tuples: &[(&str, Tuples)]) -> World {
             .iter()
             .map(|(p, t)| ((*p).to_string(), t.clone()))
             .collect(),
-        attr_ids: BTreeMap::new(),
         const_ids: BTreeMap::from([("c".to_string(), C)]),
     }
 }
