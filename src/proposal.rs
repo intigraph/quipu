@@ -274,6 +274,7 @@ impl Store {
         } else {
             let mut reused = None;
             if cfg!(feature = "shacl") && proposal.kind == ProposalKind::Shape {
+                self.refuse_unusable_rules(&proposal.target, &proposal.diff)?;
                 self.mapping_registry_change_unless(
                     crate::shape_mapping::RegistryKind::Shapes,
                     &proposal.target,

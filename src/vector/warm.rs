@@ -10,7 +10,7 @@ use crate::time::Stopwatch;
 use crate::{Result, Store};
 
 /// What [`Store::warm_vector_search`] left behind.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum VectorWarm {
     /// The shared copy is off, or another backend owns the vectors.
     Disabled,
@@ -28,6 +28,16 @@ pub enum VectorWarm {
         /// Time for the search that followed.
         search: Duration,
     },
+    /// The copy is loaded and searches will use it, but the search that
+    /// followed failed.
+    SearchFailed {
+        /// Current vectors in the copy.
+        rows: usize,
+        /// Time to build the copy, or to confirm one already current.
+        load: Duration,
+        /// Why the search failed.
+        error: String,
+    },
 }
 
 impl Store {
@@ -38,9 +48,13 @@ impl Store {
     /// current embedding. The copy belongs to the process, so any connection to
     /// the same database then uses it. It reads committed rows only.
     ///
+    /// The search names its mode. It has an embedding and no text, so it cannot
+    /// follow a configured `hybrid` or `keyword` default.
+    ///
     /// # Errors
-    /// Any read or search failure. The caller can still serve; searches then
-    /// build the copy themselves.
+    /// Any failure to load the copy. The caller can still serve; searches then
+    /// build the copy themselves. A failed search after a good load is
+    /// [`VectorWarm::SearchFailed`] instead.
     pub fn warm_vector_search(&self) -> Result<VectorWarm> {
         if !self.search_config().shared_vector_copy || !self.has_sqlite_vector_backend() {
             return Ok(VectorWarm::Disabled);
@@ -54,12 +68,21 @@ impl Store {
         };
         let load = load.elapsed();
         let search = Stopwatch::start();
-        crate::mcp::tools::search::single_search(self, &serde_json::json!({ "embedding": probe }))?;
-        Ok(VectorWarm::Ready {
-            rows,
-            load,
-            search: search.elapsed(),
-        })
+        let request = serde_json::json!({ "embedding": probe, "mode": "semantic" });
+        Ok(
+            match crate::mcp::tools::search::single_search(self, &request) {
+                Ok(_) => VectorWarm::Ready {
+                    rows,
+                    load,
+                    search: search.elapsed(),
+                },
+                Err(error) => VectorWarm::SearchFailed {
+                    rows,
+                    load,
+                    error: error.to_string(),
+                },
+            },
+        )
     }
 }
 
@@ -111,6 +134,40 @@ mod tests {
         assert_eq!(key(&ranked), key(&scanned));
     }
 
+    /// Every configured default mode must warm: the startup search has no query
+    /// text, which the keyword half of a hybrid search requires.
+    #[test]
+    fn warming_succeeds_under_every_configured_search_mode() {
+        for mode in ["auto", "semantic", "hybrid", "keyword"] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = file_store(&dir, 40);
+            let mut store = Store::open(&path).unwrap();
+            store.initialize_lexical_index().unwrap();
+            while !store.backfill_lexical_batch(100).unwrap().complete {}
+            // Reopening a store that had no index turned this off.
+            store.search_config_mut().keyword = true;
+            store.search_config_mut().mode = mode.into();
+            // One connection, so this thread's build counter sees every build.
+            store.search_config_mut().parallel = false;
+            let before = builds();
+            let warmed = store.warm_vector_search();
+            assert!(
+                matches!(warmed, Ok(VectorWarm::Ready { rows: 40, .. })),
+                "mode {mode}: {warmed:?}"
+            );
+            assert_eq!(builds() - before, 1, "mode {mode}");
+            // The first real request, under the same configuration.
+            let mut request = serde_json::json!({ "query": "warm" });
+            if mode != "keyword" {
+                request["embedding"] = serde_json::json!([1.0, 2.0, 0.5]);
+            }
+            let first = crate::mcp::tools::search::tool_search(&store, &request).unwrap();
+            let ranking = if mode == "auto" { "hybrid" } else { mode };
+            assert_eq!(first["ranking"], ranking, "warming changed the mode");
+            assert_eq!(builds() - before, 1, "mode {mode}: the copy was rebuilt");
+        }
+    }
+
     #[test]
     fn a_store_the_copy_cannot_serve_says_so() {
         let dir = tempfile::tempdir().unwrap();
@@ -124,6 +181,27 @@ mod tests {
         assert_eq!(store.warm_vector_search().unwrap(), VectorWarm::Unavailable);
         store.search_config_mut().shared_vector_copy = false;
         assert_eq!(store.warm_vector_search().unwrap(), VectorWarm::Disabled);
+    }
+
+    #[test]
+    fn a_failed_search_after_a_good_load_still_reports_the_load() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = file_store(&dir, 40);
+        let mut store = Store::open(&path).unwrap();
+        // Out of range, so every search is refused; loading does not read it.
+        store.search_config_mut().alpha = 2.0;
+        let before = builds();
+        let warmed = store.warm_vector_search().unwrap();
+        assert!(
+            matches!(&warmed, VectorWarm::SearchFailed { rows: 40, error, .. } if error.contains("alpha")),
+            "{warmed:?}"
+        );
+        store.search_config_mut().alpha = 0.5;
+        assert!(matches!(
+            store.warm_vector_search().unwrap(),
+            VectorWarm::Ready { rows: 40, .. }
+        ));
+        assert_eq!(builds() - before, 1, "the loaded copy was kept");
     }
 
     #[test]

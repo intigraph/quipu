@@ -4652,12 +4652,14 @@ fn a_fresh_graph_does_not_mask_a_stale_one() {
             base_newest: Some("2026-09-05T10:00:00Z".into()),
             companion_newest: Some("2026-09-05T10:00:00Z".into()),
             lag_seconds: Some(0),
+            pending_rules: Vec::new(),
         },
         GraphLag {
             graph: "http://ex/b".into(),
             base_newest: Some("2026-09-05T09:00:00Z".into()),
             companion_newest: Some("2026-09-05T08:00:00Z".into()),
             lag_seconds: Some(3600),
+            pending_rules: Vec::new(),
         },
     ];
     let mut out = serde_json::json!({});
@@ -4692,12 +4694,14 @@ fn an_unmeasurable_lag_is_null_and_never_zero() {
             base_newest: Some("2026-09-05T10:00:00Z".into()),
             companion_newest: Some("2026-09-05T10:00:00Z".into()),
             lag_seconds: Some(0),
+            pending_rules: Vec::new(),
         },
         GraphLag {
             graph: "http://ex/unparseable".into(),
             base_newest: Some("whenever".into()),
             companion_newest: Some("2026-09-05T08:00:00Z".into()),
             lag_seconds: None,
+            pending_rules: Vec::new(),
         },
     ];
     let mut out = serde_json::json!({});

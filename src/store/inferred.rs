@@ -133,6 +133,32 @@ impl Store {
         Ok(companion_iri_for(&self.resolve(g)?))
     }
 
+    /// The premise graph whose closure a graph belongs to: itself, or for a
+    /// companion the graph it was derived from.
+    ///
+    /// An engine write to a companion changes the same logical closure as a write
+    /// to its premise graph. Treating the companion as a fresh premise would create
+    /// an inferred-of-inferred plane and mistake ordinary rule output for promoted
+    /// facts during demotion reconciliation.
+    pub(crate) fn premise_graph_of(&self, graph: i64) -> Result<i64> {
+        if graph == crate::schema::ROOT_GRAPH {
+            return Ok(graph);
+        }
+        let iri = self.resolve(graph)?;
+        if !is_inferred_graph_iri(&iri) {
+            return Ok(graph);
+        }
+        let premise = iri
+            .strip_suffix(INFERRED_SUFFIX)
+            .or_else(|| iri.strip_suffix("-inferred"))
+            .ok_or_else(|| Error::Store("inferred graph has no premise suffix".into()))?;
+        if premise == crate::schema::ROOT_GRAPH_IRI {
+            return Ok(crate::schema::ROOT_GRAPH);
+        }
+        self.lookup(premise)?
+            .ok_or_else(|| Error::Store("inferred graph has no existing premise graph".into()))
+    }
+
     /// Intern (and, on first use, tag) the companion inferred graph for `g`.
     ///
     /// First use writes the graph-level `core:sourceKind "inferred"` tag so

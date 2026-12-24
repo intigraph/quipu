@@ -276,7 +276,15 @@ for up to 30 seconds, within their own request budget, and do not start a
 second scan of the same rows. A failed load is logged and does not stop the
 server; the first search retries it. An empty store has nothing to load and
 waits for nothing. The log reports the row count, the load time and the time of
-that first search.
+that first search:
+
+```text
+vector copy: loaded N vectors in X ms, first search Y ms
+```
+
+The startup search is always semantic, whatever `search.mode` is set to, because
+it has an embedding and no query text. If only that search fails, the log says
+that the vectors loaded and that the test search failed. The copy is still used.
 
 Until the listener opens, connections are refused for every route, not only
 search. The default is short because a deployment's health check may allow only

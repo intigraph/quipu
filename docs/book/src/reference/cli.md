@@ -177,6 +177,12 @@ quipu shapes remove person-shape --db my.db
 
 Loaded shapes automatically validate all future writes.
 
+A shape file may also hold Datalog rules. `load` refuses a file with a rule that
+cannot run and leaves the stored sets as they were. Loading a rule derives from
+the facts already in the store, and `remove` withdraws what only the removed
+rules derived; both print the counts. See the
+[reasoner reference](reasoner.md).
+
 ### `quipu validate`
 
 Dry-run SHACL validation without writing.

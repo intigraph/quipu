@@ -522,6 +522,11 @@ pub trait TransactObserver: Send + Sync {
     /// to persist derived facts. Must skip its own output via
     /// `delta.source` to avoid infinite recursion.
     fn after_commit(&self, store: &mut Store, delta: &Delta) -> crate::error::Result<()>;
+
+    /// Fixed name this observer's cost is logged under. Never data.
+    fn name(&self) -> &'static str {
+        "other"
+    }
 }
 
 /// A write-side assertion or retraction within a transaction.

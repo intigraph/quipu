@@ -100,7 +100,7 @@ kani harness="":
 # Focused shard diagnostics controls and an explicit offline scale probe.
 search-phases command="test":
     @case "{{command}}" in \
-        test) cargo test --lib search_parallel::tests::phases && cargo test --lib search_trace::tests ;; \
+        test) cargo test --lib search_parallel::tests::phases && cargo test --lib search_trace:: ;; \
         bench) cargo test --lib large_records_phase_probe -- --ignored --nocapture ;; \
         *) echo 'Use: just search-phases test|bench' >&2; exit 2 ;; \
     esac
@@ -455,7 +455,8 @@ mcp action="test":
 
 # Judged search evaluation; test is offline and CI-runnable.
 search-eval cmd="test" *args="":
-    @if [ "{{cmd}}" = "test" ]; then python3 scripts/test_search_eval.py; \
+    @if [ "{{cmd}}" = "test" ]; then python3 scripts/test_search_eval.py && python3 -B scripts/test_fixed_set_trial.py; \
+    elif [ "{{cmd}}" = "fixed-set" ]; then python3 scripts/fixed_set_trial.py {{args}}; \
     elif [ "{{cmd}}" = "run" ]; then python3 scripts/search-eval.py {{args}}; \
     elif [ "{{cmd}}" = "agents" ]; then cargo test --lib agent_search_tests -- --include-ignored --nocapture; \
     elif [ "{{cmd}}" = "admission" ]; then \

@@ -20,6 +20,9 @@ mod import_two_phase_tests;
 mod point_read_tests;
 #[path = "search_keyword_tests.rs"]
 mod search_keyword_tests;
+#[cfg(unix)]
+#[path = "search_partial_coverage_tests.rs"]
+mod search_partial_coverage_tests;
 #[path = "search_structured_tests.rs"]
 mod search_structured_tests;
 

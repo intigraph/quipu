@@ -108,6 +108,32 @@ pub fn cmd_retract(args: &[String], db_path: &str) {
     }
 }
 
+/// The usable stored rules, before a shape set changes.
+fn stored_rules(store: &quipu::Store) -> quipu::reasoner::RuleSet {
+    store.stored_rules().map_or_else(
+        |_| quipu::reasoner::RuleSet::empty(store.base_ns()),
+        |checked| checked.ruleset,
+    )
+}
+
+/// Derive for the rules a shape set brought and withdraw for those it took.
+fn settle_rules(store: &mut quipu::Store, before: &quipu::reasoner::RuleSet) {
+    match quipu::reasoner::settle::settle_stored(store, before) {
+        Ok(done) => {
+            if done.asserted + done.retracted > 0 {
+                println!(
+                    "rules: asserted {}, retracted {} derived fact(s)",
+                    done.asserted, done.retracted
+                );
+            }
+            for (graph, error) in &done.unfinished {
+                eprintln!("warning: derivations in <{graph}> are incomplete: {error}");
+            }
+        }
+        Err(e) => eprintln!("warning: the shape set changed but its rules are not settled: {e}"),
+    }
+}
+
 pub fn cmd_shapes(args: &[String], db_path: &str) {
     let action = args.get(2).map_or("list", std::string::String::as_str);
 
@@ -142,8 +168,12 @@ pub fn cmd_shapes(args: &[String], db_path: &str) {
                 "turtle": turtle,
                 "timestamp": chrono_now(),
             });
+            let before = stored_rules(&store);
             match quipu::tool_shapes(&mut store, &input) {
-                Ok(_) => println!("loaded shape graph \"{name}\" from {file_path}"),
+                Ok(_) => {
+                    println!("loaded shape graph \"{name}\" from {file_path}");
+                    settle_rules(&mut store, &before);
+                }
                 Err(e) => {
                     eprintln!("error loading shapes: {e}");
                     std::process::exit(1);
@@ -159,10 +189,12 @@ pub fn cmd_shapes(args: &[String], db_path: &str) {
                 }
             };
             let input = serde_json::json!({ "action": "remove", "name": name });
+            let before = stored_rules(&store);
             match quipu::tool_shapes(&mut store, &input) {
                 Ok(result) => {
                     if result["found"].as_bool().unwrap_or(false) {
                         println!("removed shape graph \"{name}\"");
+                        settle_rules(&mut store, &before);
                     } else {
                         println!("shape graph \"{name}\" not found");
                     }
