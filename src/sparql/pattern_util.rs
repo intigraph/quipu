@@ -190,13 +190,9 @@ pub fn join_rows(
     // a BGP hash join, those rows must still match every left operand.
     if left.len() >= 64
         && right.len() >= 64
-        && let Some(key) = left[0].keys().find(|key| {
-            !matches!(key.as_str(), "_provider" | "_trust" | "_freshness")
-                && matches!(left[0].get(*key), Some(Value::Ref(_)))
-                && matches!(right[0].get(*key), Some(Value::Ref(_)))
-        })
+        && let Some(key) = super::join_key::JoinKey::choose(left, right, ctx)?
     {
-        return probe_references(left, right, key, ctx);
+        return probe_references(left, right, &key, ctx);
     }
     let mut results = Vec::new();
     let mut i = 0usize;
@@ -209,6 +205,7 @@ pub fn join_rows(
             }
         }
     }
+    super::profile::choice("join_nested_pairs", i, Some(results.len()));
     Ok(results)
 }
 
@@ -217,16 +214,16 @@ pub fn join_rows(
 fn probe_references(
     left: &[Bindings],
     right: &[Bindings],
-    key: &str,
+    key: &super::join_key::JoinKey<'_>,
     ctx: &TemporalContext,
 ) -> Result<Vec<Bindings>> {
-    let mut buckets = std::collections::HashMap::<i64, Vec<usize>>::new();
+    let mut buckets = std::collections::HashMap::<u64, Vec<usize>>::new();
     let mut unbound = Vec::new();
     for (pos, row) in right.iter().enumerate() {
         check_eval_budget(ctx, pos, 0)?;
-        match row.get(key) {
-            Some(Value::Ref(id)) => buckets.entry(*id).or_default().push(pos),
-            _ => unbound.push(pos),
+        match key.bucket(row) {
+            Some(bucket) => buckets.entry(bucket).or_default().push(pos),
+            None => unbound.push(pos),
         }
     }
     let mut out = Vec::new();
@@ -241,9 +238,9 @@ fn probe_references(
             }
             Ok(())
         };
-        if let Some(Value::Ref(id)) = l.get(key) {
+        if let Some(bucket) = key.bucket(l) {
             let mut other = unbound.iter().copied().peekable();
-            if let Some(matches) = buckets.get(id) {
+            if let Some(matches) = buckets.get(&bucket) {
                 for &pos in matches {
                     while let Some(j) = other.next_if(|j| *j < pos) {
                         emit(j)?;
@@ -261,6 +258,7 @@ fn probe_references(
         }
     }
     check_eval_budget(ctx, probes, out.len())?;
+    super::profile::choice("join_keyed_pairs", probes, Some(out.len()));
     Ok(out)
 }
 
