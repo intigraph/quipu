@@ -115,6 +115,12 @@ class LatencyWindows(unittest.TestCase):
         slow(self.document, "legacy", 191)
         self.assertEqual(windows.validate(self.document)["status"], "pass")
 
+    def test_tie_on_a_flat_bucket_uses_the_lower_edge(self):
+        fast = {edge: 0 for edge in windows.EDGES[:5]}
+        set_counts(self.document["legacy"][3], **fast, **{"0.75": 190, "1": 190})
+        self.assertEqual(windows.p95(list(self.document["legacy"][3]["buckets"].values())), 0.75)
+        self.assertEqual(windows.validate(self.document)["status"], "pass")
+
     def test_partial_windows_report_no_quantiles(self):
         self.document["legacy"][7] = None
         self.assertIsNone(windows.validate(self.document)["p95_seconds"])
