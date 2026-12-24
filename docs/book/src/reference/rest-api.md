@@ -2127,15 +2127,50 @@ curl -s localhost:3030/shapes -X POST \
   -d '{"action": "remove", "name": "person"}'
 ```
 
-Rule Turtle (`a rule:Rule` subjects) may be stored alongside SHACL shapes. In a
-server built with the `reactive-reasoner` feature (part of `full`) and running a
-reactive reasoner, a successful load or remove also **hot-reloads the reasoner's
-ruleset** — rules take effect on the next write, no restart (before 2026-08-27
-the ruleset was a startup snapshot). The reload reparses the combined stored
-shapes; if they fail to parse, the request still succeeds (the shapes are
-committed), the reasoner keeps its previous ruleset, and the server logs
-`reactive reasoner NOT reloaded`. A 200 is therefore not proof that new rules
-are live.
+Rule Turtle (`a rule:Rule` subjects) may be stored alongside SHACL shapes.
+
+**A load is checked before it is stored.** A set with a rule the reasoner cannot
+run (a syntax error, a string constant, an atom without exactly two arguments,
+unsafe negation, or a negation cycle, alone or with the rules already stored)
+returns 400 with every fault by rule id, and the stored sets stay as they were.
+A set that was already bad does not block another one.
+
+**A load or remove takes effect at once**, in a server built with the
+`reactive-reasoner` feature (part of `full`) that is not a follower. The next
+write derives under the new rules, and the facts already stored are settled
+before the answer is sent:
+
+- a new or changed rule derives from the existing facts, in every graph that
+  holds a premise of it;
+- a removed rule's derivations are withdrawn. A fact that another rule or OWL
+  also derived stays;
+- rules that read either are evaluated again.
+
+An answer that involves rules has a `rules` object:
+
+```json
+{"action": "loaded", "name": "infra",
+ "rules": {"live": 3, "asserted": 120, "retracted": 0,
+           "rejected": [], "unfinished": []}}
+```
+
+`rejected` names each stored rule that is not live, with its error. Only a rule
+stored before loads were checked, or brought by a route that does not check, can
+be there. The server also names it in its log at startup and after each load; it
+does not stop the other rules. `unfinished` names each graph whose derivations
+are incomplete, with the reason. If the rules could not be put in force at all,
+`rules` holds only `error`.
+
+Other writers are not blocked while a large rule is settled: rules are
+evaluated on a read connection, and the result is written at most 1,000 facts
+at a time. Until a graph is complete, its companion graph carries
+`<http://quipu.local/graph#derivationPending> "<rule id>"`, and a query with
+`entailment` reports `worstLagSeconds: null` and the `pendingRules` of that
+graph. A restart finishes an interrupted settlement, and so does
+`POST /reason` for its graph.
+
+An accepted shape proposal (`POST /proposal/accept`) is checked and settled in
+the same way.
 
 ### `POST /reason`
 
@@ -2156,10 +2191,17 @@ Body fields, all optional: `rules` (inline rule Turtle; absent, the stored
 combined shapes are used), `prefix` (default IRI prefix for unqualified
 predicate names; defaults to the store's `base_ns`), `graph` (a named-graph IRI
 for premises, default ROOT, with results in its companion), `timestamp`
-(valid-from for derived facts; defaults to now). The request fails with an
-error when there are no rules (none inline and none stored), when the rules fail
-to parse or contain no `a rule:Rule` subject, or when `graph` names an unknown
-graph.
+(valid-from for derived facts; defaults to now).
+
+A rule that cannot run does not stop the others. The response lists it in
+`rejected` with its error, together with any rule that negates what it should
+have derived. The request fails with an error when no rule is left to run, when
+the rules are not valid Turtle, or when `graph` names an unknown graph.
+
+`withdraw`, sent alone, takes a list of ids of rules that are **no longer
+stored** and withdraws what they derived from every graph. Use it for rules that
+were run inline, or removed before removal did this by itself. An id that is
+still stored is refused.
 
 ```bash
 # Evaluate the rules already loaded via /shapes, against ROOT
@@ -2176,7 +2218,12 @@ curl -s localhost:3030/reason -X POST \
   }'
 # With one matching premise and no prior derivation
 # {"rules":1,"strata_run":1,"asserted":1,"retracted":0,
-#  "per_rule":[{"rule":"R1","asserted":1}]}
+#  "per_rule":[{"rule":"R1","asserted":1}],"rejected":[]}
+
+# Withdraw what that inline rule derived
+curl -s localhost:3030/reason -X POST \
+  -H "Content-Type: application/json" -d '{"withdraw": ["R1"]}'
+# {"asserted":0,"retracted":1,"unfinished":[]}
 ```
 
 The Turtle declaration binds `rule:` for the rule document. The JSON `prefix`
@@ -3863,6 +3910,41 @@ held, and SHACL write-gate phase timings. Separately, explicit writer-lock
 holds are counted by `quipu_writer_lock_held_seconds_total` and
 `quipu_writer_lock_acquisitions_total{endpoint,client}`, which exclude
 acquisition wait, pooled reads and post-unlock work.
+
+Servers with the reactive reasoner time their post-commit observers on every
+write route, `/episode` included:
+
+- `quipu_reactive_reasoner_seconds` is a histogram of Datalog reasoner time;
+- `quipu_reactive_owl_seconds` is the same for reactive OWL materialization;
+- `quipu_reactive_rule_wakes_total{rule}` counts how often a write selected a
+  rule for re-evaluation;
+- `quipu_reactive_rule_skips_total{rule}` counts wakes that could derive
+  nothing: the head names an IRI the store has never seen, the rule has an
+  unsupported shape, or an earlier rule failed first;
+- `quipu_reactive_rule_failures_total{rule}` counts wakes that returned an error.
+
+Each observation covers one committed transaction, and a request can commit
+several. An observer's own writes notify the observers again; that time counts
+for the nested observer only, so the two histograms can be added. The histograms
+have no labels. The counters have `rule` only, with at most 64 values: a rule id
+that is not 1 to 64 letters, digits, `.`, `_` or `-` (for example an IRI, which
+is the default when `rule:id` is absent), and every id past the limit, count as
+`other`. Loaded rules export zeros before their first wake.
+
+This query is the number of writes in ten minutes whose reasoner time was above
+100 ms, and alerts when compared with `> 0`:
+
+```promql
+sum(increase(quipu_reactive_reasoner_seconds_count[10m]))
+  - sum(increase(quipu_reactive_reasoner_seconds_bucket{le="0.1"}[10m]))
+```
+
+The `write_observation_end`, `write_observation` and `update_observation` log
+lines carry the same split for their request in an `observers` object, keyed by
+`datalog` and `owl`: `elapsed_ms`, `asserted`, `retracted`, `rules_woken`,
+`rules_skipped` and `rules_failed`. A graph-routed update has no observers and
+no such field. `scripts/reactive-observer-log.py` reads a server log on stdin
+and prints percentiles for the `hooks` stage and for each observer.
 
 For write-side traffic, `quipu_http_agent_write_requests_total{client,agent,endpoint}`
 counts each completed or cancelled request to `/episode`, `/knot` or `/update`

@@ -204,6 +204,8 @@ pub fn tool_shapes(store: &mut Store, input: &JsonValue) -> Result<JsonValue> {
             #[cfg(feature = "shacl")]
             crate::shacl::validate_shapes(turtle, "@prefix ex: <http://example.org/> .\n")?;
 
+            store.refuse_unusable_rules(name, turtle)?;
+
             store.load_shapes(name, turtle, timestamp)?;
             Ok(serde_json::json!({
                 "action": "loaded",

@@ -14,60 +14,44 @@ use serde_json::{Value as JsonValue, json};
 use super::SharedStore;
 use super::base::{AppError, blocking};
 
-/// `POST /shapes` — load/remove shapes, then refresh the reactive ruleset.
+/// `POST /shapes` — load/remove shapes, then put the stored rules in force.
 ///
-/// The body/behaviour of the shapes tool is unchanged (`quipu::tool_shapes`,
-/// formerly registered through `rw_handler!`); this hand-written version adds
-/// one step: after a successful write it re-reads the combined shapes and
-/// swaps them into the registered [`quipu::ReactiveReasoner`], so a rule
-/// loaded here derives on the very next write, no restart.
+/// A set with an unusable rule is refused by the tool before it is stored.
+/// After a successful load or remove the registered
+/// [`quipu::ReactiveReasoner`] takes the new rules in the same writer turn, so
+/// the very next write derives under them, and the facts already in the store
+/// are settled before the answer goes out (see `rule_settlement`).
 pub(crate) async fn shapes(
     State(s): State<SharedStore>,
     axum::Json(i): axum::Json<JsonValue>,
 ) -> Result<axum::Json<JsonValue>, AppError> {
     blocking(move || {
-        let (out, work) = {
+        #[cfg(feature = "reactive-reasoner")]
+        let writes = matches!(
+            i.get("action").and_then(JsonValue::as_str),
+            Some("load" | "remove")
+        );
+        #[cfg(feature = "reactive-reasoner")]
+        let mut swapped = None;
+        #[cfg_attr(not(feature = "reactive-reasoner"), allow(unused_mut))]
+        let (mut out, work) = {
             let mut st = s.lock();
             // Registry changes and dependent mapping flags settle through the
             // mutable writer, before any post-commit observer runs.
             let out = quipu::tool_shapes(&mut st, &i)?;
+            #[cfg(feature = "reactive-reasoner")]
+            if writes && let Some(reasoner) = &s.reasoner {
+                swapped = Some(rule_settlement::swap(&st, reasoner));
+            }
             (out, st.take_deferred_embed())
         };
         if let Some(work) = work {
             super::tools::finish_deferred_embed(&s, &work)?;
         }
-
-        // Refresh the live ruleset. A parse failure must not fail the request
-        // — the shapes themselves committed — but it must not pass unremarked
-        // either: a reasoner silently running yesterday's rules is the exact
-        // inertness this route exists to end.
         #[cfg(feature = "reactive-reasoner")]
-        if let Some(reasoner) = &s.reasoner {
-            let (combined, prefix) = {
-                let store = s.lock();
-                (store.get_combined_shapes(), store.base_ns().to_string())
-            };
-            match combined {
-                Ok(Some(ttl)) => match quipu::reasoner::parse_rules(&ttl, Some(&prefix)) {
-                    Ok(ruleset) => {
-                        let n = ruleset.len();
-                        reasoner.reload(ruleset);
-                        eprintln!("reactive reasoner reloaded — {n} Datalog rule(s) live");
-                    }
-                    Err(e) => {
-                        eprintln!("reactive reasoner NOT reloaded — rules failed to parse: {e}");
-                    }
-                },
-                Ok(None) => {
-                    reasoner.reload(quipu::reasoner::RuleSet::empty(&prefix));
-                    eprintln!("reactive reasoner reloaded — no shapes stored, ruleset now empty");
-                }
-                Err(e) => {
-                    eprintln!("reactive reasoner NOT reloaded — could not read shapes: {e}");
-                }
-            }
+        if let Some(swapped) = swapped {
+            rule_settlement::finish(&s, swapped, &mut out);
         }
-
         Ok(axum::Json(super::input_fields::annotate(
             "quipu_shapes",
             &i,
@@ -75,6 +59,30 @@ pub(crate) async fn shapes(
         )))
     })
     .await
+}
+
+/// `POST /proposal/accept` — an accepted shape proposal stores a shape set
+/// like `/shapes` does, so its rules take effect in the same way.
+pub(crate) async fn accept_proposal(
+    State(s): State<SharedStore>,
+    headers: axum::http::HeaderMap,
+    matched: Option<axum::extract::MatchedPath>,
+    input: axum::Json<JsonValue>,
+) -> Result<axum::Json<JsonValue>, AppError> {
+    let accepted = super::tools::accept_proposal(State(s.clone()), headers, matched, input).await?;
+    #[cfg(feature = "reactive-reasoner")]
+    if s.reasoner.is_some() {
+        return blocking(move || {
+            let axum::Json(mut out) = accepted;
+            if let Some(reasoner) = &s.reasoner {
+                let swapped = rule_settlement::swap(&s.lock(), reasoner);
+                rule_settlement::finish(&s, swapped, &mut out);
+            }
+            Ok(axum::Json(out))
+        })
+        .await;
+    }
+    Ok(accepted)
 }
 
 /// `POST /explain` — walk a fact's derivation chain (quipu-923, gap G8).
@@ -137,66 +145,97 @@ pub(crate) async fn explain(
 ///   scoped to it (`evaluate_in_graph`). Absent means ROOT.
 /// - `timestamp` (optional): valid-from for the derived facts; defaults to now.
 ///
-/// Response reports rules run, strata, asserted/retracted counts, and the
-/// per-rule delta — the same numbers `quipu reason` prints.
+/// - `withdraw` (optional, alone): ids of rules that are no longer stored.
+///   Nothing is evaluated for them; what they derived is withdrawn from every
+///   graph, as removing them through `/shapes` would have done.
+///
+/// Response reports rules run, strata, asserted/retracted counts, the per-rule
+/// delta — the same numbers `quipu reason` prints — and `rejected`: the rules
+/// that did not run, each with its error. Only a request with no usable rule at
+/// all is refused.
 pub(crate) async fn reason(
     State(s): State<SharedStore>,
     axum::Json(i): axum::Json<JsonValue>,
 ) -> Result<axum::Json<JsonValue>, AppError> {
     blocking(move || {
-        let mut st = s.lock();
-        let ttl = match i.get("rules").and_then(JsonValue::as_str) {
-            Some(r) => r.to_string(),
-            None => st.get_combined_shapes()?.ok_or_else(|| {
-                quipu::Error::InvalidValue(
-                    "no rules: pass `rules` (Turtle) or load rules via POST /shapes first".into(),
-                )
-            })?,
+        let out = match i.get("withdraw") {
+            Some(ids) => rule_settlement::withdraw(&s, &i, ids)?,
+            None => evaluate(&s, &i)?,
         };
-        let prefix = i
-            .get("prefix")
-            .and_then(JsonValue::as_str)
-            .or(Some(st.base_ns()));
-        let ruleset = quipu::reasoner::parse_rules(&ttl, prefix)
-            .map_err(|e| quipu::Error::InvalidValue(format!("rules failed to parse: {e}")))?;
-        if ruleset.is_empty() {
-            return Err(quipu::Error::InvalidValue(
-                "no `a rule:Rule` subjects found in the rules".into(),
-            )
-            .into());
-        }
-
-        let timestamp = i
-            .get("timestamp")
-            .and_then(JsonValue::as_str)
-            .map_or_else(quipu::time::now_iso, str::to_string);
-
-        let report = match i.get("graph").and_then(JsonValue::as_str) {
-            Some(graph_iri) => {
-                let g = st.lookup(graph_iri)?.ok_or_else(|| {
-                    quipu::Error::InvalidValue(format!("unknown graph <{graph_iri}>"))
-                })?;
-                quipu::reasoner::evaluate_in_graph(&mut st, &ruleset, &timestamp, g)
-            }
-            None => quipu::reasoner::evaluate(&mut st, &ruleset, &timestamp),
-        }
-        .map_err(|e| quipu::Error::Store(format!("reasoner error: {e}")))?;
-
         Ok(axum::Json(super::input_fields::annotate(
             "quipu_reason",
             &i,
-            json!({
-                "rules": ruleset.len(),
-                "strata_run": report.strata_run,
-                "asserted": report.asserted,
-                "retracted": report.retracted,
-                "per_rule": report
-                    .per_rule
-                    .iter()
-                    .map(|(id, n)| json!({"rule": id, "asserted": n}))
-                    .collect::<Vec<_>>(),
-            }),
+            out,
         )))
     })
     .await
 }
+
+fn evaluate(s: &SharedStore, i: &JsonValue) -> Result<JsonValue, AppError> {
+    let mut st = s.lock();
+    let inline = i.get("rules").and_then(JsonValue::as_str);
+    let ttl = match inline {
+        Some(r) => r.to_string(),
+        None => st.get_combined_shapes()?.ok_or_else(|| {
+            quipu::Error::InvalidValue(
+                "no rules: pass `rules` (Turtle) or load rules via POST /shapes first".into(),
+            )
+        })?,
+    };
+    let prefix = i
+        .get("prefix")
+        .and_then(JsonValue::as_str)
+        .or(Some(st.base_ns()));
+    let checked = quipu::reasoner::check_rules(&ttl, prefix)
+        .map_err(|e| quipu::Error::InvalidValue(format!("rules failed to parse: {e}")))?;
+    let ruleset = checked.ruleset;
+    if ruleset.is_empty() {
+        let faults: Vec<_> = checked.rejected.iter().map(ToString::to_string).collect();
+        return Err(quipu::Error::InvalidValue(if faults.is_empty() {
+            "no `a rule:Rule` subjects found in the rules".into()
+        } else {
+            format!("no usable rule: {}", faults.join("; "))
+        })
+        .into());
+    }
+
+    let timestamp = i
+        .get("timestamp")
+        .and_then(JsonValue::as_str)
+        .map_or_else(quipu::time::now_iso, str::to_string);
+    let graph = match i.get("graph").and_then(JsonValue::as_str) {
+        Some(graph_iri) => st
+            .lookup(graph_iri)?
+            .ok_or_else(|| quipu::Error::InvalidValue(format!("unknown graph <{graph_iri}>")))?,
+        None => quipu::schema::ROOT_GRAPH,
+    };
+    st.intern_rule_heads(&ruleset)?;
+    let report = quipu::reasoner::evaluate_in_graph(&mut st, &ruleset, &timestamp, graph)
+        .map_err(|e| quipu::Error::Store(format!("reasoner error: {e}")))?;
+    if inline.is_none() {
+        // Every stored rule just ran here, so nothing is pending any more.
+        st.clear_pending_derivations(graph)?;
+    }
+
+    Ok(json!({
+        "rules": ruleset.len(),
+        "strata_run": report.strata_run,
+        "asserted": report.asserted,
+        "retracted": report.retracted,
+        "per_rule": report
+            .per_rule
+            .iter()
+            .map(|(id, n)| json!({"rule": id, "asserted": n}))
+            .collect::<Vec<_>>(),
+        "rejected": rule_settlement::rejected_json(&checked.rejected),
+    }))
+}
+
+#[path = "rule_settlement.rs"]
+mod rule_settlement;
+#[cfg(feature = "reactive-reasoner")]
+pub(crate) use rule_settlement::{register_reasoner, resume};
+
+#[cfg(all(test, feature = "reactive-reasoner"))]
+#[path = "rule_lifecycle_tests.rs"]
+mod rule_lifecycle_tests;

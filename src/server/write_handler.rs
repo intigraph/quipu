@@ -30,16 +30,22 @@ macro_rules! rw_handler {
                     let acquired = std::time::Instant::now();
                     // A refused signed write stops here, before a tool that
                     // mutates outside a transaction can act (aegis-bys8d1).
-                    let (out, profile) = st.observe_poststate(|st| {
-                        quipu::transaction_auth::refuse_if_refused()
-                            .map_err(AppError::from)
-                            .and_then(|()| {
-                                super::update::writer_targets::tool(st, &endpoint, &i, |st, i| {
-                                    $tool(st, i)
-                                })
-                                .map_err(AppError::from)
+                    let ((out, profile), observers) =
+                        quipu::write_observation::observers::collect(|| {
+                            st.observe_poststate(|st| {
+                                quipu::transaction_auth::refuse_if_refused()
+                                    .map_err(AppError::from)
+                                    .and_then(|()| {
+                                        super::update::writer_targets::tool(
+                                            st,
+                                            &endpoint,
+                                            &i,
+                                            |st, i| $tool(st, i),
+                                        )
+                                        .map_err(AppError::from)
+                                    })
                             })
-                    });
+                        });
                     // While the guard is alive, so `held` is the lock interval
                     // (aegis-wlf0: writes recorded no store time before).
                     observe_write(
@@ -49,7 +55,7 @@ macro_rules! rw_handler {
                         wait,
                         acquired,
                         out.is_ok(),
-                        profile,
+                        (profile, &observers),
                     );
                     // Reconcile every connection before any becomes available,
                     // including after a failed thaw that remounted its pack.

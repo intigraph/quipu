@@ -10,6 +10,8 @@ use std::sync::{
 };
 use std::time::Instant;
 
+pub mod observers;
+
 /// Closed observation paths; caller-controlled strings are never logged.
 #[derive(Clone, Copy, Debug)]
 pub enum Path {
@@ -67,6 +69,7 @@ struct Inner {
     started: Instant,
     durations: Mutex<BTreeMap<&'static str, f64>>,
     page: Mutex<Option<serde_json::Value>>,
+    observers: Mutex<observers::Costs>,
 }
 thread_local! { static CURRENT: RefCell<Option<Observation>> = const { RefCell::new(None) }; }
 static NEXT: AtomicU64 = AtomicU64::new(1);
@@ -82,7 +85,28 @@ impl Observation {
             started: Instant::now(),
             durations: Mutex::new(BTreeMap::new()),
             page: Mutex::new(None),
+            observers: Mutex::new(observers::Costs::default()),
         }))
+    }
+    /// Add the observer costs of one committed write inside this observation.
+    fn add_observers(&self, costs: &observers::Costs) {
+        self.0
+            .observers
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .merge(costs);
+    }
+    /// The closing record alone carries `observers`: costs settle per write, so
+    /// an earlier stage line could only show part of them.
+    fn end_record(&self, outcome: &str) -> serde_json::Value {
+        let mut record = self.record("write_observation_end", None, outcome);
+        record["observers"] = self
+            .0
+            .observers
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .to_json();
+        record
     }
     fn record(&self, event: &str, stage: Option<Stage>, outcome: &str) -> serde_json::Value {
         serde_json::json!({"event": event, "observation_id": self.0.id,
@@ -168,11 +192,7 @@ impl Completion {
 }
 impl Drop for Completion {
     fn drop(&mut self) {
-        eprintln!(
-            "{}",
-            self.observation
-                .record("write_observation_end", None, self.outcome)
-        );
+        eprintln!("{}", self.observation.end_record(self.outcome));
     }
 }
 /// Error-safe stage timer. An unfinished scope is explicitly interrupted.

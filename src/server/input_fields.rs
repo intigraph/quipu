@@ -34,7 +34,10 @@ pub(crate) const HTTP_ONLY_FIELDS: &[(&str, &[&str])] = &[
             "batch_window_s",
         ],
     ),
-    ("quipu_reason", &["rules", "prefix", "graph", "timestamp"]),
+    (
+        "quipu_reason",
+        &["rules", "prefix", "graph", "timestamp", "withdraw"],
+    ),
 ];
 
 fn schemas() -> &'static BTreeMap<String, BTreeSet<String>> {

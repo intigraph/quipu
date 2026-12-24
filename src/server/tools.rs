@@ -51,7 +51,8 @@ macro_rules! ro_handler {
 
 /// Record one locked write's store time and post-state SHACL profile
 /// (aegis-wlf0): the `quipu_store_{wait,held}_seconds_total` counters and one
-/// `write_observation` log line, the write-path twin of the query observation.
+/// `write_observation` log line with its per-observer costs, the write-path
+/// twin of the query observation.
 pub(crate) fn observe_write(
     store: &quipu::Store,
     client: &str,
@@ -59,7 +60,10 @@ pub(crate) fn observe_write(
     wait: f64,
     acquired: std::time::Instant,
     ok: bool,
-    profile: quipu::store::PoststateProfile,
+    (profile, observers): (
+        quipu::store::PoststateProfile,
+        &quipu::write_observation::observers::Costs,
+    ),
 ) {
     let held = acquired.elapsed().as_secs_f64();
     quipu::metrics::metrics().observe_store_counters(client, endpoint, wait, held);
@@ -83,6 +87,7 @@ pub(crate) fn observe_write(
             "conditional_prepare_ms": ms(profile.conditional_prepare.as_secs_f64()),
             "conditional_reject_ms": ms(profile.conditional_reject.as_secs_f64()),
             "conditional_emit_ms": ms(profile.conditional_emit.as_secs_f64()),
+            "observers": observers.to_json(),
         })
     );
 }

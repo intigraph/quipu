@@ -75,6 +75,7 @@ impl Store {
         turtle: &str,
         timestamp: &str,
     ) -> Result<()> {
+        self.refuse_unusable_rules(name, turtle)?;
         self.mapping_registry_change_enclosed(
             crate::shape_mapping::RegistryKind::Shapes,
             name,
