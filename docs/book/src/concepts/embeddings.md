@@ -176,6 +176,12 @@ table during graph-fence inventory. Before downgrading, use the current binary's
 keyword index and its triggers. Facts remain intact; rebuild the keyword index
 with the chosen binary's bounded backfill command when needed.
 
+A write can also change the text of a node that it does not name. When an
+ontology declares a domain or range, a new edge adds a type to its subject or
+target. Both the keyword document and the vector of that node are rebuilt with
+the write. Earlier versions dropped the keyword document and could leave the
+node without a vector, so search saw only its label.
+
 Type text uses the type's display label when available, falling back to its IRI
 local name. References through `runs_on` and `hosted_on` in the configured base
 namespace add their object display labels as location text. Label reads retain
@@ -188,6 +194,35 @@ This text-construction rule applies when a vector is created or refreshed. It
 does not rewrite existing vectors or change search confidence thresholds.
 Existing indexed text needs a separately admitted bounded refresh before it
 can demonstrate this behavior; a source update alone is not search acceptance.
+
+### Repair nodes that have only a label as text
+
+Nodes damaged by an earlier version stay that way until something writes to
+them. Count them first. This query only reads. It makes one pass over the
+current-fact index and one key lookup per node, and it also counts nodes that
+have no text of their own:
+
+```sql
+SELECT count(*) FROM
+  (SELECT DISTINCT e, g FROM facts WHERE op = 1 AND valid_to IS NULL) n
+WHERE NOT EXISTS (SELECT 1 FROM entity_lexical_documents d
+                  WHERE d.entity_id = n.e AND d.graph_id = n.g);
+```
+
+To repair a node, send one of its current facts again with `/knot`, to the same
+graph. An unchanged `/set` writes nothing, so it does not repair. Each node costs:
+
+- reads: the node's own text facts, with one seek per predicate and per distinct
+  value, plus the labels of its types and locations;
+- writes: one transaction row, at most one fact row, one keyword document with
+  its key row, and one vector if the vector is missing or stale;
+- one embedding, if a vector is written.
+
+One request can carry many nodes and then writes one transaction row for all of
+them. Keep requests small, because the index rows are written under the writer
+lock. `POST /embed_refresh` repairs only nodes that still have a vector.
+`POST /embed_backfill` adds missing vectors but embeds every ROOT entity again,
+and it does not rebuild keyword documents.
 
 ## Browser explorer boundary
 

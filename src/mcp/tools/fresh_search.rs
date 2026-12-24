@@ -173,6 +173,8 @@ pub(crate) fn run(
                         .into_iter()
                         .filter(|r| !seen.contains(r["entity"].as_str().unwrap_or(""))),
                 );
+                // Stable: rows for a node that the query names stay in front.
+                rows.sort_by_key(super::search_fusion::exact_name::tier);
                 rows.truncate(
                     store
                         .search_config()
@@ -306,15 +308,15 @@ fn lexical(store: &Store, input: &Value, vectors: usize) -> Result<Value> {
         "evidence_mode":"lexical"})
         })
         .collect();
-    Ok(
-        json!({"results":rows,"count":rows.len(),"ranking":"lexical","scoped":scope.explicit || allowed.is_some() || sparql_scope.is_some(),
+    let mut response = json!({"results":rows,"count":rows.len(),"ranking":"lexical","scoped":scope.explicit || allowed.is_some() || sparql_scope.is_some(),
         "search_scope":scope.coverage(store,input),
         "retrieval":{"contract":"quipu-lexical-results/v1","mode":"lexical","status":"degraded",
             "reason":if vectors == 0 { "empty_embedding_index" } else if store.embedding_provider().is_none() { "no_embedding_provider" } else { "embedding_coverage_unverified" },
             "embeddings":vectors,"matched_lexical_entities":matched_entities,
             "coverage_scope":"whole-store vector count; bounded matched lexical candidates","provider_configured":store.embedding_provider().is_some(),
-            "candidate_limit":1001,"truncated":truncated,"budget_ms":budget_ms,"semantic_admission":"unavailable"}}),
-    )
+            "candidate_limit":1001,"truncated":truncated,"budget_ms":budget_ms,"semantic_admission":"unavailable"}});
+    super::search_fusion::exact_name::promote(store, input, &mut response)?;
+    Ok(response)
 }
 
 #[cfg(test)]
