@@ -51,17 +51,14 @@ fn styles() -> Vec<String> {
 }
 
 /// The release name is `<version>-<first 12 hex of bundle>`; the pin names a
-/// reviewed tag and commit, and the folder the server serves is that release.
+/// reviewed source path and commit, and the folder the server serves is that release.
 #[test]
 fn theme_pin_names_the_served_release() {
     let pin = pin();
     assert_eq!(pin["schema"], "quipu-theme-pin/1");
     let version = pin["version"].as_str().expect("pin version");
     let commit = pin["commit"].as_str().expect("pin commit");
-    assert_eq!(
-        pin["tag"].as_str(),
-        Some(format!("rikuy-v{version}").as_str())
-    );
+    assert_eq!(pin["source_path"], "web/theme");
     assert!(commit.len() == 40 && commit.bytes().all(|b| b.is_ascii_hexdigit()));
     assert_eq!(pin["release"].as_str(), Some(assets::THEME_RELEASE));
     let (v, short) = assets::THEME_RELEASE.split_once('-').expect("release name");

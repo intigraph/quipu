@@ -1,6 +1,6 @@
 {
   "schema": "quipu-theme-pin/1",
-  "tag": "rikuy-v0.16.0",
+  "source_path": "web/theme",
   "commit": "b71792e5ad18695c5e7a5fa1186b7dd0bad5665f",
   "version": "0.16.0",
   "release": "0.16.0-0f96e5647cad",

@@ -23,27 +23,15 @@ pub(crate) const CODEMIRROR_JS: &str = concat!(
 );
 pub(crate) const CODEMIRROR_CSS: &str = include_str!("../../ui/vendor/codemirror.css");
 
-/// The shared control-page theme release pinned by `ui/theme.pin.json`, copied
-/// unchanged into `ui/vendor/theme/<release>/` and served from this origin.
-/// Changing the pin means a new folder name here, in the routes and in the page.
-macro_rules! theme_release {
-    () => {
-        "0.16.0-0f96e5647cad"
-    };
-}
-/// The release name, for the drift tests.
+// Keep route and include paths literal: the auth inventory and deployment
+// census read source before macro expansion. The UI tests check both against
+// the release in ui/theme.pin.json.
 #[cfg(test)]
-pub(crate) const THEME_RELEASE: &str = theme_release!();
-pub(crate) const THEME_TOKENS_CSS: &str = include_str!(concat!(
-    "../../ui/vendor/theme/",
-    theme_release!(),
-    "/tokens.css"
-));
-pub(crate) const THEME_CSS: &str = include_str!(concat!(
-    "../../ui/vendor/theme/",
-    theme_release!(),
-    "/theme.css"
-));
+pub(crate) const THEME_RELEASE: &str = "0.16.0-0f96e5647cad";
+pub(crate) const THEME_TOKENS_CSS: &str =
+    include_str!("../../ui/vendor/theme/0.16.0-0f96e5647cad/tokens.css");
+pub(crate) const THEME_CSS: &str =
+    include_str!("../../ui/vendor/theme/0.16.0-0f96e5647cad/theme.css");
 
 /// The UI and its vendored assets. These handlers already lived here; the
 /// routes did not, which made this the one server submodule whose caller had
@@ -59,11 +47,11 @@ pub(crate) fn routes() -> Router<SharedStore> {
         .route("/vendor/codemirror.js", get(codemirror_js))
         .route("/vendor/codemirror.css", get(codemirror_css))
         .route(
-            concat!("/vendor/theme/", theme_release!(), "/tokens.css"),
+            "/vendor/theme/0.16.0-0f96e5647cad/tokens.css",
             get(theme_tokens_css),
         )
         .route(
-            concat!("/vendor/theme/", theme_release!(), "/theme.css"),
+            "/vendor/theme/0.16.0-0f96e5647cad/theme.css",
             get(theme_css),
         )
 }
