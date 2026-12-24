@@ -1,12 +1,11 @@
 //! Offline admission only. No catalog publication, ROOT edits or retirement.
-use crate::store::{Store, ownership_admission::EnrolledStartup};
+use crate::store::{Store, ownership_admission::EnrolledStartup, set_prepare::Status};
 use crate::{Error, Result, config::IngestPilotConfig, graph_catalog::GraphSetCatalog};
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, path::Path};
 
 use super::{
-    digest,
     journal::{Binding, Journal, Record, Step},
     refused,
 };
@@ -49,11 +48,11 @@ pub fn admit(
     if !request.execute {
         let legacy = Store::open_read_only(path(request.legacy)?)?;
         let owner = Store::open_read_only(path(request.owner)?)?;
-        let binding = preflight(&legacy, &owner, &catalog, &bytes, request)?;
+        let (binding, prepared) = preflight(&legacy, &owner, &catalog, &bytes, request)?;
         // Cheap and before the per-member digests: a fence installed before a
         // later migration lacks that table's triggers; execute installs them.
         let missing = legacy.routed_fence_triggers_missing()?;
-        check_prepared_members(&legacy, &owner, &catalog, request)?;
+        check_prepared_members(&legacy, &owner, &catalog, &prepared, request)?;
         return Ok(json!({"mode":"dry-run", "binding":binding,
             "members":request.members, "authenticated":false,
             "fence_triggers_to_install":missing}));
@@ -201,12 +200,13 @@ fn preflight(
     c: &GraphSetCatalog,
     bytes: &[u8],
     r: &Admit<'_>,
-) -> Result<Binding> {
+) -> Result<(Binding, Status)> {
     use std::os::unix::fs::MetadataExt;
-    let status = owner
+    // Decodes and re-proves the whole sealed copy, so do it once per run.
+    let plan = owner
         .read_prepare()?
         .ok_or_else(|| refused("sealed preparation required"))?;
-    let status = status.status();
+    let status = plan.status();
     let source = &status.source;
     let meta = std::fs::symlink_metadata(r.legacy).map_err(refused)?;
     let route = c.plan_read(&[r.graph])?[0].owner;
@@ -231,31 +231,32 @@ fn preflight(
         ));
     }
     legacy.routed_fence_inventory()?;
-    Ok(Binding {
+    let binding = Binding {
         version: 1,
         set_id: route.store_id.clone(),
         catalog_sha256: hex::encode(Sha256::digest(bytes)),
         preparation_sha256: hex::encode(Sha256::digest(
             serde_json::to_vec(status).map_err(refused)?,
         )),
-    })
+    };
+    Ok((binding, status.clone()))
 }
 
 /// The slow half of preflight: one export and digest per member. Runs after
-/// every cheap identity and fence check, so those refuse in seconds.
+/// every cheap identity and fence check, so those refuse in seconds. Returns
+/// each legacy member's current digest, which becomes its fence seal.
 fn check_prepared_members(
     legacy: &Store,
     owner: &Store,
     c: &GraphSetCatalog,
+    status: &Status,
     r: &Admit<'_>,
-) -> Result<()> {
-    let status = owner
-        .read_prepare()?
-        .ok_or_else(|| refused("sealed preparation required"))?;
-    let status = status.status();
+) -> Result<BTreeMap<String, String>> {
+    let mut digests = BTreeMap::new();
     let route = c.plan_read(&[r.graph])?[0].owner;
     for member in c.owner_graphs(r.graph)? {
-        digest::digest_facts(legacy, member, &legacy.export_declared_set_member(member)?)?;
+        let current = super::super::set_cutover::current_digest(legacy, member)?;
+        digests.insert(member.to_owned(), current);
         let facts = owner.export_routed_graph(member)?;
         let sealed = status.members.iter().find(|m| m.graph == member).unwrap();
         if crate::store::graph_multiset_sha256(member, &facts) != sealed.multiset_sha256 {
@@ -273,7 +274,29 @@ fn check_prepared_members(
             ));
         }
     }
-    Ok(())
+    Ok(digests)
+}
+
+/// SQLite's change counter for commits by any OTHER connection to this file.
+fn foreign_commits(store: &Store) -> Result<i64> {
+    Ok(store
+        .conn
+        .query_row("PRAGMA data_version", [], |r| r.get(0))?)
+}
+
+/// The digest taken before the fence is the fenced state only if nothing else
+/// committed since `before`: the writer lease stops cooperating writers, this
+/// catches the rest, and this handle itself writes only the fence. A refused
+/// run leaves the fence and no record, so a repeat digests the member again.
+fn sealed_digest(legacy: &Store, before: i64, digest: Option<&String>) -> Result<String> {
+    if foreign_commits(legacy)? != before {
+        return Err(Error::GraphSetAdmission {
+            reason: AdmissionRefusal::FenceBreach,
+        });
+    }
+    digest
+        .cloned()
+        .ok_or_else(|| refused("member digest missing"))
 }
 
 fn exclusive(store: &mut Store) -> Result<()> {
@@ -303,12 +326,13 @@ fn run(
     exclusive(&mut legacy)?;
     let mut owner = Store::open_enrolled(path(r.owner)?, owner_start)?;
     exclusive(&mut owner)?;
-    let binding = preflight(&legacy, &owner, &c, bytes, r)?;
+    let (binding, prepared) = preflight(&legacy, &owner, &c, bytes, r)?;
     // The admission owns this file's fence: complete an existing fence over
     // tables added since it was installed, then prove it, before the digests.
     let installed = legacy.ownership_operation(|s| s.reinstall_routed_fence_triggers())?;
     legacy.verify_routed_fence()?;
-    check_prepared_members(&legacy, &owner, &c, r)?;
+    let before = foreign_commits(&legacy)?;
+    let digests = check_prepared_members(&legacy, &owner, &c, &prepared, r)?;
     let members = c.owner_graphs(r.graph)?;
     let route = c.plan_read(&[r.graph])?[0].owner;
     let epoch = owner.log_epoch()?;
@@ -330,11 +354,7 @@ fn run(
     }
     for rec in &j.records {
         if rec.step == Step::Fenced
-            && (rec.legacy_current_digest.as_deref()
-                != Some(
-                    super::super::set_cutover::current_digest(&legacy, &rec.member_graph_iri)?
-                        .as_str(),
-                )
+            && (rec.legacy_current_digest.as_ref() != digests.get(&rec.member_graph_iri)
                 || !legacy.routed_graph_fence_rows()?.contains(&(
                     rec.member_graph_iri.clone(),
                     c.physical().revision(),
@@ -366,7 +386,7 @@ fn run(
                     return Err(refused("injected crash after fence before record"));
                 }
                 legacy.verify_routed_fence()?;
-                Some(super::super::set_cutover::current_digest(&legacy, graph)?)
+                Some(sealed_digest(&legacy, before, digests.get(graph))?)
             } else {
                 None
             };
