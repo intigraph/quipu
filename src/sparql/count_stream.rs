@@ -208,8 +208,8 @@ pub(super) fn visit(
             })
         }
         GraphPattern::Filter { expr, inner } => {
-            if let Some(seeds) = super::filter_in::seeds(store, expr, inner, ctx, seed)? {
-                for bound in &seeds {
+            if let Some(starts) = super::filter_in::starts(store, expr, inner, ctx, seed)? {
+                for bound in &starts {
                     visit(store, pattern, ctx, bound, emit)?;
                 }
                 return Ok(());

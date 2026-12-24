@@ -5,7 +5,7 @@
 //! a small census over a store with many graphs spent its whole time budget.
 //! `VALUES ?t { <A> <B> }` asks the same question with two bound lookups.
 //!
-//! This module gives the `IN` form that plan. Each distinct constant seeds the
+//! This module gives the `IN` form that plan. Each distinct constant starts the
 //! variable, and the caller evaluates the *whole* `Filter` again under every
 //! seed. The full expression still judges every row, so a seed can only skip
 //! rows the filter would have dropped.
@@ -16,7 +16,7 @@
 //! - every list member is an IRI. `=` compares literals by VALUE (`1 = 1.0`),
 //!   so a list with any literal or expression keeps the ordinary plan;
 //! - constants are deduplicated by term, so `IN (<a>, <a>)` keeps each solution
-//!   once. A solution binds the variable to one term, so the seeds partition the
+//!   once. A solution binds the variable to one term, so the starts partition the
 //!   solutions and their multiplicity is unchanged;
 //! - each earlier conjunct must be unable to fail the query. `&&` reads left to
 //!   right, so an earlier hard error (an invalid `REGEX`) has to surface;
@@ -57,25 +57,25 @@ pub(super) fn try_eval(
     let GraphPattern::Filter { expr, inner } = filter else {
         return Ok(None);
     };
-    let Some(seeds) = seeds(store, expr, inner, ctx, seed)? else {
+    let Some(starts) = starts(store, expr, inner, ctx, seed)? else {
         return Ok(None);
     };
     let mut rows = Vec::new();
-    for bound in &seeds {
+    for bound in &starts {
         // The variable is bound now, so this cannot choose the same IN again.
         rows.append(&mut eval_pattern_seeded(store, filter, ctx, bound)?.0);
     }
-    super::profile::choice("filter_in_lookups", seeds.len(), Some(rows.len()));
+    super::profile::choice("filter_in_lookups", starts.len(), Some(rows.len()));
     Ok(Some((rows, seed_safe_vars(inner))))
 }
 
-/// The seeds that replace one scan of `inner`, one per distinct constant, or
+/// The starts that replace one scan of `inner`, one per distinct constant, or
 /// `None` when the ordinary plan must run. An empty list means no constant can
 /// match, so the filter has no solutions.
 ///
 /// # Errors
 /// [`crate::Error::Sqlite`] if a dictionary lookup fails.
-pub(super) fn seeds(
+pub(super) fn starts(
     store: &Store,
     expr: &Expression,
     inner: &GraphPattern,
@@ -133,12 +133,12 @@ fn per_constant(
             ids.push(id);
         }
     }
-    let seeds = ids.into_iter().map(|id| {
+    let starts = ids.into_iter().map(|id| {
         let mut bound = seed.clone();
         bound.insert(variable.to_string(), Value::Ref(id));
         bound
     });
-    Ok(Some(seeds.collect()))
+    Ok(Some(starts.collect()))
 }
 
 /// The first triple pattern of the BGP below any `GRAPH` wrappers, when seeding
