@@ -480,13 +480,29 @@ fn service_to_an_undeclared_remote_fails_a_configured_floor() {
 #[cfg(feature = "remote")]
 #[test]
 fn service_to_a_remote_at_the_floor_is_read() {
-    use std::io::{Read, Write};
+    use std::io::{BufRead, BufReader, Read, Write};
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     let server = std::thread::spawn(move || {
         let (mut sock, _) = listener.accept().unwrap();
-        let mut buf = [0u8; 8192];
-        let _ = sock.read(&mut buf);
+        // The client sends the head and the body in separate writes. Closing the
+        // socket with the body unread resets the connection, which can discard
+        // the response, so read the whole request before answering.
+        let mut request = BufReader::new(sock.try_clone().unwrap());
+        let mut body_len = 0;
+        loop {
+            let mut line = String::new();
+            request.read_line(&mut line).unwrap();
+            if line.trim_end().is_empty() {
+                break;
+            }
+            if let Some(value) = line.strip_prefix("Content-Length: ") {
+                body_len = value.trim_end().parse().unwrap();
+            }
+        }
+        let mut sent = vec![0u8; body_len];
+        request.read_exact(&mut sent).unwrap();
+        assert!(!sent.is_empty(), "the query arrives in the request body");
         let body = r#"{"head":{"vars":["s"]},"results":{"bindings":[{"s":{"type":"uri","value":"http://example.org/a"}}]}}"#;
         let _ = write!(
             sock,
