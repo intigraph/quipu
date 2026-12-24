@@ -70,8 +70,11 @@ impl GraphFact {
 /// multiset. Equal digests over the same graph mean equal fact multisets.
 #[must_use]
 pub fn graph_multiset_sha256(graph: &str, facts: &[GraphFact]) -> String {
-    let mut lines: Vec<String> = facts.iter().map(|f| f.canonical(graph)).collect();
-    lines.sort();
+    multiset_sha256(facts.iter().map(|f| f.canonical(graph)).collect())
+}
+
+fn multiset_sha256(mut lines: Vec<String>) -> String {
+    lines.sort_unstable();
     let mut hasher = Sha256::new();
     for line in lines {
         hasher.update(line.as_bytes());
@@ -186,34 +189,66 @@ impl Store {
         sql: &str,
         params: impl rusqlite::Params,
     ) -> Result<Vec<GraphFact>> {
+        let mut facts = Vec::new();
+        self.each_graph_fact(sql, params, |fact| {
+            facts.push(fact);
+            Ok(())
+        })?;
+        Ok(facts)
+    }
+
+    /// As [`Self::read_graph_facts`], one fact at a time, for a caller that
+    /// does not need the whole member in memory.
+    pub(super) fn each_graph_fact(
+        &self,
+        sql: &str,
+        params: impl rusqlite::Params,
+        mut each: impl FnMut(GraphFact) -> Result<()>,
+    ) -> Result<()> {
         let mut stmt = self.conn.prepare_cached(sql)?;
-        let rows = stmt
-            .query_map(params, |r| {
-                Ok((
-                    r.get::<_, i64>(0)?,
-                    r.get::<_, i64>(1)?,
-                    r.get::<_, Vec<u8>>(2)?,
-                    r.get::<_, String>(3)?,
-                    r.get::<_, Option<String>>(4)?,
-                ))
-            })?
-            .collect::<std::result::Result<Vec<_>, _>>()?;
-        rows.into_iter()
-            .map(|(e, a, v, valid_from, source)| {
-                Ok(GraphFact {
-                    source,
-                    fact: SliceFact {
-                        subject: self.resolve(e)?,
-                        predicate: self.resolve(a)?,
-                        object: match Value::from_bytes(&v)? {
-                            Value::Ref(id) => Ok(self.resolve(id)?),
-                            literal => Err(literal),
-                        },
-                        valid_from,
+        let mut rows = stmt.query(params)?;
+        // Rows come by subject, and a member can hold more subjects than the
+        // term cache admits: resolve each run of one subject once.
+        let mut subject: Option<(i64, String)> = None;
+        while let Some(r) = rows.next()? {
+            let e = r.get::<_, i64>(0)?;
+            let iri = match &subject {
+                Some((id, iri)) if *id == e => iri.clone(),
+                _ => {
+                    let iri = self.resolve(e)?;
+                    subject = Some((e, iri.clone()));
+                    iri
+                }
+            };
+            each(GraphFact {
+                source: r.get(4)?,
+                fact: SliceFact {
+                    subject: iri,
+                    predicate: self.resolve(r.get(1)?)?,
+                    object: match Value::from_bytes(&r.get::<_, Vec<u8>>(2)?)? {
+                        Value::Ref(id) => Ok(self.resolve(id)?),
+                        literal => Err(literal),
                     },
-                })
-            })
-            .collect()
+                    valid_from: r.get(3)?,
+                },
+            })?;
+        }
+        Ok(())
+    }
+
+    /// [`graph_multiset_sha256`] of a committed graph, without its facts in
+    /// memory next to their canonical lines.
+    #[cfg(all(unix, feature = "ownership-witness-s3"))]
+    pub(super) fn routed_graph_multiset_sha256(&self, graph: &str) -> Result<String> {
+        let g = self
+            .committed_graph_id(graph)?
+            .ok_or_else(|| refused("graph is not a committed graph in this file"))?;
+        let mut lines = Vec::new();
+        self.each_graph_fact(GRAPH_FACTS_SQL, [g], |fact| {
+            lines.push(fact.canonical(graph));
+            Ok(())
+        })?;
+        Ok(multiset_sha256(lines))
     }
 
     fn legacy_graph_facts(&self, graph: &str) -> Result<Vec<GraphFact>> {

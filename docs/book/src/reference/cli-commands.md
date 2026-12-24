@@ -2540,7 +2540,7 @@ File-level operator verbs for the per-graph ingest pilot; dry run unless --execu
 
 **Feature-gated:** requires a Unix build with the `ownership-witness-s3` cargo feature.
 
-Subcommands: `pilot fence`, `pilot export-slice`, `pilot import-slice`, `pilot cutover`, `pilot catalog`, `pilot set-prepare`, `pilot set-reverse`, `pilot set-retire`, `pilot set-status`, `pilot set-recover`, `pilot set-cutover`, `pilot set-cutover-status`, `pilot set-admit`, `pilot read-policy`, `pilot enroll`, `pilot reverse`, `pilot set-activate`, `pilot set-write`, `pilot retire`.
+Subcommands: `pilot fence`, `pilot export-slice`, `pilot import-slice`, `pilot cutover`, `pilot catalog`, `pilot set-prepare`, `pilot set-reverse`, `pilot set-retire`, `pilot set-status`, `pilot set-recover`, `pilot set-cutover`, `pilot set-cutover-status`, `pilot set-admit`, `pilot set-move`, `pilot read-policy`, `pilot enroll`, `pilot reverse`, `pilot set-activate`, `pilot set-write`, `pilot retire`.
 
 ### `qp pilot fence`
 
@@ -2760,7 +2760,7 @@ Recover preparation or resume an explicit offline graph-set phase.
 qp pilot set-recover
 ```
 
-- `--resume <VALUE>`: First flag, followed by set-admit, set-cutover, set-reverse or set-retire and its flags.
+- `--resume <VALUE>`: First flag, followed by set-admit, set-cutover, set-move, set-reverse or set-retire and its flags.
 
 - `--owner-file <VALUE>`: Owner store file.
 
@@ -2881,6 +2881,40 @@ qp pilot set-admit
 - `--members <VALUE>`: Member list file.
 
 - `--journal <VALUE>`: Journal file.
+
+- `--legacy-inventory <VALUE>`: Legacy inventory file.
+
+- `--owner-inventory <VALUE>`: Owner inventory file.
+
+- `--legacy-witness-config <VALUE>`: Legacy witness configuration file.
+
+- `--owner-witness-config <VALUE>`: Owner witness configuration file.
+
+- `--execute`: Write; without it the verb is a read-only dry run.
+
+### `qp pilot set-move`
+
+Admit, fence and cut over the complete graph set in one stop.
+
+**Feature-gated:** requires a Unix build with the `ownership-witness-s3` cargo feature.
+
+```text
+qp pilot set-move
+```
+
+- `--db <VALUE>`: Legacy store file.
+
+- `--owner-file <VALUE>`: Owner store file.
+
+- `--graph-set <VALUE>`: Graph-set planning catalog.
+
+- `--graph <VALUE>`: Exact member graph IRI.
+
+- `--members <VALUE>`: Member list file.
+
+- `--journal <VALUE>`: Journal file.
+
+- `--publish-catalog <VALUE>`: Catalog file published at cutover.
 
 - `--legacy-inventory <VALUE>`: Legacy inventory file.
 

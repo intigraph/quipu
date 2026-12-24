@@ -5,6 +5,8 @@ use crate::ownership_handoff_model::witness::s3_emulator::Emulator;
 use crate::ownership_handoff_model::witness::s3_tls_bridge::TlsBridge;
 use std::os::unix::fs::PermissionsExt;
 
+#[path = "set_move_tests.rs"]
+mod one_operation;
 #[path = "../../tests/support/set_witness.rs"]
 pub(super) mod witness;
 

@@ -58,11 +58,22 @@ impl Lab {
         source: Option<&Store>,
         fill: &dyn Fn(&mut Store, &str),
     ) -> Self {
+        Self::prepared_with(empty, source, &|_| (), fill)
+    }
+
+    /// `tune` sees every handle that builds the pair, before it writes.
+    fn prepared_with(
+        empty: bool,
+        source: Option<&Store>,
+        tune: &dyn Fn(&Store),
+        fill: &dyn Fn(&mut Store, &str),
+    ) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let lp = dir.path().join("legacy.db");
         let op = dir.path().join("owner.db");
         {
             let mut l = Store::open(lp.to_str().unwrap()).unwrap();
+            tune(&l);
             for g in GRAPHS
                 .into_iter()
                 .chain([OTHER, crate::schema::ROOT_GRAPH_IRI])
@@ -96,6 +107,7 @@ impl Lab {
                     continue;
                 }
                 fill(&mut l, g);
+                tune(&l);
             }
             drop(Store::open(op.to_str().unwrap()).unwrap());
         }
@@ -103,6 +115,7 @@ impl Lab {
         Store::adopt(op.to_str().unwrap()).unwrap();
         let legacy = Store::open(lp.to_str().unwrap()).unwrap();
         let mut owner = Store::open(op.to_str().unwrap()).unwrap();
+        tune(&owner);
         let pin = |s: &Store, g: &str, file: &str| {
             json!({"graph":g,"file_id":file,
             "store_id":s.store_id().unwrap(),"log_epoch":s.log_epoch().unwrap(),"generation":7,"policy":"test-policy"})
@@ -118,7 +131,9 @@ impl Lab {
             .unwrap();
         let set_id = owner.store_id().unwrap();
         owner.begin_graph_set_prepare(&plan).unwrap();
+        tune(&owner);
         owner.recover_graph_set_prepare(&catalog, false).unwrap();
+        tune(&owner);
         Self {
             dir,
             legacy,
@@ -129,6 +144,13 @@ impl Lab {
     }
 
     fn with_empty(empty: bool, arrive: bool) -> Self {
+        let lab = Self::changed(empty, arrive);
+        lab.seal();
+        lab
+    }
+
+    /// Prepared, then changed on legacy: one retraction and one new claim.
+    fn changed(empty: bool, arrive: bool) -> Self {
         let Self {
             dir,
             mut legacy,
@@ -165,15 +187,13 @@ impl Lab {
                 },
             );
         }
-        let lab = Self {
+        Self {
             dir,
             legacy,
             owner,
             catalog,
             set_id,
-        };
-        lab.seal();
-        lab
+        }
     }
 
     /// Fence every member and journal its admission seal.

@@ -4,6 +4,16 @@ use quipu::store::set_lifecycle::{Admit, admit};
 use serde_json::json;
 use std::path::Path;
 
+/// The declared complete membership: a JSON array of exact graph IRIs.
+pub(super) fn members(path: &Path) -> Result<Vec<String>, String> {
+    let meta = std::fs::symlink_metadata(path).map_err(|e| e.to_string())?;
+    if !meta.is_file() || meta.len() > 1024 * 1024 {
+        return Err("members must be a bounded regular JSON file".into());
+    }
+    serde_json::from_slice(&std::fs::read(path).map_err(|e| e.to_string())?)
+        .map_err(|_| "members must be a JSON array of exact graph IRIs".into())
+}
+
 pub(super) fn run(rest: &[String]) -> Out {
     let f = parse(
         rest,
@@ -21,14 +31,7 @@ pub(super) fn run(rest: &[String]) -> Out {
         ],
         &["--execute"],
     )?;
-    let members_path = Path::new(f.get("--members")?);
-    let meta = std::fs::symlink_metadata(members_path).map_err(|e| e.to_string())?;
-    if !meta.is_file() || meta.len() > 1024 * 1024 {
-        return Err("members must be a bounded regular JSON file".into());
-    }
-    let members: Vec<String> =
-        serde_json::from_slice(&std::fs::read(members_path).map_err(|e| e.to_string())?)
-            .map_err(|_| "members must be a JSON array of exact graph IRIs")?;
+    let members = members(Path::new(f.get("--members")?))?;
     let absolute = |flag| std::path::absolute(f.get(flag)?).map_err(|e| e.to_string());
     let legacy = absolute("--db")?;
     let owner = absolute("--owner-file")?;
