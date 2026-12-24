@@ -105,6 +105,18 @@ Execute a SPARQL SELECT query.
 Query results use prefixes declared by the loaded shape sets for compact CURIE
 values by default. IRIs in unknown namespaces remain full IRIs.
 
+A query whose `GRAPH ?g { ?s ?p ?o }` names no graph, subject, predicate or
+object, and whose `FILTER` computes on `?s` (for example
+`CONTAINS(STR(?s), "text")`), must examine every named-graph fact. `LIMIT` caps
+matches, not facts examined. When the named graphs hold more current facts than
+`search.max_join_rows`, the tool returns an error before evaluation instead of
+holding a reader until the query deadline. The error is not an empty answer. Use
+an exact subject IRI, a constant predicate or type, `GRAPH <iri>` or
+`FROM NAMED <iri>`; to find an entity by text use `quipu_search`. Smaller stores
+answer as before, and direct HTTP `/query` clients are not checked. Such a client
+receives this refusal, as HTTP 422, only if it declares
+`X-Quipu-Client: native-mcp`.
+
 ### `quipu_rule_query`
 
 Read one grounded claim using independent positive and explicit-negative evidence.

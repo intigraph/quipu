@@ -2097,3 +2097,6 @@ async fn substring_contract_refuses_before_query_and_echoes_ready_snapshot() {
 
 #[path = "query_agent_tests.rs"]
 mod query_agent_tests;
+
+#[path = "native_mcp_scan_tests.rs"]
+mod native_mcp_scan_tests;

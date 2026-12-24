@@ -49,6 +49,7 @@ pub(super) fn after_union_left() {
 
 fn query_temporal_inner(store: &Store, sparql: &str, ctx: &TemporalContext) -> Result<QueryResult> {
     with_query(store, sparql, ctx, |mut parsed, scoped, ctx| {
+        open_scan::check(store, &parsed, scoped)?;
         historical_page::maintained::rewrite(store, sparql, scoped, &mut parsed);
         eval_parsed(store, parsed, ctx)
     })

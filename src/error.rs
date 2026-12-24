@@ -115,6 +115,18 @@ pub enum Error {
     )]
     QueryComplexity { limit: usize },
 
+    /// An all-graph scan filtered only by a computation on its subject was
+    /// refused before evaluation; no fact was matched or returned.
+    #[error(
+        "query refused before execution: GRAPH ?g {{ ?s ?p ?o }} with a FILTER computed from ?s \
+         names no graph, subject, predicate or object, so it must examine every named-graph fact, \
+         and there are more than {limit} ([quipu.search] max_join_rows). LIMIT caps matches, not \
+         facts examined. This is not an empty answer. Use the exact subject IRI, a constant \
+         predicate or type, or name the graph with GRAPH <iri> or FROM NAMED <iri>; to discover \
+         an entity by text use quipu_search"
+    )]
+    UnanchoredScan { limit: usize },
+
     #[error("store error: {0}")]
     Store(String),
 

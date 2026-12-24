@@ -137,7 +137,7 @@ stops being read.
 | `search.max_limit` | `1000` | Hard cap on requested result limits |
 | `search.max_sparql_rows` | `10000` | Cap on SPARQL result rows |
 | `search.query_timeout_ms` | `30000` | SPARQL evaluation deadline |
-| `search.max_join_rows` | `1000000` | Abort a join once an intermediate exceeds this |
+| `search.max_join_rows` | `1000000` | Abort a join once an intermediate exceeds this; also the most named-graph facts an unanchored native MCP subject scan may examine (see [`quipu_query`](../reference/mcp-tools.md#quipu_query)). `0` disables both |
 | `search.oversample_factor` | `10` | Vector-search oversampling before filtering |
 | `shacl.validate_on_write` | `true` (`false` in builds without the `shacl` feature) | Validate writes against the stored shapes: full validation on episode ingest, and cardinality/value admission on the touched nodes of every write. Set false to accept non-conformant writes |
 | `owl.validate_on_write` | `true` | Enforce `owl:disjointWith` / `owl:FunctionalProperty` at write time (with functional-property supersede); set false for an explicitly informal deployment |

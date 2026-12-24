@@ -27,6 +27,7 @@ impl Reason {
             quipu::Error::QueryTimeout { .. } => "query_timeout",
             quipu::Error::RequestTimeout { .. } => "request_timeout",
             quipu::Error::QueryComplexity { .. } => "query_complexity",
+            quipu::Error::UnanchoredScan { .. } => "unanchored_scan",
             quipu::Error::ReadAdmissionShed { .. } => "read_not_started",
             _ => "request_failed",
         })
