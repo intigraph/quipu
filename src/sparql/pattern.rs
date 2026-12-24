@@ -385,6 +385,11 @@ fn eval_pattern_seeded_inner(
                 let has_path = super::path_budget::contains_path(inner);
                 super::path_budget::check_graphs(has_path, candidates.len())?;
                 for graph in candidates {
+                    // Every row kept below is a solution, so a pushed-down cap
+                    // that is already met leaves later graphs unread.
+                    if ctx.row_limit.is_some_and(|cap| rows.len() >= cap) {
+                        break;
+                    }
                     let mut graph_seed = seed.clone();
                     graph_seed.insert(graph_var.clone(), Value::Ref(graph.name));
                     let mut graph_ctx = ctx.clone();
