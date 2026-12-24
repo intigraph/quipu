@@ -214,9 +214,12 @@ class CommandLine(unittest.TestCase):
             self.assertIn("recorded digest", err)
             plan_path.write_text(json.dumps({**plan, "independence": "unknown"}))
             self.assertEqual(self.run_cli("check", plan_path)[0], 1)
-            for broken in ('{"synthetic": true, "synthetic": true}', "{", "[]"):
+            repeated = '{"synthetic": false, ' + json.dumps(plan)[1:]
+            for broken, message in ((repeated, "duplicate JSON key"), ("{", "refused"), ("[]", "exactly these fields")):
                 plan_path.write_text(broken)
-                self.assertEqual(self.run_cli("check", plan_path)[:2], (2, ""))
+                code, out, err = self.run_cli("check", plan_path)
+                self.assertEqual((code, out), (2, ""))
+                self.assertIn(message, err)
 
 
 if __name__ == "__main__":
