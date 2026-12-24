@@ -49,7 +49,10 @@ heavy permit returns 408 even when early shedding is enabled.
 from `read_process_base_port`. They are sized from **one** aggregate
 `memory_budget_mib` that covers the primary and every worker, and the service
 manager should enforce the same total (for example systemd `MemoryMax`).
-Quipu refuses `read_processes > 0` without `memory_budget_mib`.
+Quipu refuses `read_processes > 0` without `memory_budget_mib`. Workers also need
+Linux, an on-disk SQLite store, a fixed HTTP port and SQLite vectors. Startup is
+refused with attachments, federation remotes, `reserve_point_reads`, a replica or
+`read_only`.
 
 What changes when workers are on, and why it is not a free capacity upgrade:
 
@@ -57,7 +60,8 @@ What changes when workers are on, and why it is not a free capacity upgrade:
   read requests using `GET`, `POST` or `HEAD` on `/query`, `/search`, `/search_query`,
   `/unified_search`, `/hybrid_search`, `/search_nodes`, `/search_facts`,
   `/search/nodes`, `/ask`, `/resolve`, `/graphs`, `/entity`, `/fragments` and
-  `/reconcile`. It no longer answers those from its own read pool. Every other
+  `/reconcile`. On a [split server](central-composed-reads.md) the primary keeps
+  `/ask`. It no longer answers those from its own read pool. Every other
   route, including `/stats`, streams, exports, `/health`, `/metrics` and
   writes, stays on the primary.
 - Each worker takes **one forwarded ordinary request at a time**. With heavy
@@ -65,6 +69,10 @@ What changes when workers are on, and why it is not a free capacity upgrade:
   `heavy_read_operations` labels runs on worker 0's separate heavy lane, which
   admits at most `K` such requests service-wide (`K` is never multiplied by the
   worker count).
+- A forwarded request body may be at most 4 MiB; a larger one returns 413. The
+  forwarding timeout is `request_timeout_ms`, held between 1 and 120 seconds.
+  A worker answer over its share of `memory_budget_mib` (at most 64 MiB) returns
+  503.
 - A read that finds no free worker slot is refused at once
   with HTTP 503 (`all read processes are busy`) by default. With
   [early shedding](#early-read-shedding) enabled, it gets HTTP 429 with
@@ -185,7 +193,7 @@ mode and a dataset within the subscription. See
 | Key (`[quipu.server]` unless noted) | Default | Meaning |
 |---|---|---|
 | `read_pool_size` | `4` | In-process read-only connections; `0` serialises reads behind the writer |
-| `reserve_point_reads` | `false` | Reserve one reader for bounded ground point-ASK requests (needs at least 2 readers) |
+| `reserve_point_reads` | `false` | Reserve one reader for bounded ground point-ASK requests (needs at least 2 readers and a positive `request_timeout_ms`) |
 | `query_singleflight` | `false` | Share only overlapping identical local reads; no completed-result cache |
 | `heavy_read_operations` | `[]` | Declared `X-Quipu-Operation` labels to cap; each `[a-z][a-z0-9._-]{0,63}`, listed once |
 | `heavy_read_permits` | `1` | Max concurrent declared heavy reads; `0 < K < ordinary readers` |
