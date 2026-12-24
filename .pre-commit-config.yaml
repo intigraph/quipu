@@ -82,6 +82,12 @@ repos:
         language: system
         pass_filenames: false
         files: ^scripts/(search-outcome-replay|test_search_outcome_replay)\.py$
+      - id: latency-windows
+        name: matched latency window check
+        entry: python3 -B scripts/test_latency_windows.py
+        language: system
+        pass_filenames: false
+        files: ^(scripts/(test_)?latency_windows\.py|src/metrics/histogram\.rs|tests/fixtures/latency-windows/.*)$
       # #696 dropped the README badge row and nothing noticed for 12 days
       # (aegis-58r). Cheap and always run, so a README-only PR is checked too.
       - id: readme-badges

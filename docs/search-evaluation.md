@@ -90,6 +90,39 @@ turns on. Unjudged admitted rows are counted separately and never assumed
 relevant. Set `QUIPU_ADMISSION_REPORT` to also write the report to a file.
 Captures contain operational text; keep them with other private evidence.
 
+## Matched latency windows
+
+`just search-eval latency windows.json` checks one synthetic pair of 24-hour
+latency windows, `legacy` and `candidate`. It reads that file only and never
+contacts a server or a metrics store. Run its tests with
+`just search-eval latency-test`.
+
+[The passing fixture](../tests/fixtures/latency-windows/matched.json) shows the
+format. Each window lists 24 hours. An hour has its UTC `start`, the full
+commit SHA that served it, the number of `requests` per class, and the
+cumulative `buckets` counted within that hour. Bucket edges are the ones
+`/metrics` exports. Legacy counts must already exclude neighborhood requests.
+
+The check rejects a file when:
+
+- an hour, a bucket or a whole window is missing, or an hour has zero samples
+- a window is not exactly 24 consecutive hours
+- the 48 hours do not all share one revision
+- the same hour in the two windows has a different start or different request
+  counts for any class. Counts must be equal, so load is matched too
+- the p95 of any hour in either window is 1 s or more
+
+Each hour is judged separately because a fast day can hide a slow hour. The
+report also gives the p95 of the pooled day. Both are interpolated within a
+bucket the way Prometheus does it, so they are estimates. Files with missing or
+malformed hours get no p95 at all.
+
+The command exits 0 on pass, 1 on reject and 2 if the file is not readable
+JSON. A pass says the check accepts that synthetic file. It is not evidence
+about a running server and does not authorize shadow or canary traffic. Files
+must be marked `"synthetic": true`. The marker is a declaration that the check
+cannot verify.
+
 ## Paired agent controls
 
 Run `just search-eval agents` on a clean checkout. This opt-in Rust test uses
