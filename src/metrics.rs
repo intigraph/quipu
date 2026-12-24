@@ -152,7 +152,6 @@ pub struct Metrics {
     vector_retention: vector_retention::VectorRetentionMetrics,
     push_delivery: push_delivery::PushDeliveryMetrics,
     pilot_writer_grant: pilot_writer_grant::PilotWriterGrantMetrics,
-    missing_indexes: search_index::MissingIndexes,
     write_provenance: write_provenance::WriteProvenanceMetrics,
     /// (endpoint template, status) -> request count.
     requests: Mutex<BTreeMap<(String, u16), u64>>,
@@ -437,7 +436,7 @@ impl Metrics {
         self.vector_retention.render(&mut out);
         self.push_delivery.render(&mut out);
         self.pilot_writer_grant.render(&mut out);
-        self.missing_indexes.render(&mut out);
+        search_index::render(&mut out);
         self.write_provenance.render(&mut out);
         self.agent_queries.render(&mut out);
         self.write_agents.render(&mut out);

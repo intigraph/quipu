@@ -26,8 +26,14 @@ impl StartupIndex {
     }
 }
 
+/// Process-wide, like the startup that fills it.
+static MISSING: MissingIndexes = MissingIndexes {
+    compact_vectors: AtomicU64::new(0),
+    keyword: AtomicU64::new(0),
+};
+
 #[derive(Default)]
-pub(super) struct MissingIndexes {
+struct MissingIndexes {
     compact_vectors: AtomicU64,
     keyword: AtomicU64,
 }
@@ -41,7 +47,7 @@ impl MissingIndexes {
     }
 
     /// Always exported: zero says that every configured index is there.
-    pub(super) fn render(&self, out: &mut String) {
+    fn render(&self, out: &mut String) {
         out.push_str(
             "# HELP quipu_search_index_missing_files Enrolled files served without a search index that the configuration asks for.\n\
              # TYPE quipu_search_index_missing_files gauge\n",
@@ -57,13 +63,13 @@ impl MissingIndexes {
     }
 }
 
-impl super::Metrics {
-    /// Record one file that startup serves without `index`.
-    pub fn observe_missing_search_index(&self, index: StartupIndex) {
-        self.missing_indexes
-            .count(index)
-            .fetch_add(1, Ordering::Relaxed);
-    }
+/// Record one file that startup serves without `index`.
+pub fn observe_missing(index: StartupIndex) {
+    MISSING.count(index).fetch_add(1, Ordering::Relaxed);
+}
+
+pub(super) fn render(out: &mut String) {
+    MISSING.render(out);
 }
 
 #[cfg(test)]
@@ -72,11 +78,11 @@ mod tests {
 
     #[test]
     fn exports_zero_and_counts_each_index_alone() {
-        let m = super::super::Metrics::default();
-        m.observe_missing_search_index(StartupIndex::CompactVectors);
-        m.observe_missing_search_index(StartupIndex::CompactVectors);
+        let m = MissingIndexes::default();
+        m.count(StartupIndex::CompactVectors)
+            .fetch_add(2, Ordering::Relaxed);
         let mut out = String::new();
-        m.missing_indexes.render(&mut out);
+        m.render(&mut out);
         assert!(out.contains("quipu_search_index_missing_files{index=\"compact_vectors\"} 2\n"));
         assert!(out.contains("quipu_search_index_missing_files{index=\"keyword\"} 0\n"));
     }

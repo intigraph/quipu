@@ -1,5 +1,5 @@
 //! Search configuration applied at server startup.
-use quipu::metrics::search_index::StartupIndex;
+use quipu::metrics::search_index::{self, StartupIndex};
 
 pub(crate) fn apply_server_search(store: &mut quipu::Store, config: &quipu::QuipuConfig) {
     if config.server.replica.is_some() {
@@ -80,7 +80,7 @@ fn missing_on_enrolled(store: &quipu::Store, index: StartupIndex) -> bool {
             index.key(),
             store.file_path().unwrap_or("(no path)"),
         );
-        quipu::metrics::metrics().observe_missing_search_index(index);
+        search_index::observe_missing(index);
     }
     missing
 }
