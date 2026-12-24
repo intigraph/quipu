@@ -27,6 +27,16 @@ class does not become a new public Quechua term merely because it moved files.
 Public replacements are explicit profile changes, not namespace renames or
 automatic rewrites of existing data.
 
+## Hardware parts as nodes
+
+`shapes/hardware-inventory.ttl` is an opt-in set for the physical parts of a
+machine: `aegis:HardwareComponent`, its subclass `aegis:Peripheral`, and the
+relations `aegis:installedIn` and `aegis:attachedTo`, which link a part to an
+existing host. It ships excluded, so upgrading Quipu does not load it. The
+[design note](https://github.com/intigraph/quipu/blob/main/docs/design/hardware-inventory.md)
+lists the fields and gives the steps to activate, verify and roll back.
+`aegis:Component` is still a software component.
+
 ## Work uses the Seeds profile
 
 [Seeds owns its work-item profile](https://github.com/scbrown/seeds/blob/main/shapes/seeds.shapes.ttl).
