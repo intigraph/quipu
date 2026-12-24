@@ -288,6 +288,11 @@ impl Call {
     }
 }
 
+/// Identity of the logical call that owns this thread, if any.
+pub(crate) fn active_call_id() -> Option<String> {
+    ACTIVE.with(|slot| slot.borrow().as_ref().and_then(|(call, _)| call.id.clone()))
+}
+
 fn error_summary(error: &crate::Error) -> Summary {
     let outcome = match error {
         crate::Error::QueryTimeout { .. }

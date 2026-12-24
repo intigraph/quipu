@@ -36,15 +36,17 @@ fn panic_restores_scope() {
 fn records_have_fixed_fields_and_unknown_phases_stay_null() {
     let state = Arc::new(Mutex::new([None; PHASES.len()]));
     state.lock()[Phase::Scan as usize] = Some(230);
-    let value = record(Endpoint::Search, 701, 470, &state, None, false);
+    let value = record(Endpoint::Search, 701, 470, &state, None, false, None);
     assert_eq!(value["admission_dispatch_ms"], 470);
     assert_eq!(value["phase_ms"]["sqlite_scan_decode_score"], 230);
     assert!(value["phase_ms"]["embedding"].is_null());
     assert!(value["thread_physical_read_bytes"].is_null());
     assert_eq!(value["thread_io_known"], false);
     assert_eq!(value["ok"], false);
-    assert_eq!(value.as_object().unwrap().len(), 10);
-    assert_eq!(value["phase_ms"].as_object().unwrap().len(), 10);
+    assert!(value["logical_call_id"].is_null());
+    assert!(value["phase_ms"]["prefix_load"].is_null());
+    assert_eq!(value.as_object().unwrap().len(), 11);
+    assert_eq!(value["phase_ms"].as_object().unwrap().len(), 11);
 }
 
 #[test]

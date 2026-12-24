@@ -58,6 +58,8 @@ pub enum Phase {
     Lexical,
     /// Combining already retrieved branch candidates.
     Fusion,
+    /// Loading IRI prefix bindings to compact merged graph results.
+    PrefixLoad,
 }
 
 impl Phase {
@@ -73,11 +75,12 @@ impl Phase {
             Self::Semantic => "semantic",
             Self::Lexical => "lexical",
             Self::Fusion => "fusion",
+            Self::PrefixLoad => "prefix_load",
         }
     }
 }
 
-const PHASES: [Phase; 10] = [
+const PHASES: [Phase; 11] = [
     Phase::Embedding,
     Phase::Reader,
     Phase::Tool,
@@ -88,6 +91,7 @@ const PHASES: [Phase; 10] = [
     Phase::Semantic,
     Phase::Lexical,
     Phase::Fusion,
+    Phase::PrefixLoad,
 ];
 
 type State = Arc<Mutex<[Option<u128>; PHASES.len()]>>;
@@ -188,6 +192,7 @@ fn record(
     state: &State,
     io: Option<ThreadIo>,
     ok: bool,
+    logical_call_id: Option<&str>,
 ) -> Value {
     let values = state.lock();
     let phases: serde_json::Map<String, Value> = PHASES
@@ -205,12 +210,14 @@ fn record(
         "thread_logical_read_bytes": io.map(|value| value.logical),
         "thread_physical_read_bytes": io.map(|value| value.physical),
         "ok": ok,
+        "logical_call_id": logical_call_id,
     })
 }
 
 /// Trace blocking work whose admission/dispatch clock began in the HTTP handler.
 ///
-/// Emits one JSON line only when that pipeline exceeds 500ms. An IO read or
+/// Emits one JSON line only when that pipeline exceeds 500ms, carrying the
+/// random identity of the logical call that owns this thread. An IO read or
 /// diagnostic write failure cannot change the operation's result. The caller's
 /// lock and admission guards stay in their existing scopes. Cancelled requests
 /// that never enter blocking work have no phase record.
@@ -219,6 +226,20 @@ pub fn run<T, E>(
     queued: Stopwatch,
     work: impl FnOnce() -> Result<T, E>,
 ) -> Result<T, E> {
+    let (result, slow) = observe(endpoint, queued, 500, work);
+    if let Some(value) = slow {
+        let _ = writeln!(std::io::stderr().lock(), "{value}");
+    }
+    result
+}
+
+/// Run the work and build its record when the pipeline exceeds `slow_ms`.
+fn observe<T, E>(
+    endpoint: Endpoint,
+    queued: Stopwatch,
+    slow_ms: u128,
+    work: impl FnOnce() -> Result<T, E>,
+) -> (Result<T, E>, Option<Value>) {
     let dispatch = queued.elapsed_ms();
     let state = Arc::new(Mutex::new([None; PHASES.len()]));
     let previous = ACTIVE.with(|active| active.replace(Some(Arc::clone(&state))));
@@ -226,13 +247,23 @@ pub fn run<T, E>(
     let before = ThreadIo::read();
     let result = crate::metrics::search_phases::run(matches!(endpoint, Endpoint::Search), work);
     let elapsed = queued.elapsed_ms();
-    if elapsed > 500 {
+    let slow = (elapsed > slow_ms).then(|| {
         let io = ThreadIo::read().and_then(|after| after.delta(before?));
-        let value = record(endpoint, elapsed, dispatch, &state, io, result.is_ok());
-        let _ = writeln!(std::io::stderr().lock(), "{value}");
-    }
-    result
+        let call = crate::search_outcome::observation::active_call_id();
+        record(
+            endpoint,
+            elapsed,
+            dispatch,
+            &state,
+            io,
+            result.is_ok(),
+            call.as_deref(),
+        )
+    });
+    (result, slow)
 }
 
+#[cfg(test)]
+mod prefix_load_tests;
 #[cfg(test)]
 mod tests;

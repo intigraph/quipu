@@ -149,7 +149,10 @@ pub(super) fn responses(
         shard_truncated || hits.len() > store.search_config().clamp_limit(input["limit"].as_u64());
     hits.truncate(store.search_config().clamp_limit(input["limit"].as_u64()));
     let prefixes = (input["verbose"] != true)
-        .then(|| crate::compact::PrefixMap::from_store(store))
+        .then(|| {
+            let _load = crate::search_trace::phase(crate::search_trace::Phase::PrefixLoad);
+            crate::compact::PrefixMap::from_store(store)
+        })
         .transpose()?;
     let rows: Vec<_> = hits
         .into_iter()

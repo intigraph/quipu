@@ -100,7 +100,7 @@ kani harness="":
 # Focused shard diagnostics controls and an explicit offline scale probe.
 search-phases command="test":
     @case "{{command}}" in \
-        test) cargo test --lib search_parallel::tests::phases && cargo test --lib search_trace::tests ;; \
+        test) cargo test --lib search_parallel::tests::phases && cargo test --lib search_trace:: ;; \
         bench) cargo test --lib large_records_phase_probe -- --ignored --nocapture ;; \
         *) echo 'Use: just search-phases test|bench' >&2; exit 2 ;; \
     esac
