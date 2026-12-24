@@ -16,7 +16,9 @@ use tower::ServiceExt;
 use super::{SharedStore, StoreHandle, assets};
 
 fn ui_path(rel: &str) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("ui").join(rel)
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("ui")
+        .join(rel)
 }
 
 fn sha256_hex(bytes: &[u8]) -> String {
@@ -56,7 +58,10 @@ fn theme_pin_names_the_served_release() {
     assert_eq!(pin["schema"], "quipu-theme-pin/1");
     let version = pin["version"].as_str().expect("pin version");
     let commit = pin["commit"].as_str().expect("pin commit");
-    assert_eq!(pin["tag"].as_str(), Some(format!("rikuy-v{version}").as_str()));
+    assert_eq!(
+        pin["tag"].as_str(),
+        Some(format!("rikuy-v{version}").as_str())
+    );
     assert!(commit.len() == 40 && commit.bytes().all(|b| b.is_ascii_hexdigit()));
     assert_eq!(pin["release"].as_str(), Some(assets::THEME_RELEASE));
     let (v, short) = assets::THEME_RELEASE.split_once('-').expect("release name");
@@ -95,9 +100,16 @@ fn vendored_theme_files_give_the_pinned_release() {
     );
     let bundle = sha256_hex(canonical.as_bytes());
     let short = assets::THEME_RELEASE.split_once('-').unwrap().1;
-    assert_eq!(&bundle[..12], short, "the vendored theme files no longer give the pinned release");
+    assert_eq!(
+        &bundle[..12],
+        short,
+        "the vendored theme files no longer give the pinned release"
+    );
     for style in styles() {
-        assert!(names.contains(&style), "pinned style {style} is not vendored");
+        assert!(
+            names.contains(&style),
+            "pinned style {style} is not vendored"
+        );
     }
 }
 
@@ -116,10 +128,20 @@ async fn served_theme_files_equal_the_vendored_release() {
             .await
             .unwrap();
         assert_eq!(response.status(), StatusCode::OK, "{route}");
-        assert_eq!(response.headers()[header::CONTENT_TYPE], "text/css", "{route}");
-        let served = to_bytes(response.into_body(), 4 * 1024 * 1024).await.unwrap();
+        assert_eq!(
+            response.headers()[header::CONTENT_TYPE],
+            "text/css",
+            "{route}"
+        );
+        let served = to_bytes(response.into_body(), 4 * 1024 * 1024)
+            .await
+            .unwrap();
         let vendored = fs::read(ui_path(&format!("{}/{style}", release_dir()))).unwrap();
-        assert_eq!(served.as_ref(), vendored.as_slice(), "{route} differs from the vendored file");
+        assert_eq!(
+            served.as_ref(),
+            vendored.as_slice(),
+            "{route} differs from the vendored file"
+        );
         let text = String::from_utf8(vendored).unwrap();
         assert!(!text.contains("http:") && !text.contains("https:") && !text.contains("//cdn"));
     }
@@ -141,7 +163,10 @@ fn ui_links_the_pinned_styles_and_copies_no_palette_values() {
         .iter()
         .map(|s| format!("/{}/{s}", release_dir()))
         .collect();
-    assert_eq!(linked, expected, "ui/index.html must link the pinned release's styles in order");
+    assert_eq!(
+        linked, expected,
+        "ui/index.html must link the pinned release's styles in order"
+    );
 
     let root_start = html.find(":root {").expect("page :root block");
     let root = &html[root_start..root_start + html[root_start..].find('}').unwrap()];
@@ -152,7 +177,15 @@ fn ui_links_the_pinned_styles_and_copies_no_palette_values() {
             "ui/index.html :root copies a colour by hand instead of using a theme token: {line}"
         );
     }
-    for hand_copied in ["rgba(233, 113, 95", "rgba(240, 169, 74", "rgba(92, 200, 184", "rgba(23, 37, 51"] {
-        assert!(!html.contains(hand_copied), "ui/index.html copies {hand_copied}…) by hand");
+    for hand_copied in [
+        "rgba(233, 113, 95",
+        "rgba(240, 169, 74",
+        "rgba(92, 200, 184",
+        "rgba(23, 37, 51",
+    ] {
+        assert!(
+            !html.contains(hand_copied),
+            "ui/index.html copies {hand_copied}…) by hand"
+        );
     }
 }

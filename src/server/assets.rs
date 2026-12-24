@@ -31,11 +31,19 @@ macro_rules! theme_release {
         "0.16.0-0f96e5647cad"
     };
 }
+/// The release name, for the drift tests.
+#[cfg(test)]
 pub(crate) const THEME_RELEASE: &str = theme_release!();
-pub(crate) const THEME_TOKENS_CSS: &str =
-    include_str!(concat!("../../ui/vendor/theme/", theme_release!(), "/tokens.css"));
-pub(crate) const THEME_CSS: &str =
-    include_str!(concat!("../../ui/vendor/theme/", theme_release!(), "/theme.css"));
+pub(crate) const THEME_TOKENS_CSS: &str = include_str!(concat!(
+    "../../ui/vendor/theme/",
+    theme_release!(),
+    "/tokens.css"
+));
+pub(crate) const THEME_CSS: &str = include_str!(concat!(
+    "../../ui/vendor/theme/",
+    theme_release!(),
+    "/theme.css"
+));
 
 /// The UI and its vendored assets. These handlers already lived here; the
 /// routes did not, which made this the one server submodule whose caller had
