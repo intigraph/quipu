@@ -384,7 +384,9 @@ refuse calls from any thread but the opener with `ThreadAffinityError`
 plain strings both as `str` because the native JSON does not distinguish them;
 typed IRI results stay an OPEN fidelity row. An sdist built outside a git
 checkout reports revision `unknown` (honest, not pinned); pinning the revision
-into the sdist is OPEN. The shared corpus is
+into the sdist is OPEN. The validator manifest digests the lockfile that pins
+the build: the core `Cargo.lock` in a checkout or crate package, and the
+binding's own lock in an sdist, which carries no root copy. The shared corpus is
 `tests/fixtures/bindings-conformance/v1.json`, run natively by
 `tests/bindings_conformance.rs` and in Python by `bindings/python/tests`.
 `.github/workflows/python-bindings.yml` builds and tests wheels and the sdist
