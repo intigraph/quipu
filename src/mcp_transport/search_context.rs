@@ -95,8 +95,12 @@ pub(crate) fn render_for(text: &str, strict: bool) -> Result<String, &'static st
 
 fn render_lexical(response: &Value) -> Result<String, &'static str> {
     let metadata = &response["retrieval"];
+    // A graph that missed its deadline turns the merged status into `partial`.
+    // Keep the healthy rows only while the coverage itself says so.
+    let partial = response["search_scope"]["partial"] == true;
+    let status = if partial { "partial" } else { "degraded" };
     if response.get("error").is_some()
-        || metadata["status"] != "degraded"
+        || metadata["status"] != status
         || !matches!(metadata["mode"].as_str(), Some("lexical" | "mixed"))
     {
         return Err("UNKNOWN: invalid lexical fallback status");
@@ -151,6 +155,21 @@ mod tests {
             .remove("similarity");
         body["retrieval"]["status"] = json!("ok");
         assert!(render(&body.to_string()).is_err());
+    }
+
+    #[test]
+    fn lexical_status_must_agree_with_reported_graph_coverage() {
+        for (status, partial, ok) in [
+            ("degraded", json!(false), true),
+            ("partial", json!(true), true),
+            ("partial", json!(false), false),
+            ("partial", Value::Null, false),
+            ("degraded", json!(true), false),
+        ] {
+            let body = json!({"count":0,"results":[],"search_scope":{"partial":partial},
+                "retrieval":{"contract":"quipu-lexical-results/v1","mode":"lexical","status":status}});
+            assert_eq!(render(&body.to_string()).is_ok(), ok, "{status} {partial}");
+        }
     }
 
     #[test]

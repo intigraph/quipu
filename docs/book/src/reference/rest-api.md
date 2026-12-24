@@ -2581,6 +2581,8 @@ partial response containing only failed shards. Automatic keyword fallback
 retains `search_mode` and `mode_reason = "no_embedding_provider"` when shared by
 all responding shards. Lexical-only responses retain their lexical retrieval
 contract and degraded status; unindexed literal fallback uses `ranking = "lexical"`.
+When a graph is skipped, `retrieval.status` is `partial` instead. Native MCP
+returns the healthy lexical rows with that status and the same shard coverage.
 Per-shard retrieval details remain in coverage and hit provenance.
 
 With `explain: true`, each coverage entry also includes `phase_ms`: completed
