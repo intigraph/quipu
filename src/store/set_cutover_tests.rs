@@ -10,6 +10,8 @@ const LATER: &str = "2026-11-02T00:00:00Z";
 
 #[path = "set_cutover_auth_tests.rs"]
 mod auth;
+#[path = "set_cutover_timing_tests.rs"]
+mod timing;
 
 struct Lab {
     dir: tempfile::TempDir,
@@ -39,6 +41,19 @@ impl Lab {
     }
 
     fn prepared(empty: bool, source: Option<&Store>) -> Self {
+        Self::prepared_filled(empty, source, &|l, g| {
+            write(
+                l,
+                g,
+                Value::Typed {
+                    lexical: "001".into(),
+                    datatype: "http://www.w3.org/2001/XMLSchema#integer".into(),
+                },
+            )
+        })
+    }
+
+    fn prepared_filled(empty: bool, source: Option<&Store>, fill: &dyn Fn(&mut Store, &str)) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let lp = dir.path().join("legacy.db");
         let op = dir.path().join("owner.db");
@@ -76,14 +91,7 @@ impl Lab {
                     );
                     continue;
                 }
-                write(
-                    &mut l,
-                    g,
-                    Value::Typed {
-                        lexical: "001".into(),
-                        datatype: "http://www.w3.org/2001/XMLSchema#integer".into(),
-                    },
-                );
+                fill(&mut l, g);
             }
             drop(Store::open(op.to_str().unwrap()).unwrap());
         }
