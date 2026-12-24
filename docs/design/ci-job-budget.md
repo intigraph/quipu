@@ -24,9 +24,10 @@ map, `ci/change-classes.yml`, through `scripts/ci/change-class.py` and emits a
 | `release` | release-plz head branch that only bumps versions and the changelog | build, test, pre-commit |
 
 A required status context whose job the class bypasses is reported by a twin
-job of the same name (`Format`, `Clippy (default|shacl)`, `Test
-(default|shacl)`, `Build`) that runs only when the real job is bypassed; twins
-never run for `full`. `Release correctness` needs every mapped job and runs
+job of the same name (`Format`, `Clippy (default|shacl)`, `Test (default)`,
+`Build`) that runs only when the real job is bypassed; twins never run for
+`full`. `Test (shacl)` has no twin: it is a verdict job over two parallel suites
+(see below) and reports the bypass itself. `Release correctness` needs every mapped job and runs
 `change-class.py gate`, so a failed or cancelled required job, or a classifier
 that did not succeed, refuses. Some jobs are deferred by event: `Wasm (browser
 harness)` and `Wasm (browser bundle)` run in the merge queue, on schedule and on
@@ -37,12 +38,26 @@ Conditional matrices in the current workflow:
 
 - `Writer ownership` — `ubuntu-latest`, `macos-latest`, `windows-latest`, when
   `ci_writer_ownership` is true.
-- `Clippy` and `Test` — `default` (`--no-default-features`) and `shacl`
-  (`--no-default-features --features shacl`), when `ci_clippy` / `ci_test` is
-  true. The `shacl` test runner still also runs `cargo test --features
-  shacl,owl`, as in the historical candidate.
+- `Clippy` — `default` (`--no-default-features`) and `shacl`
+  (`--no-default-features --features shacl`), when `ci_clippy` is true.
+- `Test` — `default` only, when `ci_test` is true.
 - `Bundled ONNX runtime` — the same three operating systems, on schedule and
   dispatch only.
+
+The shacl and OWL test configurations are separate jobs on separate runners:
+`Shacl test suite` (`cargo test --no-default-features --features shacl`, the
+read-profile controls and the pendant merge check) and `OWL test suite` (`cargo
+test --features shacl,owl`). They used to run back to back in one `Test (shacl)`
+job. On a measured main run that job took 49 minutes: about 20 for shacl, 28 for
+OWL and 1 for the pendant check, while the next slowest job took 10.
+
+`Test (shacl)` is now a verdict job that needs both suites. Branch protection
+and deployment admission require that context by name, and deployment admission
+does not read `Release correctness`, so the verdict keeps an OWL failure blocking
+both without a settings change. It runs even when a suite failed, because a
+skipped check can be read as a pass; until both suites finish it does not exist
+yet, which consumers must treat as not ready. The old job's target directory used
+about 6 GB of a 145 GB disk with 79 GB free, so neither suite needs a clean step.
 
 `Source and shape invariants` still runs the file-size checks together with the
 shape-invariant self-test and check in one job. `Extended features`, `Build

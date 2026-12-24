@@ -32,7 +32,7 @@ paths = module('paths', 'pr-surfaces.py')
 # The declared change-class map (aegis-659) runs inside this suite so the CI
 # Pre-commit checks job proves it without a workflow edit.
 change_class_tests = module('change_class_tests', 'test_change_class.py')
-for _name in ['MapContract', 'Classify', 'Evidence', 'Gate', 'Wiring', 'Lane', 'Events']:
+for _name in ['MapContract', 'Classify', 'Evidence', 'Gate', 'Wiring', 'ShaclContext', 'Lane', 'Events']:
     globals()['ChangeClass' + _name] = getattr(change_class_tests, _name)
 
 
@@ -44,10 +44,13 @@ class WorkflowContract(unittest.TestCase):
     def test_required_checks_and_quick_controls_remain(self):
         ci = workflow('ci.yml')['jobs']
         self.assertEqual(ci['fmt']['name'], 'Format')
-        for job, prefix in [('clippy', 'Clippy'), ('test', 'Test')]:
+        # `Test (shacl)` is the verdict over the shacl and OWL suites, not a leg.
+        for job, prefix, legs in [('clippy', 'Clippy', ['default', 'shacl']),
+                                  ('test', 'Test', ['default'])]:
             self.assertEqual(ci[job]['name'], prefix + ' (${{ matrix.name }})')
             self.assertEqual([entry['name'] for entry in ci[job]['strategy']['matrix']['include']],
-                             ['default', 'shacl'])
+                             legs)
+        self.assertEqual(ci['test-shacl-verdict']['name'], 'Test (shacl)')
         self.assertEqual(ci['build']['name'], 'Build')
         self.assertEqual(ci['release-correctness']['name'], 'Release correctness')
         # These run on drafts too; only the change class (aegis-659) can skip them.
@@ -88,7 +91,7 @@ class WorkflowContract(unittest.TestCase):
     def test_heavy_nightly_only_and_single_schedule(self):
         ci = workflow('ci.yml')['jobs']
         condition = "${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}"
-        for job in ['bundled-runtime', 'extended-features', 'build-full', 'load-test', 'query-perf']:
+        for job in ['bundled-runtime', 'extended-features', 'build-full', 'load-test', 'query-perf', 'kani']:
             self.assertEqual(ci[job]['if'], condition)
         for file in ['python-bindings.yml', 'merge-load.yml', 'conformance.yml']:
             trigger = workflow(file).get('on', workflow(file).get(True))

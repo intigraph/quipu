@@ -20,6 +20,7 @@ from breaking_changes.render import OUTPUTS, render
 
 FIXTURE = ROOT / 'releases/changes/w3id-writer-vocabulary-transition.json'
 RELAY = ROOT / 'releases/changes/scoped-relay-shapes-source-first.json'
+RESTORE = ROOT / 'releases/changes/enforced-restore-explicit-recovery.json'
 NOW = datetime(2026, 1, 1, tzinfo=timezone.utc)
 CANDIDATE = 'c' * 64
 
@@ -120,6 +121,20 @@ class Contracts(unittest.TestCase):
         record['detection']['legacy_terms'] = record['detection']['canonical_terms']
         with self.assertRaises(ValueError):
             validate(record)
+
+    def test_restore_record_is_a_draft_with_its_own_manual_correction(self):
+        record, _ = load(RESTORE)
+        validate(record)
+        self.assertEqual(record['status'], 'draft')
+        self.assertTrue(readiness(record))
+        for other in ['managed-reader-first-writer-upgrade/v1', 'managed-source-first-relay-upgrade/v1']:
+            swapped = copy.deepcopy(record)
+            swapped['correction']['operation'] = other
+            with self.assertRaises(ValueError):
+                validate(swapped)
+        self.unknown(record=record)
+        self.assertIn('no automated detection', self.result(record=record)['reason'])
+        self.assertIn('explicit-independent-recovery/v1', render())
 
     def test_upgrade_order_record_pairs_its_own_correction_and_has_no_automated_doctor(self):
         record, _ = load(RELAY)

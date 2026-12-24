@@ -530,6 +530,10 @@ async fn ownership_unadopted_disk_copy_is_forbidden_before_http_stream_admission
     assert_eq!(response.status(), StatusCode::OK);
 }
 
+#[cfg(unix)]
+#[path = "relay_facts_only_tests.rs"]
+mod relay_facts_only;
+
 #[path = "scoped_replication_tests.rs"]
 mod scoped_replication;
 

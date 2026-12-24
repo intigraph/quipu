@@ -25,6 +25,9 @@
 //! - [`KIND_ARCHIVE`] — frozen, read-only history; set by the freeze
 //!   operation.
 
+#[cfg(kani)]
+use crate::proof_set::BTreeSet;
+#[cfg(not(kani))]
 use std::collections::BTreeSet;
 use std::fmt;
 
@@ -99,6 +102,14 @@ impl KindSet {
         let mut kinds = BTreeSet::new();
         kinds.insert(kind.as_str().to_string());
         Self { kinds }
+    }
+
+    /// Any set of kinds, for the proofs.
+    #[cfg(kani)]
+    pub(crate) fn any_set() -> Self {
+        Self {
+            kinds: BTreeSet::any(),
+        }
     }
 
     /// Whether no kind is present. The identity for [`Join`].

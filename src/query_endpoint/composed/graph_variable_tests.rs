@@ -148,7 +148,7 @@ fn split() -> Split {
     let dataset = GraphSetDataset::from_router(
         &router,
         &root,
-        state.clone(),
+        state.writer.clone(),
         "policy-v1",
         admission.allocation(),
     )
@@ -535,7 +535,7 @@ async fn a_caller_without_read_authority_is_refused_not_answered_empty() {
 /// A dataset name hides its members from the planner, and `/ask` hides the
 /// whole query behind a name. Both used to answer 200 without the routed rows.
 #[tokio::test]
-async fn names_that_hide_a_routed_graph_refuse() {
+async fn split_ask_plans_each_named_query_independently() {
     use quipu::store::{datasets::DatasetMember, queries::StoredQuery};
     const WITH_ROUTED: &str = "urn:dataset:with-routed";
     const LOCAL: &str = "urn:dataset:local";
@@ -555,6 +555,17 @@ async fn names_that_hide_a_routed_graph_refuse() {
                 .unwrap();
         }
         for (name, template, dataset) in [
+            ("root_labels", "SELECT ?s WHERE { ?s <urn:label> ?v }", None),
+            (
+                "mixed",
+                "SELECT ?g ?s WHERE { VALUES ?g { <urn:central> <urn:owned> } GRAPH ?g { ?s <urn:p> ?v } }",
+                None,
+            ),
+            (
+                "expanded",
+                "SELECT ?s FROM <urn:dataset:with-routed> WHERE { ?s <urn:p> ?v }",
+                None,
+            ),
             ("everything", everything, None),
             ("bound", bound, None),
             ("local", local, None),
@@ -596,42 +607,111 @@ async fn names_that_hide_a_routed_graph_refuse() {
     let (status, _) = request(f.split.clone(), input, "", Some("named_bearer")).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
 
-    for (name, graph, rows, answers) in [
-        ("local", None, 2, true),
-        ("scoped_local", None, 2, true),
-        ("bound", None, 2, false),
-        ("everything", None, 5, false),
-        ("scoped", None, 4, false),
-        ("scoped_local", Some(OWNED), 2, false),
+    for (name, graph, rows) in [
+        ("everything", None, 5),
+        ("root_labels", None, 3),
+        ("local", None, 2),
+        ("scoped_local", None, 2),
+        ("bound", None, 2),
+        ("mixed", None, 4),
+        ("scoped", None, 4),
+        ("expanded", None, 4),
+        ("scoped_local", Some(OWNED), 2),
     ] {
         let mut input = json!({"name": name});
         if let Some(graph) = graph {
             input["graph"] = json!(graph);
         }
-        let ask = |state: &SharedStore| {
-            crate::tools::ask(
-                axum::extract::State(state.clone()),
-                axum::Json(input.clone()),
-            )
-        };
-        let single = ask(&f.single).await.expect("one store answers").0;
+        let (status, single) = ask(&f.single, &input, false).await;
+        assert_eq!(status, StatusCode::OK);
         assert_eq!(single["count"], rows, "fixture: {name}: {single}");
-        match ask(&f.split).await {
-            Ok(split) => {
-                assert!(
-                    answers,
-                    "{name} answered without the routed graph: {}",
-                    split.0
-                );
-                assert_eq!(split.0, single, "{name}");
-            }
-            Err(error) => {
-                assert!(!answers, "{name} was refused");
-                assert_eq!(error.into_response().status(), StatusCode::BAD_REQUEST);
-            }
+        let (status, split) = ask(&f.split, &input, true).await;
+        if name == "everything" {
+            assert_eq!(status, StatusCode::BAD_REQUEST);
+            assert!(
+                split.to_string().contains(name) && split.to_string().contains("FROM NAMED"),
+                "{split}"
+            );
+        } else {
+            assert_eq!(status, StatusCode::OK, "{split}");
+            assert_eq!(split, single, "{name}");
         }
     }
-    // The catalog listing runs no query.
-    let listing = crate::tools::ask(axum::extract::State(f.split.clone()), axum::Json(json!({})));
-    assert!(listing.await.is_ok());
+    assert_eq!(ask(&f.split, &json!({}), false).await.0, StatusCode::OK);
+    let mixed = json!({"name":"mixed"});
+    assert_eq!(ask(&f.split, &mixed, false).await.0, StatusCode::FORBIDDEN);
+    let dir = f._dir.path();
+    std::fs::rename(dir.join("application.db"), dir.join("unavailable.db")).unwrap();
+    let (status, body) = ask(&f.split, &mixed, true).await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
+    assert_eq!(body["outcome"], "incomplete-read");
+    assert!(body.get("rows").is_none());
+    assert_eq!(
+        ask(&f.split, &json!({"name":"root_labels"}), false).await.1["count"],
+        3
+    );
+}
+
+async fn ask(
+    state: &SharedStore,
+    input: &JsonValue,
+    authenticated: bool,
+) -> (StatusCode, JsonValue) {
+    let app = super::local_reader_tests::app(state, state.central_reads.get().is_some());
+    let mut request = Request::post("/ask").header("content-type", "application/json");
+    if authenticated {
+        request = request.header("authorization", "Bearer test-reader");
+    }
+    let response = app
+        .oneshot(request.body(Body::from(input.to_string())).unwrap())
+        .await
+        .unwrap();
+    let status = response.status();
+    let body = to_bytes(response.into_body(), 1 << 20).await.unwrap();
+    let mut value: JsonValue = serde_json::from_slice(&body).unwrap();
+    if let Some(rows) = value.get_mut("rows").and_then(JsonValue::as_array_mut) {
+        rows.sort_by_key(JsonValue::to_string);
+    }
+    (status, value)
+}
+
+#[tokio::test]
+async fn split_ask_two_routed_owners_require_complete_coverage_and_current_identity() {
+    let query = quipu::store::queries::StoredQuery {
+        name: "two_owners".into(),
+        description: "Read both owners".into(),
+        template: "SELECT ?g ?o FROM NAMED <urn:app> FROM NAMED <urn:other> WHERE { GRAPH ?g { <urn:s> <urn:p> ?o } }".into(),
+        dataset: None,
+        params: Vec::new(),
+    };
+    let input = json!({"name":query.name});
+    for revoke in [false, true] {
+        let f = fx(revoke);
+        let weak = Arc::downgrade(&f.state);
+        write(&mut f.legacy.writer.lock(), "urn:other");
+        for state in [&f.legacy, &f.state] {
+            state
+                .writer
+                .lock()
+                .query_load(&query, "2026-01-01T00:00:02Z")
+                .unwrap();
+        }
+        let expected = ask(&f.legacy, &input, false).await;
+        assert_eq!(expected.1["count"], 2);
+        let actual = ask(&f.state, &input, true).await;
+        if revoke {
+            assert_eq!(actual.0, StatusCode::FORBIDDEN, "{actual:?}");
+            assert!(actual.1.get("rows").is_none());
+            continue;
+        }
+        assert_eq!(actual, expected);
+        let dir = f._dir.path();
+        std::fs::rename(dir.join("other.db"), dir.join("missing.db")).unwrap();
+        let (status, body) = ask(&f.state, &input, true).await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
+        assert_eq!(body["outcome"], "incomplete-read");
+        assert!(body.get("rows").is_none());
+        drop(f);
+        assert!(weak.upgrade().is_none());
+    }
 }

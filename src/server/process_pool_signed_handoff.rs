@@ -138,6 +138,12 @@ pub(super) async fn worker_guard(mut req: Request, next: Next) -> Response {
             .headers_mut()
             .insert(crate::resolve_profile::HEADER, header);
     }
+    if let Some(call) = &search {
+        response.headers_mut().insert(
+            super::KEYWORD,
+            HeaderValue::from_static(call.keyword_path()),
+        );
+    }
     if search.as_ref().is_some_and(|c| c.is_neighborhood()) {
         response
             .headers_mut()

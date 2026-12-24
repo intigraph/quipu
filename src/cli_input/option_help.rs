@@ -220,6 +220,7 @@ fn common(name: &str) -> Option<&'static str> {
         "federation" => "Enable configured remote query federation",
         "filters" => "Structured search filters as JSON",
         "force" => "Permit replacement when restoring a store",
+        "independent-recovery" => "Accept a non-exclusive copy of an enforced store",
         "fork" => "Named store fork to query",
         "format" => "Output or input format for this operation",
         "from" => "Starting point for this operation",

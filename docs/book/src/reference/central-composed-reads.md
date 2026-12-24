@@ -1,6 +1,6 @@
 # Central composed reads
 
-Central `/query` can read routed graph-set members when
+Central `/query` and `/ask` can read routed graph-set members when
 `[quipu.graph_sets] central_reads = true` is explicitly configured. The default
 is false. With no configured composed dataset, the existing query path and
 response bytes are unchanged.
@@ -35,7 +35,6 @@ Existing filters and permissions still apply.
 - `/projections` checks both `graph` and every member of `graphs`. One
   foreign graph rejects the whole request. Omitting both keeps the
   existing ROOT default for data reads. Lists describe local definitions.
-- `/ask` still refuses all actions with HTTP 503 `incomplete-read`.
 
 On refusal, keep the last known cursor. Do not infer an empty result or
 refresh a cache from it. To read a moved graph, use its owner's feed and
@@ -43,6 +42,25 @@ establish a checkpoint for that store and log epoch. For a current query,
 enable central reads and send equivalent SPARQL to `/query` with explicit
 `FROM` or `GRAPH` clauses. This does not resume a feed. Single-store
 servers keep their existing behavior.
+
+## Named queries on a split server
+
+`POST /ask` lists the catalog and answers ROOT and local queries even with
+`central_reads` off. The server binds parameters before planning each request.
+An explicit `graph` replaces the stored dataset default. A template's own
+`FROM` and `FROM NAMED` clauses still take precedence.
+
+For a routed graph, enable `central_reads` and supply the same bearer as for
+`/query`. The server reads all selected graphs at one consistent cut and
+rechecks the reader before returning the usual named-query JSON. A denied
+reader gets 403. A missing owner or disabled central reader returns 503
+`incomplete-read` without rows. No query falls back to the local subset.
+
+The only stored query in the repository tests refused for an unbounded
+graph set is `everything` in `graph_variable_tests.rs`. Its `GRAPH ?g`
+ranges over every named graph, including local graphs outside the catalog.
+The 400 error names the query. Add `FROM NAMED` clauses or bind `?g` with
+`VALUES` in the same group. Other names remain available.
 
 ## Authority and dataset selection
 
@@ -124,8 +142,7 @@ they need:
 | `UNDEF` in the `VALUES` column, or `VALUES` in only one `UNION` branch | Bind the variable in every row and branch |
 | `VALUES` outside a subselect that hides `?g` or has `LIMIT` or `OFFSET` | Move `VALUES` inside, or add `FROM NAMED` |
 | `VALUES` outside a nested group whose `OPTIONAL` holds the `GRAPH ?g` | Move `VALUES` into the nested group, or add `FROM NAMED` |
-| A [dataset](../concepts/named-graphs.md) with a routed member in `FROM`, `FROM NAMED` or `graph` | Name its graphs instead |
-| `POST /ask` for a named query that can read a routed graph | Send its SPARQL to `/query` |
+| In `/query`, a [dataset](../concepts/named-graphs.md) with a routed member in `FROM`, `FROM NAMED` or `graph` | Name its graphs instead |
 
 A caller who may not read a selected graph gets 403 for the whole query. On
 [`/graph-sets/query`](rest-api.md), a graph listed in `VALUES` is checked

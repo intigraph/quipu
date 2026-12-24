@@ -34,6 +34,23 @@ fn the_wildcard_is_the_identity_not_a_widening() {
 }
 
 #[test]
+fn a_wildcard_listed_beside_graphs_never_survives_as_the_whole_chain() {
+    // Kani's counterexample. Neither link is the wildcard: each permits only
+    // the graph it names. Their one common token was `*`, so the intersection
+    // came out as the bare wildcard and permitted every graph.
+    let x = auth(&["*", "g:a"]);
+    let y = auth(&["*", "g:b"]);
+    assert!(!x.permits("g:secrets") && !y.permits("g:secrets"));
+    let both = intersect_chain(&[x.clone(), y.clone()]);
+    assert!(both.is_empty(), "the chain holds {:?}", both.graphs());
+    assert!(!both.permits("g:secrets"));
+
+    // And grouping no longer changes the answer.
+    let z = auth(&["g:c"]);
+    assert_eq!(x.intersect(&y).intersect(&z), x.intersect(&y.intersect(&z)));
+}
+
+#[test]
 fn a_delegate_cannot_use_authority_its_caller_lacks() {
     // The authority-escalation-via-tool-capability defence (SARC §9.5). A
     // sub-agent whose own credentials are broader cannot use them, because the
@@ -306,6 +323,23 @@ fn a_wildcard_holder_still_narrows_to_its_delegate() {
         ),
         "the wildcard must not survive delegation to a scoped worker"
     );
+}
+
+#[test]
+fn two_mixed_wildcard_grants_do_not_open_the_write_path() {
+    let mut store = Store::open_in_memory_test_ns().unwrap();
+    declare(&mut store, "caller", &[ANY_GRAPH, "g:a"]);
+    declare(&mut store, "delegate", &[ANY_GRAPH, "g:b"]);
+    store.governance_config_mut().enforce_authority = true;
+
+    for chain in [vec!["caller"], vec!["delegate"], vec!["caller", "delegate"]] {
+        store.set_principal_chain(chain.iter().map(ToString::to_string).collect());
+        let written = store.transact(&a_fact(&store, "http://ex/x"), TS, None, None);
+        assert!(
+            matches!(written, Err(crate::error::Error::PolicyDenied(_))),
+            "no link grants ROOT, yet {chain:?} got {written:?}"
+        );
+    }
 }
 
 fn load_authority(store: &mut Store, turtle: &str, graph: i64) {

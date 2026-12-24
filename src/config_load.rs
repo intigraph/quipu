@@ -95,11 +95,12 @@ fn parse_strict(content: &str, path: &Path) -> crate::Result<QuipuConfig> {
     Ok(parsed)
 }
 
-/// A scoped-read profile is opt-in through exactly `[quipu.server.scoped_reads]`.
+/// A scoped-read profile is opt-in through exactly `[quipu.server.scoped_reads]`,
+/// and graph-scoped replication through `[quipu.server.scoped_replication]`.
 /// `ServerConfig` ignores unknown keys, so a misspelled or misplaced profile
 /// would otherwise parse as "no profile" and start the legacy open-read
 /// server, the one outcome the profile exists to prevent (aegis-44r G5).
-/// Apart from the existing server writer-credential key, any other key in
+/// Apart from those and the existing server writer-credential key, any key in
 /// `[quipu]` or `[quipu.server]` whose name contains "scoped" refuses startup.
 /// Unrelated unknown keys stay accepted, so this
 /// does not tighten parsing for existing configurations. The message names
@@ -127,7 +128,7 @@ fn refuse_misplaced_scoped_keys(content: &str, path: &Path) -> crate::Result<()>
         && server.keys().any(|key| {
             !matches!(
                 key.as_str(),
-                "scoped_reads" | "scoped_writer_credentials_file"
+                "scoped_reads" | "scoped_replication" | "scoped_writer_credentials_file"
             ) && looks_scoped(key)
         })
     {
@@ -178,6 +179,9 @@ mod strict_tests {
             "[quipu.server.scoped-reads]\npolicy_path = \"/p\"\nowner = \"urn:o\"\n",
             "[quipu.server.Scoped_Reads]\npolicy_path = \"/p\"\nowner = \"urn:o\"\n",
             "[quipu.scoped_reads]\npolicy_path = \"/p\"\nowner = \"urn:o\"\n",
+            "[quipu.server.scoped_replicaton]\ncredentials_file = \"/p\"\n",
+            "[quipu.server.scoped-replication]\ncredentials_file = \"/p\"\n",
+            "[quipu.scoped_replication]\ncredentials_file = \"/p\"\n",
             "[quipu.server]\nscoped = true\n",
             "[quipu.server]\nscoped_writer_credential_file = \"private-sentinel\"\n",
             "[quipu]\nscoped_writer_credentials_file = \"private-sentinel\"\n",

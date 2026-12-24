@@ -342,6 +342,12 @@ impl Store {
         #[cfg(test)]
         shared::counts::record(self.conn.path().unwrap_or_default(), split);
 
+        use crate::search_outcome::observation::keyword::Path;
+        crate::metrics::search_phases::keyword_path(if split {
+            Path::Shared
+        } else {
+            Path::Independent
+        });
         while let Some(r) = rows.next()? {
             let graph_id: i64 = r.get(2)?;
             let graph = if split { graph_id } else { 0 };

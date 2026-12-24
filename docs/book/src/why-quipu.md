@@ -448,6 +448,7 @@ primitive only, not reachable from the shipped binaries · 🔜 planned.
 | Constraint metadata (class, verification point, θ, τ_rev) | ✅ | `shapes/governance.ttl` |
 | Tripwire path-boundary policies (`aegis:appliesTo`) | ✅ | `shapes/policies/tripwire.ttl`; deny hard @ PAG, throttle soft @ PAA |
 | Class ↔ placement conformance | ✅ | Refused at write; a soft constraint cannot be placed at the gate |
+| Signed HTTP writes (ed25519) | ✅ | Opt-in per key; [Security and access model](concepts/security-and-access.md) |
 | Signed verdicts (ed25519) | ✅ | Evidence-hash-bound, verified against a human-authored root of trust |
 | Escalation router with a bounded window | ✅ | Default-deny past `τ_rev`; records the request, does not deliver it |
 | Authority intersection over named graphs | ✅ | Off by default; a delegate can only narrow |

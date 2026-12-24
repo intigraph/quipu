@@ -169,7 +169,10 @@
           ],
           "properties": {
             "operation": {
-              "const": "replication-upgrade-order/v1"
+              "enum": [
+                "replication-upgrade-order/v1",
+                "enforced-snapshot-restore-refusal/v1"
+              ]
             },
             "description": {
               "type": "string",
@@ -204,7 +207,8 @@
         "operation": {
           "enum": [
             "managed-reader-first-writer-upgrade/v1",
-            "managed-source-first-relay-upgrade/v1"
+            "managed-source-first-relay-upgrade/v1",
+            "explicit-independent-recovery/v1"
           ]
         },
         "steps": {

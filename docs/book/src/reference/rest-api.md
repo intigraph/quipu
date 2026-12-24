@@ -302,6 +302,11 @@ not limit which graphs an otherwise authorized read can see. Use a distinct
 token and keep `auth_token` configured to prevent anonymous writes.
 Use `read_auth = "bearer"` to protect ordinary reads from anonymous access.
 
+Upgrade the server before adding `read_only` entries. Release 0.19.27 rejects a
+registry that contains one. With `read_auth = "bearer"` it refuses to start.
+With `read_auth` unset it starts with a warning and activates no named
+credential from the file, including ordinary writers.
+
 To revoke a reader, atomically replace the registry without its entry.
 Central composed queries check the current registry before execution and
 again before releasing results. Restart the server to replace the startup
@@ -570,15 +575,26 @@ unknown or expired bound, incomplete bootstrap or a stopped applier returns
 503 with a reason. Rebuild a relay whose stored subscription is missing or
 differs from the configured source, key or graphs before restarting it.
 
-Relays request `X-Quipu-Shapes: v1` on the stream and have no opt-out: a
-relay that cannot verify shapes never answers as current. For graph-scoped
+By default a relay requests `X-Quipu-Shapes: v1` on the stream, and one that
+cannot verify shapes never answers as current. For graph-scoped
 credentials the source refuses this request unless
 the server starts with `QUIPU_SCOPED_REPLICATION_ALLOW_SHAPES=true`. Enable this
 only if **every** admitted follower may read the entire store's shape history,
 including closed versions. Graph grants still apply to all fact data.
 
+To follow a graph-scoped source without that grant, set `request_shapes = false`
+under `[quipu.server.relay]`. The relay then omits the header and copies facts
+only, both when serving and in a finite run. It never claims shape coverage:
+`X-Quipu-Shapes-Revision` is `unknown`, `shapes_revision` on readiness is `null`,
+and any read with `X-Quipu-Require-Shapes-Revision` returns 409
+`shapes_revision_mismatch`. A follower that requests shapes from this relay gets
+no coverage. Reads need signed coverage of every applied fact, otherwise they
+return 503 `coverage_unknown`. The setting widens no grant: the source still
+refuses every graph outside it.
+
 Upgrade the source before every pinned relay, including relays using
-full-store credentials. Only scoped credentials need the grant. To revoke
+full-store credentials, unless the relay sets `request_shapes = false`. Only
+scoped credentials that request shapes need the grant. To revoke
 it, unset the variable, restart the source and verify that a scoped stream
 request with `X-Quipu-Shapes: v1` returns 403.
 A `[quipu.server.replica]` hot standby fed by
@@ -748,7 +764,8 @@ plain curl without a signed envelope cannot produce the authenticated result.
 
 ### `GET /stats`
 
-Store statistics, and the store id that signed writes bind to (quipu-write-v2).
+Store statistics, and the store id that signed writes bind to
+([`quipu-write-v2`](../concepts/security-and-access.md#what-a-signed-write-contains)).
 
 ```bash
 curl localhost:3030/stats
@@ -3177,6 +3194,11 @@ To replace that default, supply one registered graph IRI, dataset IRI or
 `urn:quipu:graph:root` in `graph`. An invalid or unknown graph or a non-null
 `graphs`, `fork` or `include_kinds` selector returns HTTP 400 without fallback.
 
+On a [split server](central-composed-reads.md#named-queries-on-a-split-server),
+ROOT and local queries remain available. Queries that select routed graphs
+require central reads and a full reader credential. An unbounded `GRAPH ?g`
+returns HTTP 400 naming the affected query.
+
 The result includes `query`, resolved `sparql`, `columns`, `rows`, `count` and
 `truncated: false`. The response includes all evaluated rows, even when
 the count exceeds `max_sparql_rows`. A template's `LIMIT` still constrains
@@ -5043,6 +5065,53 @@ then tails `/changes?since=<watermark_tx>` (design: `docs/design/as-of-share.md`
   never the last 1 GiB of free disk. These ceilings are fixed; no
   configuration key changes them.
 
+#### First copy from a graph-set owner
+
+With graph sets and central reads enabled, the same endpoint can cut one
+routed owner instead of the server's own store. Both features are off by
+default, and without them the request answers 503.
+
+```json
+{"graphs":["https://example.org/graph/hosts"],"context_graphs":[],
+ "owner_cut":true}
+```
+
+The response has the frames described above. All its facts come from one
+published cut of that owner. A change that the owner has applied but not
+published is not in the copy. The manifest names the cut, and the source always
+signs it. Build the `owner_cursor` for
+[`POST /replicate/stream`](#resuming-from-a-graph-set-owner) from it:
+
+| `owner_cursor` | Manifest field |
+|---|---|
+| `store_id` | `source.store_id` |
+| `log_epoch` | `source.log_epoch` |
+| `local_tx` | `watermark_tx` |
+
+Resume with the same `graphs` and `context_graphs`. The stream then starts at
+the first transaction after the copy.
+
+- `destination` works as above. `tx` and `expected_store_id` are refused with
+  422: the published head is the only cut, and the owner follows from the
+  graphs.
+- The access rules are those of the owner stream. Every scope and context graph
+  must belong to one routed owner and be authorized. A grant for one graph does
+  not open a sibling graph in the same file. Mixed owners, ROOT and frozen
+  graphs are refused with 400, relays with 403.
+- The source checks the grant, route, generation and log epoch again after the
+  read phase, before it sends anything. It checks the grant before each frame,
+  and all four again before the frame that completes the copy (`quipu.asof` or
+  `quipu.asof.commit`). After a restore, a changed assignment or a lost grant
+  the response is refused, or it ends without its commit frame. Discard an
+  incomplete copy and request a new one.
+- The ceilings, the spool quota and the single read phase are those of the
+  store cut. The time and WAL ceilings count from the moment the source pins
+  the owner's snapshot. The read phase also holds one of the configured concurrent central
+  reads, because it uses that read's reserved connection. With a concurrency of
+  1, other central reads wait or time out until it ends. The owner's own
+  readers and its writer stay free. 429 with `Retry-After` means that no
+  central read was free.
+
 ### `POST /replicate/stream`
 
 The scoped replication stream (design: `docs/design/local-sync-mode.md` §5). It carries, for one stream session, every change in its scope after the follower's cursor. The shared applier (`quipu::applier`) consumes it.
@@ -5086,10 +5155,10 @@ scope. Challenge the session as usual. A restore, changed assignment or lost
 grant closes the stream. Treat an unanswered challenge as unknown freshness.
 
 Use a consistent copy of this exact scope and context at one published
-owner transaction to start. This endpoint cannot create that first copy.
-Sending `"owner_cursor": null` returns 400 with that explanation. The legacy
-share and scalar cursor cannot establish an owner cut. Do not mix the two
-request forms. Stale epochs, negative or future transactions, mixed owners,
+owner transaction to start. [`POST /share/asof` with `owner_cut`](#first-copy-from-a-graph-set-owner)
+creates it. This endpoint does not: sending `"owner_cursor": null` returns 400
+with that explanation. A share of the server's own store and a scalar cursor
+cannot establish an owner cut. Do not mix the two request forms. Stale epochs, negative or future transactions, mixed owners,
 relays and shape history are refused.
 
 ### `POST /replicate/challenge`

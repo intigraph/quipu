@@ -62,6 +62,8 @@ jobs:
       ci_writer_ownership: ${{ steps.class.outputs.ci_writer_ownership }}
       ci_clippy: ${{ steps.class.outputs.ci_clippy }}
       ci_test: ${{ steps.class.outputs.ci_test }}
+      ci_test_shacl: ${{ steps.class.outputs.ci_test_shacl }}
+      ci_test_owl: ${{ steps.class.outputs.ci_test_owl }}
       ci_generated_docs: ${{ steps.class.outputs.ci_generated_docs }}
       ci_build: ${{ steps.class.outputs.ci_build }}
       ci_wasm: ${{ steps.class.outputs.ci_wasm }}
@@ -250,6 +252,18 @@ jobs:
           grep -Fx 'test graph_sets_startup::read::tests::s5_authority_changed_between_open_and_recheck_refuses_the_read ... ok' "$RUNNER_TEMP/graph-set-read-tests.txt"
           grep -Fx 'test graph_sets_startup::read::tests::w1_the_mounted_reads_sit_behind_the_real_auth_layer ... ok' "$RUNNER_TEMP/graph-set-read-tests.txt"
           grep -Fx 'test replica::tests::configured_legacy_witness_routes_server_open_through_enrolled_admission ... ok' "$RUNNER_TEMP/graph-set-read-tests.txt"
+      - name: No read-only credential writes on a split server or an owner server
+        if: runner.os == 'Linux'
+        env:
+          CARGO_BUILD_JOBS: 2
+          CARGO_PROFILE_TEST_DEBUG: 0
+        shell: bash
+        run: |
+          set -o pipefail
+          cargo test --locked --no-default-features --features shacl,onnx,server,ownership-witness-s3 --test named_reader_matrix -- --nocapture --color never | tee "$RUNNER_TEMP/named-reader-matrix.txt"
+          grep -F 'no_read_only_credential_writes_on_either_server ... ' "$RUNNER_TEMP/named-reader-matrix.txt"
+          grep -E '^PASS [0-9]+ readers, ' "$RUNNER_TEMP/named-reader-matrix.txt"
+          python3 -B -m unittest discover -s docs/probes/seeds-routed-lab -p test_read_only.py
       - name: Mini CLI declaration and carried-shape integrity refusals
         if: runner.os == 'Linux'
         env:
@@ -476,41 +490,16 @@ jobs:
       queue: max
       cancel-in-progress: false
     env:
-      # Serial feature builds must fit on the hosted runner together.
       CARGO_PROFILE_DEV_DEBUG: "0"
       CARGO_PROFILE_TEST_DEBUG: "0"
       CARGO_INCREMENTAL: "0"
     strategy:
+      # One leg, still a matrix: when the change class bypasses this job, GitHub
+      # reports the unexpanded name, which merge tooling matches exactly.
       matrix:
         include:
           - name: default
             flags: "--no-default-features"
-          - name: shacl
-            flags: "--no-default-features --features shacl"
-          # `owl` is a PUSH-matrix arm, not an extended-features one, and both
-          # halves of that are deliberate (aegis-0bk90r).
-          #
-          # WHY IT MUST RUN AT ALL: tests/bfo_lite_ontology.rs and
-          # tests/ontology_axiom_sets.rs are `#![cfg(feature = "owl")]`, so
-          # under every other arm they compile to NOTHING and the run reports
-          # `running 0 tests ... ok`. Seven tests read as green coverage while
-          # guarding nothing, and bfo_lite_ontology was in fact FAILING on main
-          # the whole time — three governed classes reached no BFO root.
-          #
-          # WHY NOT extended-features: that job is `if: github.event_name !=
-          # 'push'`, so it would still never run on a push to main — which is
-          # the gap, not a smaller version of it. And `owl = []` in Cargo.toml
-          # pulls no dependencies, so this arm costs compile time for cfg'd
-          # code and nothing else.
-          #
-          # `owl` is ENABLED in the deployed binary (confirmed via its own /version
-          # endpoint), so this guards behaviour that is serving, not an optional surface.
-          # The owl configuration runs serially in the shacl leg below.
-          # The gated RemoteProvider tests, which `--no-default-features`
-          # compiles out entirely, run in extended-features on PRs/nightly.
-          # Runs the LanceDB backend's own tests AND the config-selection test
-          # that proves a write through the store lands there and not in the
-          # SQLite table (quipu-lv7). Extended-features compiles and runs them.
     steps:
       - uses: actions/checkout@v4
         with:
@@ -521,7 +510,7 @@ jobs:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-          # A new, sources-only namespace cannot restore old target archives.
+          # Sources only: a target archive would cost more disk than it saves.
           key: ${{ runner.os }}-cargo-test-sources-v2-${{ matrix.name }}-${{ hashFiles('**/Cargo.lock') }}
           restore-keys: |
             ${{ runner.os }}-cargo-test-sources-v2-${{ matrix.name }}-
@@ -530,34 +519,12 @@ jobs:
         run: |
           cargo test ${{ matrix.flags }} --features ha-read-profile --lib ha_read::
           cargo test ${{ matrix.flags }} --features ha-read-profile --lib read_authorization::
-      - name: Free completed test artifacts before OWL
-        if: matrix.name == 'shacl'
-        run: |
-          set -euo pipefail
-          {
-            echo 'Disk before OWL cleanup'
-            df -h / "$GITHUB_WORKSPACE"
-            cargo clean
-            echo 'Disk after OWL cleanup'
-            df -h / "$GITHUB_WORKSPACE"
-          } 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
-      - name: Test owl configuration in the shacl runner
-        if: matrix.name == 'shacl'
-        run: cargo test --features shacl,owl
-
-      # Release correctness already requires this job. No path filter or driver config.
-      - name: Verify pendant Git merge semantics
-        if: matrix.name == 'shacl'
-        run: |
-          cargo build --locked --features shacl --bin quipu
-          python3 scripts/ci/pendant-merge-check.py
 
       # The evidence behind "the label homomorphism is machine-checked"
       # (aegis-xfuch4.4): every lattice law at 10,000 seeded cases on the real
       # meet AND on a deliberately widening one, which the direction laws must
       # catch. Reuses this arm's test build; about 2 s of test time.
       - name: Label-lattice property evidence
-        if: matrix.name == 'default'
         env:
           QUIPU_EVIDENCE_CASES: "10000"
           QUIPU_EVIDENCE_DIR: target/evidence
@@ -565,12 +532,120 @@ jobs:
           cargo test ${{ matrix.flags }} --lib lattice::evidence_tests
           cat target/evidence/lattice-proptest.md >> "$GITHUB_STEP_SUMMARY"
       - name: Upload label-lattice evidence
-        if: matrix.name == 'default'
         uses: actions/upload-artifact@v4
         with:
           name: lattice-proptest-evidence
           path: target/evidence/lattice-proptest.*
           if-no-files-found: error
+
+  # The shacl and shacl+owl configurations run side by side, each on its own
+  # runner. Run back to back on one runner they were the longest check by far.
+  # `Test (shacl)` below is the required context, and it needs both.
+  test-shacl:
+    if: ${{ needs.classify.result == 'success' && (github.event_name != 'pull_request' || !github.event.pull_request.draft) && needs.classify.outputs.ci_test_shacl == 'true' }}
+    needs: classify
+    name: Shacl test suite
+    runs-on: ubuntu-latest
+    concurrency:
+      group: "${{ github.event_name == 'pull_request' && format('quipu-pr-{0}-runner-2', github.event.pull_request.number) || format('quipu-test-shacl-{0}-{1}-{2}-{3}', github.workflow, github.run_id, github.run_attempt, strategy.job-index) }}"
+      queue: max
+      cancel-in-progress: false
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          # Sources only: a target archive would cost more disk than it saves.
+          key: ${{ runner.os }}-cargo-test-sources-v2-shacl-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-test-sources-v2-shacl-
+      - run: cargo test --no-default-features --features shacl
+      - name: Inactive SQLite HA profile and authorization controls
+        run: |
+          cargo test --no-default-features --features shacl --features ha-read-profile --lib ha_read::
+          cargo test --no-default-features --features shacl --features ha-read-profile --lib read_authorization::
+      - name: Verify pendant Git merge semantics
+        run: |
+          cargo build --locked --features shacl --bin quipu
+          python3 scripts/ci/pendant-merge-check.py
+
+  # tests/bfo_lite_ontology.rs and tests/ontology_axiom_sets.rs are
+  # `#![cfg(feature = "owl")]`: without this job they compile to nothing and
+  # report `running 0 tests ... ok`. The deployed server enables `owl`, so this
+  # guards serving behaviour and must run on every push, not only nightly.
+  test-owl:
+    if: ${{ needs.classify.result == 'success' && (github.event_name != 'pull_request' || !github.event.pull_request.draft) && needs.classify.outputs.ci_test_owl == 'true' }}
+    needs: classify
+    name: OWL test suite
+    runs-on: ubuntu-latest
+    concurrency:
+      group: "${{ github.event_name == 'pull_request' && format('quipu-pr-{0}-runner-4', github.event.pull_request.number) || format('quipu-test-owl-{0}-{1}-{2}-{3}', github.workflow, github.run_id, github.run_attempt, strategy.job-index) }}"
+      queue: max
+      cancel-in-progress: false
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          # Sources only: a target archive would cost more disk than it saves.
+          key: ${{ runner.os }}-cargo-test-sources-v2-owl-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-test-sources-v2-owl-
+      - run: cargo test --features shacl,owl
+
+  # Branch protection and deployment admission both require the context
+  # `Test (shacl)` by name, and deployment admission reads no aggregate. This
+  # job owns that name and passes only when BOTH suites passed, so neither can
+  # fail past a merge or a deploy. It must always report: some consumers accept
+  # a skipped check, so a plain `needs` (skipped when a suite fails) would fail
+  # open. It also reports the context when the change class bypasses the suites.
+  test-shacl-verdict:
+    name: Test (shacl)
+    if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && (always())) && (github.event_name != 'pull_request' || !cancelled()) }}
+    needs: [classify, test-shacl, test-owl]
+    runs-on: ubuntu-latest
+    concurrency:
+      group: "${{ github.event_name == 'pull_request' && format('quipu-pr-{0}-runner-3', github.event.pull_request.number) || format('quipu-test-shacl-verdict-{0}-{1}-{2}-{3}', github.workflow, github.run_id, github.run_attempt, strategy.job-index) }}"
+      queue: max
+      cancel-in-progress: false
+    timeout-minutes: 5
+    steps:
+      - name: Require the shacl and OWL suites
+        env:
+          CLASSIFY: ${{ needs.classify.result }}
+          SHACL_REQUIRED: ${{ needs.classify.outputs.ci_test_shacl }}
+          SHACL_RESULT: ${{ needs.test-shacl.result }}
+          OWL_REQUIRED: ${{ needs.classify.outputs.ci_test_owl }}
+          OWL_RESULT: ${{ needs.test-owl.result }}
+        run: |
+          set -euo pipefail
+          echo "classify=$CLASSIFY shacl=$SHACL_RESULT (required=$SHACL_REQUIRED) owl=$OWL_RESULT (required=$OWL_REQUIRED)"
+          [ "$CLASSIFY" = success ] || { echo "refused: classification did not succeed"; exit 1; }
+          for suite in "shacl:$SHACL_REQUIRED:$SHACL_RESULT" "owl:$OWL_REQUIRED:$OWL_RESULT"; do
+            case "$suite" in
+              *:true:success) ;;
+              *:false:skipped) echo "${suite%%:*} bypassed by the declared change class" ;;
+              *) echo "refused: $suite"; exit 1 ;;
+            esac
+          done
 
   # Unique but non-CD-gating cfg surfaces. Run them serially nightly so
   # they remain release evidence without competing with a pushed head's six
@@ -1158,6 +1233,54 @@ jobs:
   # FILTER((X) || false), which no pushdown touches. Rows must match, and the
   # defeated/pushed ratio must stay above the budget: an in-run positive
   # control, so runner speed cancels out. Release build, as served.
+  # Every value of every label axis and every delegation chain of up to three
+  # links, proved rather than sampled (docs/design/kani-lattice-proofs.md).
+  # Nightly: the proofs move only when src/lattice*.rs or the authority module
+  # does, and a proof job on every pull request would cost a runner slot.
+  kani:
+    name: Label lattice and authority proofs
+    if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    concurrency:
+      group: "${{ github.event_name == 'pull_request' && format('quipu-pr-{0}-runner-2', github.event.pull_request.number) || format('quipu-kani-{0}-{1}-{2}-{3}', github.workflow, github.run_id, github.run_attempt, strategy.job-index) }}"
+      queue: max
+      cancel-in-progress: false
+    # The time budget. A proof that stops converging fails here, not silently.
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: extractions/setup-just@v3
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: ${{ runner.os }}-cargo-kani-sources-v1-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-kani-sources-v1-
+      - name: Install the pinned Kani release
+        run: |
+          cargo install --locked kani-verifier --version 0.69.0
+          cargo kani setup
+      - name: Prove the laws
+        run: just kani
+      - name: Publish the harness results
+        if: always()
+        run: |
+          {
+            echo '## Label lattice and authority: Kani'
+            echo '```'
+            grep -E 'Checking harness|VERIFICATION:-|Verification Time|Failed Checks|^Complete' target/kani-report.txt || echo 'no report'
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kani-proof-report
+          path: target/kani-report.txt
+          if-no-files-found: error
+
   query-perf:
     name: String filter query performance gate
     if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
@@ -1384,6 +1507,7 @@ jobs:
           CLASSES: ${{ needs.classify.outputs.classes }}
         run: echo "clippy bypassed for change class $CLASSES (ci/change-classes.yml)"
 
+  # `Test (shacl)` has no twin: its verdict job reports the bypass itself.
   test-bypass:
     name: Test (${{ matrix.name }})
     needs: classify
@@ -1398,7 +1522,6 @@ jobs:
       matrix:
         include:
           - name: default
-          - name: shacl
     steps:
       - name: Bypassed by the declared change class
         env:
@@ -1425,8 +1548,8 @@ jobs:
     name: Release correctness
     if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && (always())) && (github.event_name != 'pull_request' || !cancelled()) }}
     # Every mapped ci job: a job the class requires can never fail outside this gate.
-    needs: [classify, deploy-skip-proof, query-builders, fmt, writer-ownership, clippy, test, generated-docs,
-            build, wasm, wasm-explorer, check, source-size, lint-markdown, shacl-write-path, conformance,
+    needs: [classify, deploy-skip-proof, query-builders, fmt, writer-ownership, clippy, test, test-shacl, test-owl,
+            generated-docs, build, wasm, wasm-explorer, check, source-size, lint-markdown, shacl-write-path, conformance,
             repository-pendant-source]
     runs-on: ubuntu-latest
     concurrency:
@@ -1449,7 +1572,7 @@ jobs:
   extended-correctness:
     name: Extended correctness
     if: ${{ (always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')) && (github.event_name != 'pull_request' || !cancelled()) }}
-    needs: [extended-features, build-full, wasm, source-size, load-test, query-perf, lint-markdown]
+    needs: [extended-features, build-full, wasm, source-size, load-test, query-perf, kani, lint-markdown]
     runs-on: ubuntu-latest
     concurrency:
       group: "${{ github.event_name == 'pull_request' && format('quipu-pr-{0}-runner-1', github.event.pull_request.number) || format('quipu-extended-correctness-{0}-{1}-{2}-{3}', github.workflow, github.run_id, github.run_attempt, strategy.job-index) }}"

@@ -186,6 +186,7 @@ mod tests {
             upstream_key: "fixture".into(),
             graphs: vec![],
             context_graphs: vec![],
+            request_shapes: true,
         });
         assert!(
             BearerPolicy::new(Some("own".into()), None, None, 1)

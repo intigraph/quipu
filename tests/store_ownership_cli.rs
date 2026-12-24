@@ -27,6 +27,9 @@ fn store_ownership_cli_restore_and_repeated_adopt_mint_new_epochs() {
     );
     let restored: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_ne!(restored["log_epoch"], old);
+    assert_eq!(restored["owned"], true);
+    assert_eq!(restored["exclusive"], false);
+    assert_eq!(restored["store_id"], store.store_id().unwrap());
     let output = Command::new(env!("CARGO_BIN_EXE_quipu"))
         .args(["store", "adopt", "--db", target.to_str().unwrap()])
         .current_dir(dir.path())
@@ -111,4 +114,36 @@ fn legacy_cli_restart_preserves_data_and_epoch_without_activating_enforcement() 
         assert!(reopened.require_ownership().is_err());
     }
     assert!(!path.with_extension("db.ownership.json").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn restoring_an_enforced_store_needs_the_recovery_flag() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("source.db");
+    let target = dir.path().join("target.db");
+    drop(quipu::Store::open(source.to_str().unwrap()).unwrap());
+    quipu::Store::adopt(source.to_str().unwrap()).unwrap();
+    let restore = |flags: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_quipu"))
+            .args(["store", "restore"])
+            .args(flags)
+            .args([source.to_str().unwrap(), "--db", target.to_str().unwrap()])
+            .current_dir(dir.path())
+            .output()
+            .unwrap()
+    };
+    let refused = restore(&[]);
+    assert!(!refused.status.success());
+    assert!(refused.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("--independent-recovery"));
+    assert!(!target.exists());
+
+    let accepted = restore(&["--independent-recovery"]);
+    assert!(accepted.status.success(), "{accepted:?}");
+    let receipt: serde_json::Value = serde_json::from_slice(&accepted.stdout).unwrap();
+    assert_eq!(receipt["exclusive"], false);
+    let source = quipu::Store::open(source.to_str().unwrap()).unwrap();
+    assert_eq!(receipt["store_id"], source.store_id().unwrap());
+    assert!(String::from_utf8_lossy(&accepted.stderr).contains("not exclusive"));
 }

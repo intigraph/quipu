@@ -10,7 +10,7 @@ use super::{
 };
 
 #[path = "asof.rs"]
-mod asof;
+pub(crate) mod asof;
 #[path = "replicate_challenge_timing.rs"]
 pub(crate) mod replicate_challenge_timing;
 #[path = "replicate_stream.rs"]

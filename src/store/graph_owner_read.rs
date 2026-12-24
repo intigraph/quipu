@@ -24,6 +24,57 @@ pub struct CapturedRead<'a> {
     pub legacy: bool,
 }
 
+/// One routed owner's publication cut on its own read-only connection. The
+/// snapshot ends when it is dropped, or earlier if its reader ends it.
+pub struct OwnerSnapshot {
+    store: Store,
+    published_tx: i64,
+    since: crate::asof_share::PinnedSince,
+}
+
+impl OwnerSnapshot {
+    /// Open and begin while `read`'s owner is fenced. The head must be the
+    /// captured one: anything else is not the same cut.
+    pub(super) fn begin(
+        path: &str,
+        read: &CapturedRead<'_>,
+        allocation: crate::memory_budget::MemoryAllocation,
+    ) -> Result<Self> {
+        let mut store = Store::open_read_only(path)?;
+        read.store.share_admission_with(&mut store)?;
+        store.adopt_read_config_from(read.store);
+        store.apply_memory_allocation(allocation)?;
+        // Before the first read pins the WAL, so the copy's ceilings count
+        // the whole time this snapshot is open.
+        let since = crate::asof_share::PinnedSince::now(&store)?;
+        store.conn.execute_batch("BEGIN")?;
+        Owner::check_identity(read.route, &store)?;
+        if store.latest_tx_id()? != read.local_tx {
+            return Err(refused("owner snapshot is not the captured cut"));
+        }
+        Ok(Self {
+            store,
+            published_tx: read.published_tx,
+            since,
+        })
+    }
+
+    /// The baselines of the copy's time and WAL ceilings.
+    pub(crate) fn pinned_since(&self) -> &crate::asof_share::PinnedSince {
+        &self.since
+    }
+
+    /// The connection, inside the snapshot.
+    pub fn store(&self) -> &Store {
+        &self.store
+    }
+
+    /// The last transaction this snapshot may show.
+    pub fn published_tx(&self) -> i64 {
+        self.published_tx
+    }
+}
+
 impl Owner {
     /// Capture a strict cut of an already authorized, bounded owner selection.
     /// Refuses immediately if any selected fence/reader is occupied; no queue,

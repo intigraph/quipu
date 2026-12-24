@@ -42,6 +42,9 @@
 //! orchestrator's. The wildcard widens nothing under intersection; it only
 //! declines to narrow.
 
+#[cfg(kani)]
+use crate::proof_set::BTreeSet;
+#[cfg(not(kani))]
 use std::collections::BTreeSet;
 
 use crate::error::Result;
@@ -55,21 +58,30 @@ pub const ANY_GRAPH: &str = "*";
 /// What one principal — or a whole call chain — is permitted to do.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Authority {
-    /// Graph IRIs this authority covers, or a single [`ANY_GRAPH`].
+    /// Graph IRIs this authority covers, or a single [`ANY_GRAPH`]. Never the
+    /// wildcard beside a graph: [`Authority::over`] establishes that, and
+    /// [`Authority::intersect`] relies on it.
     graphs: BTreeSet<String>,
 }
 
 impl Authority {
     /// An authority over exactly these graphs.
+    ///
+    /// A wildcard listed beside named graphs has never granted every graph, so
+    /// it is dropped and the named graphs stand. Kept, it would be the one
+    /// token two such authorities share, and their intersection would be the
+    /// bare wildcard: a chain permitting what none of its links does.
     #[must_use]
     pub fn over<I, S>(graphs: I) -> Self
     where
         I: IntoIterator<Item = S>,
         S: Into<String>,
     {
-        Self {
-            graphs: graphs.into_iter().map(Into::into).collect(),
+        let mut graphs: BTreeSet<String> = graphs.into_iter().map(Into::into).collect();
+        if graphs.len() > 1 {
+            graphs.remove(ANY_GRAPH);
         }
+        Self { graphs }
     }
 
     /// The unconstrained authority — every graph.
@@ -233,3 +245,7 @@ pub fn refusal(chain: &[String], graph_iri: &str, authority: &Authority) -> Stri
 #[cfg(test)]
 #[path = "authority_tests.rs"]
 mod tests;
+
+#[cfg(kani)]
+#[path = "authority_proofs.rs"]
+mod proofs;

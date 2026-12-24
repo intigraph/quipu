@@ -4,6 +4,62 @@
 
 Draft records are incomplete and cannot satisfy release readiness. Doctor produces read-only plans; a plan never grants migration authority.
 
+## Restoring an enforced store needs an explicit recovery choice
+
+**ID:** enforced-restore-explicit-recovery — **Status:** draft
+
+**Affected:** quipu (versions unknown)
+
+**Target platforms:** unknown (draft)
+
+&#96;quipu store restore&#96; and the library call &#96;Store::restore&#96; now refuse a snapshot of a store with enforced ownership. The command exits nonzero with a message naming --independent-recovery, and no destination is created. Before this change the restore succeeded and could leave two enforced writers sharing one store_id. Never-enforced (INACTIVE) snapshots still restore without the flag. &#96;quipu restore&#96; for full and text packs is unchanged. A successful &#96;store restore&#96; also prints a warning to stderr and adds &#96;exclusive&#96; (always false) and &#96;store_id&#96; to its JSON receipt.
+
+**Source:** `https://github.com/intigraph/quipu/blob/main/docs/design/store-ownership.md`
+
+### Detect
+
+Search backup, recovery and test automation for &#96;store restore&#96; and &#96;Store::restore&#96;. For each source snapshot, open a read-only copy and check whether its schema contains the ownership_enforcement table. &#96;quipu store status&#96; is not enough: a copied snapshot of an enforced store reports an ownership error, not ENFORCED. A caller is affected if the table exists. Also find callers that treat any stderr output as failure or reject unknown receipt fields. An unreadable snapshot or an uninspected caller is UNKNOWN.
+
+### Correct
+
+Operation: explicit-independent-recovery/v1. Separate admission required.
+
+**Correction packet:** `not supplied (draft)` — SHA256: unknown.
+
+1. Do not add --independent-recovery to automation as a fallback after a refusal. Each use is an operator decision about one snapshot.
+2. If the original owner or a successor is healthy, keep using it and do not restore. To move a healthy enforced store on the same host, use the local transfer operation, which fences the source.
+3. For disaster recovery, first confirm that the original owner and every successor of that store_id are stopped and will not restart as writers.
+4. Then run &#96;quipu store restore --independent-recovery &lt;snapshot.db&gt; --db &lt;new-path&gt;&#96;, or call &#96;Store::restore_independent&#96;. The destination must not exist.
+5. If the refusal reports an enrolled, retired, incomplete or malformed source, stop. The flag does not lift those refusals. Preserve the files for reconciliation.
+6. Bootstrap followers again: the restored store has a new log epoch.
+
+### Prerequisites
+
+- The exact affected and target releases are unknown until a release ships this change; this draft cannot ship.
+- Callers outside the Quipu source tree have not been fully inventoried.
+- Identify the original owner of each snapshot and every later successor. A snapshot carries no record of a retirement that happened after it was taken.
+
+### Validate
+
+- Without the flag, restoring an enforced snapshot exits nonzero and creates no destination or sidecar file.
+- With the flag, the receipt reports &#96;exclusive: false&#96; and the source store_id, and the log epoch is new.
+- Exactly one intended writer of that store_id is running. Quipu does not check this; the receipt is not evidence of exclusivity.
+- Restoring a never-enforced snapshot still succeeds without the flag.
+
+### Roll back
+
+Return to the prior release. Restores of enforced snapshots then succeed without a warning again, so keep the manual check that no other writer is active. No stored data or schema changes in either direction.
+
+Rolling back Quipu does not undo a restore, stop a second writer or merge diverged histories. Stop both writers, preserve both databases and their ownership files, and reconcile before choosing one owner.
+
+**Rollback packet:** `not supplied (draft)` — SHA256: unknown.
+
+**Data-loss limit:** The refusal loses no data. An independent recovery omits every write made after the snapshot. If two writers ran under one store_id, choosing one discards the other's later writes unless they are reconciled separately.
+
+**Release readiness:** incomplete: review_ref, approval_ref, status=ready, targets, affected exact versions, reviewed correction packet, reviewed rollback packet
+
+**Required release approver:** Stiwi.
+
 ## Upgrade the source before every pinned relay
 
 **ID:** scoped-relay-shapes-source-first — **Status:** draft
@@ -12,7 +68,7 @@ Draft records are incomplete and cannot satisfy release readiness. Doctor produc
 
 **Target platforms:** unknown (draft)
 
-Every pinned relay sends X-Quipu-Shapes: v1 and requires a verified shapes_v1 revision for coverage, whether it uses full-store or scoped credentials. There is no relay-side opt-out. If you upgrade the relay before its source, the relay may apply facts but rejects coverage without a verified revision. Readiness and reads return 503. Only scoped credentials require QUIPU_SCOPED_REPLICATION_ALLOW_SHAPES=true on the upgraded source. Without that grant, the source rejects the scoped stream request with 403. An unscoped &#91;quipu.server.replica&#93; hot standby following /changes is unaffected and needs neither the header nor the grant.
+By default, every pinned relay sends X-Quipu-Shapes: v1 and requires a verified shapes_v1 revision for coverage, whether it uses full-store or scoped credentials. A relay with request_shapes = false under &#91;quipu.server.relay&#93; sends no such header, copies facts only and reports its shapes revision as unknown. If you upgrade the relay before its source, the relay may apply facts but rejects coverage without a verified revision. Readiness and reads return 503. Only scoped credentials require QUIPU_SCOPED_REPLICATION_ALLOW_SHAPES=true on the upgraded source. Without that grant, the source rejects a scoped stream request for shapes with 403. An unscoped &#91;quipu.server.replica&#93; hot standby following /changes is unaffected and needs neither the header nor the grant.
 
 **Source:** `https://github.com/intigraph/quipu/pull/1708`
 
@@ -27,9 +83,9 @@ Operation: managed-source-first-relay-upgrade/v1. Separate admission required.
 **Correction packet:** `not supplied (draft)` — SHA256: unknown.
 
 1. Upgrade the source first for every pinned relay. Existing relays keep working because they do not request shapes.
-2. For scoped credentials only, set QUIPU_SCOPED_REPLICATION_ALLOW_SHAPES=true on the source and restart it. Granting it exposes all shape history, including closed versions, to every follower admitted by that scoped replication profile. Binding a different profile resets the grant.
+2. For scoped credentials only, either set request_shapes = false on the relay, which copies granted facts without shape history, or set QUIPU_SCOPED_REPLICATION_ALLOW_SHAPES=true on the source and restart it. Granting it exposes all shape history, including closed versions, to every follower admitted by that scoped replication profile. Binding a different profile resets the grant.
 3. Upgrade relays in order from upstream to downstream. A relay upgraded first stays unready until its source supports shapes and, for scoped credentials, grants access.
-4. Confirm each upgraded relay reports ready with a shapes_revision before routing reads to it.
+4. Confirm each upgraded relay reports ready with a shapes_revision before routing reads to it. With request_shapes = false, expect ready with a null shapes_revision, and route no reader that requires a revision to it.
 
 ### Prerequisites
 
@@ -39,7 +95,7 @@ Operation: managed-source-first-relay-upgrade/v1. Separate admission required.
 
 ### Validate
 
-- GET /replica/ready on each upgraded relay returns ready with a shapes_revision, and reads carry X-Quipu-Shapes-Revision.
+- GET /replica/ready on each upgraded relay returns ready with a shapes_revision, and reads carry X-Quipu-Shapes-Revision. With request_shapes = false, shapes_revision is null, the header is unknown and a read that requires a revision returns 409.
 - A query sent with a different X-Quipu-Require-Shapes-Revision returns 409 shapes_revision_mismatch.
 - A server.replica hot standby continues to follow its source without configuration changes.
 
@@ -47,7 +103,7 @@ Operation: managed-source-first-relay-upgrade/v1. Separate admission required.
 
 Roll the relays back to their prior release first, then the source. An old relay never sends X-Quipu-Shapes and keeps working against either source.
 
-To revoke scoped access to shape history, unset QUIPU_SCOPED_REPLICATION_ALLOW_SHAPES on the source and restart the source. The running policy retains the grant until restart. After restart, verify that POST /replicate/stream with a valid scoped credential and X-Quipu-Shapes: v1 returns 403. Upgraded relays using scoped credentials stay unready while access is revoked. Rollback cannot recall shape history already replicated.
+To revoke scoped access to shape history, unset QUIPU_SCOPED_REPLICATION_ALLOW_SHAPES on the source and restart the source. The running policy retains the grant until restart. After restart, verify that POST /replicate/stream with a valid scoped credential and X-Quipu-Shapes: v1 returns 403. Upgraded relays that request shapes with scoped credentials stay unready while access is revoked. Rollback cannot recall shape history already replicated.
 
 **Rollback packet:** `not supplied (draft)` — SHA256: unknown.
 

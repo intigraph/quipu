@@ -120,6 +120,23 @@ impl Applier {
         Ok(())
     }
 
+    /// Follow without the source's shape history. Coverage is then accepted
+    /// without a shapes revision, and [`Self::relay_shapes_revision`] is always
+    /// `None`: shape coverage is unknown, never claimed.
+    pub fn follow_facts_only(&mut self) {
+        self.stream.facts_only = true;
+        self.stream.shapes_revision = None;
+    }
+
+    /// Whether signed coverage reaches every applied fact. This gates a
+    /// facts-only relay's reads. Coverage is stored with the facts, so unlike
+    /// the shapes revision it outlives the session that proved it.
+    #[must_use]
+    pub fn relay_facts_covered(&self) -> bool {
+        self.progress()
+            .is_none_or(|p| Some(p.source_tx) <= self.coverage())
+    }
+
     /// Verify the shape table in the caller's pinned read snapshot.
     ///
     /// # Errors
@@ -128,10 +145,7 @@ impl Applier {
         let Some(revision) = &self.stream.shapes_revision else {
             return Ok(None);
         };
-        if self
-            .progress()
-            .is_some_and(|p| Some(p.source_tx) > self.coverage())
-        {
+        if !self.relay_facts_covered() {
             return Ok(None);
         }
         let local = crate::replicate_shapes::revision(store)?;

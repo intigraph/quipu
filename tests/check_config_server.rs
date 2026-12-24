@@ -120,6 +120,74 @@ fn incident_profile_and_registry_fail_closed_without_store_access() {
     check(root, &path, false);
 }
 
+/// The block as a deployment template renders it: the verifier registry, then
+/// the nested policy table, after the writer's own server keys.
+#[test]
+fn rendered_scoped_replication_block_is_accepted_and_a_misspelling_refused() {
+    use quipu::read_authorization::OwnerReadPolicy;
+    use sha2::{Digest, Sha256};
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let (registry, policy) = (root.join("registry.json"), root.join("policy.db"));
+    let owner = "urn:example:read-authority";
+    fs::write(
+        &registry,
+        serde_json::to_vec(&serde_json::json!({
+            "version": 1, "credentials": [{"credential_id": "relay-test",
+            "principal": "urn:example:relay", "audience": "quipu",
+            "token_sha256": format!("{:x}", Sha256::digest(b"distinct-fixture-relay"))}]
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    OwnerReadPolicy::open(policy.to_str().unwrap(), owner).unwrap();
+    // The source store must exist, so that the check can prove the policy
+    // database is a different file. It is never opened.
+    let store = root.join("source.db");
+    fs::write(&store, "sentinel, not a database").unwrap();
+    let rendered = format!(
+        "[quipu]\nstore_path = \"{}\"\n\
+         [quipu.server]\n\
+         auth_token = \"{OPERATOR}\"\n\
+         [quipu.server.scoped_replication]\n\
+         credentials_file = \"{}\"\n\
+         [quipu.server.scoped_replication.policy]\n\
+         policy_path = \"{}\"\n\
+         owner = \"{owner}\"\n",
+        store.display(),
+        registry.display(),
+        policy.display()
+    );
+    let path = root.join("candidate.toml");
+    fs::write(&path, &rendered).unwrap();
+    let output = check(root, &path, true);
+    assert!(String::from_utf8_lossy(&output.stdout).contains("configuration valid"));
+
+    // Each misspelling would otherwise start a source with no scoped profile.
+    for (from, to) in [
+        ("server.scoped_replication", "server.scoped_replicaton"),
+        ("server.scoped_replication", "server.scoped-replication"),
+        (
+            "quipu.server.scoped_replication",
+            "quipu.scoped_replication",
+        ),
+        ("credentials_file", "credential_file"),
+        ("policy_path", "policy_file"),
+    ] {
+        fs::write(&path, rendered.replace(from, to)).unwrap();
+        check(root, &path, false);
+    }
+    // The accepted block is validated, not merely tolerated.
+    let shared = rendered.replace("policy.db", "source.db");
+    fs::write(&path, shared).unwrap();
+    check(root, &path, false);
+    fs::write(&path, &rendered).unwrap();
+    check(root, &path, true);
+    fs::remove_file(&registry).unwrap();
+    check(root, &path, false);
+    assert_eq!(fs::read(&store).unwrap(), b"sentinel, not a database");
+}
+
 #[test]
 fn missing_malformed_and_mixed_arguments_never_fall_through_to_serving() {
     let temp = tempfile::tempdir().unwrap();

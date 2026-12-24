@@ -1211,3 +1211,49 @@ ex:copy a rule:Rule ;
          treating an unsupported companion triple as a premise"
     );
 }
+
+/// Two rules can derive one tuple. When the first loses its support, only its
+/// own claim closes: the second rule's derivation still stands.
+#[test]
+fn a_tuple_derived_by_two_rules_survives_until_both_lose_it() {
+    let ttl = format!(
+        r#"
+@prefix rule: <{RULE_NS}> .
+@prefix ex: <http://example.org/rules/> .
+
+ex:r1 a rule:Rule ; rule:id "R1" ;
+    rule:head "h(?x, ?y)" ; rule:body "p(?x, ?y)" .
+ex:r2 a rule:Rule ; rule:id "R2" ;
+    rule:head "h(?x, ?y)" ; rule:body "q(?x, ?y)" .
+"#
+    );
+    let rs = parse_rules(&ttl, Some(PFX)).unwrap();
+    let h = format!("{PFX}h");
+    // Rules write in id order, so lose each one's support in turn.
+    for (lost, kept) in [("p", "q"), ("q", "p")] {
+        let mut store = Store::open_in_memory().unwrap();
+        assert_triple(&mut store, "ex:a", &format!("{PFX}p"), "ex:b");
+        assert_triple(&mut store, "ex:a", &format!("{PFX}q"), "ex:b");
+        evaluate(&mut store, &rs, TS).unwrap();
+
+        let current = |store: &Store| {
+            count_derived(store, &h, "reasoner:R1") + count_derived(store, &h, "reasoner:R2")
+        };
+        assert_eq!(current(&store), 2);
+        for (predicate, remaining) in [(lost, 1), (kept, 0)] {
+            let datum = Datum {
+                entity: store.lookup("ex:a").unwrap().unwrap(),
+                attribute: store.lookup(&format!("{PFX}{predicate}")).unwrap().unwrap(),
+                value: Value::Ref(store.lookup("ex:b").unwrap().unwrap()),
+                valid_from: TS.to_string(),
+                valid_to: None,
+                op: Op::Retract,
+            };
+            store
+                .transact(&[datum], TS, Some("test"), Some("base"))
+                .unwrap();
+            evaluate(&mut store, &rs, TS).unwrap();
+            assert_eq!(current(&store), remaining, "after losing {predicate}");
+        }
+    }
+}

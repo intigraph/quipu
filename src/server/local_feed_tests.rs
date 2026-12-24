@@ -92,7 +92,17 @@ async fn local_reader_admitted_catalog_without_central_reads() {
     let app = app(state);
     let ok = StatusCode::OK;
     let refused = StatusCode::SERVICE_UNAVAILABLE;
-    send(&app, "/ask", json!({"name":"list"}), refused).await;
+    let response = app
+        .clone()
+        .oneshot(
+            Request::post("/ask")
+                .header("content-type", "application/json")
+                .body(Body::from(json!({"name":"list"}).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), ok);
     for graph in [LEG, "ROOT"] {
         let page = send(&app, &format!("/changes?graph={graph}"), Value::Null, ok).await;
         assert_eq!(page["records"][0]["graph"], graph);

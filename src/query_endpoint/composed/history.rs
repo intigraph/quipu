@@ -12,6 +12,17 @@ pub(crate) struct Coordinate {
     pub(crate) local_tx: i64,
 }
 
+impl Coordinate {
+    /// The start of `route`'s log, before any transaction.
+    pub(crate) fn start(route: &Route) -> Self {
+        Self {
+            store_id: route.store_id.clone(),
+            log_epoch: route.log_epoch.clone(),
+            local_tx: 0,
+        }
+    }
+}
+
 fn invalid(reason: &str) -> quipu::Error {
     quipu::Error::InvalidValue(format!("owner history refused: {reason}"))
 }
@@ -184,14 +195,7 @@ pub(crate) async fn transactions(
         }
     } else {
         for route in &routes {
-            positions.insert(
-                route.store_id.clone(),
-                Coordinate {
-                    store_id: route.store_id.clone(),
-                    log_epoch: route.log_epoch.clone(),
-                    local_tx: 0,
-                },
-            );
+            positions.insert(route.store_id.clone(), Coordinate::start(route));
         }
     }
     let names: Vec<String> = routes.iter().map(|r| r.graph.clone()).collect();

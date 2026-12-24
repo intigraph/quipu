@@ -644,3 +644,210 @@ fn reactive_demotion_retains_evidence_and_does_not_repromote() {
             .any(|f| f.entity == s && f.attribute == h)
     );
 }
+
+// ── Recursive rules, reactive path ────────────────────────────
+
+/// `blocksT` as the transitive closure of `blockedOn`, split over two rules.
+fn closure_ttl() -> String {
+    format!(
+        r#"
+@prefix rule: <{RULE_NS}> .
+@prefix ex: <http://example.org/rules/> .
+
+ex:base a rule:Rule ; rule:id "BASE" ;
+    rule:head "blocksT(?a, ?b)" ; rule:body "blockedOn(?a, ?b)" .
+ex:step a rule:Rule ; rule:id "STEP" ;
+    rule:head "blocksT(?a, ?c)" ; rule:body "blockedOn(?a, ?b), blocksT(?b, ?c)" .
+"#
+    )
+}
+
+/// Commit one base edge, as a caller's own write.
+fn write_edge(store: &mut Store, from: &str, predicate: &str, to: &str, op: Op) {
+    let datum = Datum {
+        entity: store.intern(from).unwrap(),
+        attribute: store.intern(&format!("{PFX}{predicate}")).unwrap(),
+        value: Value::Ref(store.intern(to).unwrap()),
+        valid_from: TS.to_string(),
+        valid_to: None,
+        op,
+    };
+    store
+        .transact(&[datum], TS, Some("test"), Some("base"))
+        .unwrap();
+}
+
+/// The distinct current pairs of a predicate, as `from>to`.
+fn pairs(store: &Store, predicate: &str) -> Vec<String> {
+    let Some(attr) = store.lookup(&format!("{PFX}{predicate}")).unwrap() else {
+        return Vec::new();
+    };
+    let companion = store
+        .lookup(crate::store::inferred::ROOT_INFERRED_GRAPH_IRI)
+        .unwrap()
+        .into_iter();
+    let graphs: Vec<i64> = std::iter::once(crate::schema::ROOT_GRAPH)
+        .chain(companion)
+        .collect();
+    let mut out: Vec<String> = store
+        .current_facts_in_graphs(&graphs)
+        .unwrap()
+        .into_iter()
+        .filter(|f| f.attribute == attr)
+        .map(|f| {
+            let Value::Ref(to) = f.value else {
+                panic!("reference-valued fact expected")
+            };
+            format!(
+                "{}>{}",
+                store.resolve(f.entity).unwrap(),
+                store.resolve(to).unwrap()
+            )
+        })
+        .collect();
+    out.sort();
+    out.dedup();
+    out
+}
+
+#[test]
+fn reactive_write_keeps_a_batch_derived_closure() {
+    let rules = parse_rules(&closure_ttl(), Some(PFX)).unwrap();
+    let mut store = Store::open_in_memory().unwrap();
+    for (from, to) in [("a", "b"), ("b", "c"), ("c", "d")] {
+        write_edge(&mut store, from, "blockedOn", to, Op::Assert);
+    }
+    super::evaluate(&mut store, &rules, TS).unwrap();
+    let closure = ["a>b", "a>c", "a>d", "b>c", "b>d", "c>d"];
+    assert_eq!(pairs(&store, "blocksT"), closure);
+
+    let observer = Arc::new(ReactiveReasoner::new(rules.clone()));
+    store.add_observer(observer.clone());
+    write_edge(&mut store, "x", "blockedOn", "y", Op::Assert);
+
+    let mut expected = closure.to_vec();
+    expected.push("x>y");
+    assert_eq!(pairs(&store, "blocksT"), expected);
+    let stats = observer.stats();
+    assert_eq!((stats.total_asserted, stats.total_retracted), (1, 0));
+
+    // The batch evaluator agrees that nothing is missing or left over.
+    let report = super::evaluate(&mut store, &rules, TS).unwrap();
+    assert_eq!((report.asserted, report.retracted), (0, 0));
+}
+
+#[test]
+fn reactive_only_closure_grows_and_shrinks_with_its_edges() {
+    let mut store = setup_store_with_observer(&closure_ttl());
+    for (from, to) in [("a", "b"), ("b", "c"), ("c", "d"), ("x", "y")] {
+        write_edge(&mut store, from, "blockedOn", to, Op::Assert);
+    }
+    let full = ["a>b", "a>c", "a>d", "b>c", "b>d", "c>d", "x>y"];
+    assert_eq!(pairs(&store, "blocksT"), full);
+
+    // A direct edge gives a>c a second derivation; losing it keeps the first.
+    write_edge(&mut store, "a", "blockedOn", "c", Op::Assert);
+    assert_eq!(pairs(&store, "blocksT"), full);
+    write_edge(&mut store, "a", "blockedOn", "c", Op::Retract);
+    assert_eq!(pairs(&store, "blocksT"), full);
+
+    write_edge(&mut store, "b", "blockedOn", "c", Op::Retract);
+    assert_eq!(pairs(&store, "blocksT"), ["a>b", "c>d", "x>y"]);
+}
+
+/// Inside a cycle every pair supports the others, so a fixpoint seeded with
+/// prior derivations would never let go of them.
+#[test]
+fn reactive_closure_over_a_cycle_does_not_support_itself() {
+    let mut store = setup_store_with_observer(&closure_ttl());
+    for (from, to) in [("a", "b"), ("b", "c"), ("c", "a")] {
+        write_edge(&mut store, from, "blockedOn", to, Op::Assert);
+    }
+    assert_eq!(pairs(&store, "blocksT").len(), 9);
+
+    write_edge(&mut store, "c", "blockedOn", "a", Op::Retract);
+    assert_eq!(pairs(&store, "blocksT"), ["a>b", "a>c", "b>c"]);
+}
+
+#[test]
+fn reactive_single_self_recursive_rule_reaches_full_depth() {
+    let ttl = format!(
+        r#"
+@prefix rule: <{RULE_NS}> .
+@prefix ex: <http://example.org/rules/> .
+
+ex:trans a rule:Rule ; rule:id "TRANS" ;
+    rule:head "over(?a, ?c)" ; rule:body "over(?a, ?b), over(?b, ?c)" .
+"#
+    );
+    let mut store = setup_store_with_observer(&ttl);
+    for (from, to) in [("a", "b"), ("b", "c"), ("c", "d"), ("d", "e"), ("x", "y")] {
+        write_edge(&mut store, from, "over", to, Op::Assert);
+    }
+    assert_eq!(
+        pairs(&store, "over"),
+        [
+            "a>b", "a>c", "a>d", "a>e", "b>c", "b>d", "b>e", "c>d", "c>e", "d>e", "x>y"
+        ]
+    );
+}
+
+/// Mutual recursion across two head predicates, read by a later stratum
+/// through negation: the later stratum must see the finished closure.
+#[test]
+fn reactive_mutual_recursion_completes_before_a_negating_stratum() {
+    let ttl = format!(
+        r#"
+@prefix rule: <{RULE_NS}> .
+@prefix ex: <http://example.org/rules/> .
+
+ex:odd a rule:Rule ; rule:id "ODD" ;
+    rule:head "odd(?a, ?b)" ; rule:body "edge(?a, ?b)" .
+ex:odd2 a rule:Rule ; rule:id "ODD2" ;
+    rule:head "odd(?a, ?c)" ; rule:body "edge(?a, ?b), even(?b, ?c)" .
+ex:even a rule:Rule ; rule:id "EVEN" ;
+    rule:head "even(?a, ?c)" ; rule:body "edge(?a, ?b), odd(?b, ?c)" .
+ex:onlyeven a rule:Rule ; rule:id "PURE" ;
+    rule:head "pure(?a, ?b)" ; rule:body "even(?a, ?b), not odd(?a, ?b)" .
+"#
+    );
+    let mut store = setup_store_with_observer(&ttl);
+    for (from, to) in [("a", "b"), ("b", "c"), ("c", "d"), ("d", "e")] {
+        write_edge(&mut store, from, "edge", to, Op::Assert);
+    }
+    assert_eq!(
+        pairs(&store, "odd"),
+        ["a>b", "a>d", "b>c", "b>e", "c>d", "d>e"]
+    );
+    assert_eq!(pairs(&store, "even"), ["a>c", "a>e", "b>d", "c>e"]);
+    assert_eq!(pairs(&store, "pure"), ["a>c", "a>e", "b>d", "c>e"]);
+
+    // The shortcut gives a>c and a>e (through c and d) odd paths as well, so
+    // neither is purely even any more.
+    write_edge(&mut store, "a", "edge", "c", Op::Assert);
+    assert_eq!(pairs(&store, "pure"), ["b>d", "c>e"]);
+}
+
+/// The batch evaluator rejects a head constant nobody has interned and an atom
+/// that is not binary. The observer runs after the caller's write is durable, so
+/// there such a rule derives nothing and must not fail the write or its
+/// recursive neighbours.
+#[test]
+fn reactive_recursion_tolerates_a_rule_that_does_not_compile() {
+    let ttl = closure_ttl()
+        + r#"
+ex:never a rule:Rule ; rule:id "NEVER" ;
+    rule:head "blocksT(?a, <urn:test:never-interned>)" ; rule:body "blocksT(?a, ?b)" .
+ex:wide a rule:Rule ; rule:id "WIDE" ;
+    rule:head "wide(?a, ?c)" ; rule:body "blockedOn(?a, ?b, ?c), blockedOn(?c, ?b)" .
+"#;
+    let mut store = setup_store_with_observer(&ttl);
+    for (from, to) in [("a", "b"), ("b", "c"), ("c", "d")] {
+        write_edge(&mut store, from, "blockedOn", to, Op::Assert);
+    }
+    assert_eq!(
+        pairs(&store, "blocksT"),
+        ["a>b", "a>c", "a>d", "b>c", "b>d", "c>d"]
+    );
+    assert!(pairs(&store, "wide").is_empty());
+}

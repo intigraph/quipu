@@ -25,12 +25,15 @@ const COMMENTS: &str = "<urn:comment> <https://schema.org/parentItem> <urn:item>
 <urn:comment> <urn:created> \"2026-01-01\" .
 <urn:comment> <urn:kind> <urn:Comment> .";
 struct Fx {
-    router: GraphSetRouter,
+    router: Arc<GraphSetRouter>,
     _dir: tempfile::TempDir,
     state: SharedStore,
     legacy: SharedStore,
     registry: std::path::PathBuf,
+    /// Runs once at the next recheck, for a change made during a read.
+    during: During,
 }
+type During = Arc<std::sync::Mutex<Option<Box<dyn FnOnce() + Send>>>>;
 
 fn registry() -> String {
     json!({"version":1,"credentials":[{"credential_id":"reader", "principal":"urn:reader",
@@ -161,8 +164,12 @@ fn fx_with_profile(
             }
         }
     }
-    let mut other = adopted(&root, "other");
+    let mut other = adopted(&root, "other-source");
     write(&mut other, "urn:other");
+    drop(other);
+    let other_path = root.join("other.db");
+    quipu::store::respace::respace_file(&root.join("other-source.db"), &other_path, 4).unwrap();
+    let other = Store::open(other_path.to_str().unwrap()).unwrap();
     let pin = |store: &Store, file: &str, graph: &str| Route {
         graph: graph.into(),
         file_id: file.into(),
@@ -278,7 +285,7 @@ fn fx_with_profile(
     let dataset = GraphSetDataset::from_router(
         &router,
         &root,
-        state.clone(),
+        state.writer.clone(),
         "policy-v1",
         admission.allocation(),
     )
@@ -293,16 +300,23 @@ fn fx_with_profile(
         ..Default::default()
     };
     let revoke_path = registry_path.clone();
+    let during = During::default();
     let serving = Serving {
         dataset,
         admission,
         timeout,
         auth,
-        before_recheck: barrier.then(|| {
-            Arc::new(move || {
-                std::fs::write(&revoke_path, "{\"version\":1,\"credentials\":[]}").unwrap();
-            }) as Arc<dyn Fn() + Send + Sync>
-        }),
+        before_recheck: Some(Arc::new({
+            let during = during.clone();
+            move || {
+                if barrier {
+                    std::fs::write(&revoke_path, "{\"version\":1,\"credentials\":[]}").unwrap();
+                }
+                if let Some(run) = during.lock().unwrap().take() {
+                    run();
+                }
+            }
+        })),
     };
     state.central_reads.set(Arc::new(serving)).ok().unwrap();
     let mut legacy = Store::open_in_memory().unwrap();
@@ -327,11 +341,12 @@ fn fx_with_profile(
         .unwrap();
     }
     Fx {
-        router,
+        router: Arc::new(router),
         _dir: dir,
         state,
         legacy: Arc::new(StoreHandle::writer_only(legacy)),
         registry: registry_path,
+        during,
     }
 }
 async fn request(
@@ -766,3 +781,6 @@ mod local_reader_tests;
 
 #[path = "owner_stream_tests.rs"]
 mod owner_stream_tests;
+
+#[path = "owner_copy_tests.rs"]
+mod owner_copy_tests;

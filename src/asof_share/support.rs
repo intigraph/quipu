@@ -75,6 +75,43 @@ pub(super) type TxMeta = (Option<String>, Option<String>, Option<String>);
 /// VM steps between two ceiling checks inside SQLite.
 pub(super) const PROGRESS_STRIDE: i32 = 1000;
 
+/// When a cut's snapshot was pinned, and the WAL's length then. Both ceilings
+/// count from here. Take it before the snapshot begins, so that no part of the
+/// pinned interval is left out.
+#[derive(Debug, Clone)]
+pub(crate) struct PinnedSince {
+    at: Instant,
+    wal: Option<PathBuf>,
+    wal_start: u64,
+}
+
+impl PinnedSince {
+    pub(crate) fn now(store: &Store) -> Result<Self> {
+        let at = Instant::now();
+        let wal = wal_path(store)?;
+        let wal_start = wal_len(wal.as_deref());
+        Ok(Self { at, wal, wal_start })
+    }
+
+    pub(super) fn elapsed(&self) -> Duration {
+        self.at.elapsed()
+    }
+
+    fn wal_growth(&self) -> u64 {
+        wal_len(self.wal.as_deref()).saturating_sub(self.wal_start)
+    }
+
+    pub(super) fn check(&self, limits: &Limits) -> std::result::Result<(), CutError> {
+        if self.elapsed() > limits.read_timeout {
+            return Err(CutError::Aborted(AbortReason::TimeCeiling));
+        }
+        if self.wal_growth() > limits.wal_growth_max_bytes {
+            return Err(CutError::Aborted(AbortReason::WalCeiling));
+        }
+        Ok(())
+    }
+}
+
 /// The read phase's ceilings, installed as the connection's progress handler
 /// for as long as the cut reads, and removed on drop.
 pub(crate) struct ReadPhaseGuard<'s> {
@@ -84,25 +121,24 @@ pub(crate) struct ReadPhaseGuard<'s> {
 impl<'s> ReadPhaseGuard<'s> {
     pub(crate) fn install(
         store: &'s Store,
-        started: Instant,
+        since: &PinnedSince,
         limits: &Limits,
-        wal: Option<PathBuf>,
-        wal_start: u64,
         interrupted: Arc<AtomicU8>,
     ) -> Result<Self> {
         let (timeout, wal_max) = (limits.read_timeout, limits.wal_growth_max_bytes);
         // The WAL is a file stat: at most once a second, not every stride.
-        let mut wal_checked = started;
+        let since = since.clone();
+        let mut wal_checked = since.at;
         store.conn.progress_handler(
             PROGRESS_STRIDE,
             Some(move || {
-                if started.elapsed() > timeout {
+                if since.elapsed() > timeout {
                     interrupted.store(1, Ordering::Release);
                     return true;
                 }
                 if wal_checked.elapsed() >= Duration::from_secs(1) {
                     wal_checked = Instant::now();
-                    if wal_len(wal.as_deref()).saturating_sub(wal_start) > wal_max {
+                    if since.wal_growth() > wal_max {
                         interrupted.store(2, Ordering::Release);
                         return true;
                     }
@@ -111,6 +147,15 @@ impl<'s> ReadPhaseGuard<'s> {
             }),
         )?;
         Ok(Self { store })
+    }
+}
+
+/// Which ceiling interrupted a SQLite step, as [`ReadPhaseGuard`] recorded it.
+pub(super) fn ceiling_hit(interrupted: &AtomicU8) -> Option<AbortReason> {
+    match interrupted.load(Ordering::Acquire) {
+        1 => Some(AbortReason::TimeCeiling),
+        2 => Some(AbortReason::WalCeiling),
+        _ => None,
     }
 }
 
@@ -171,23 +216,8 @@ pub(super) fn sorted_unique(
     Ok(set.into_iter().cloned().collect())
 }
 
-pub(super) fn check_ceilings(
-    started: Instant,
-    limits: &Limits,
-    wal: Option<&Path>,
-    wal_start: u64,
-) -> std::result::Result<(), CutError> {
-    if started.elapsed() > limits.read_timeout {
-        return Err(CutError::Aborted(AbortReason::TimeCeiling));
-    }
-    if wal_len(wal).saturating_sub(wal_start) > limits.wal_growth_max_bytes {
-        return Err(CutError::Aborted(AbortReason::WalCeiling));
-    }
-    Ok(())
-}
-
 /// The main database's WAL file, or `None` for an in-memory store.
-pub(super) fn wal_path(store: &Store) -> Result<Option<PathBuf>> {
+fn wal_path(store: &Store) -> Result<Option<PathBuf>> {
     let file: String = store.conn.query_row(
         "SELECT file FROM pragma_database_list WHERE name = 'main'",
         [],
@@ -196,14 +226,14 @@ pub(super) fn wal_path(store: &Store) -> Result<Option<PathBuf>> {
     Ok((!file.is_empty()).then(|| PathBuf::from(format!("{file}-wal"))))
 }
 
-pub(super) fn wal_len(wal: Option<&Path>) -> u64 {
+fn wal_len(wal: Option<&Path>) -> u64 {
     wal.and_then(|path| std::fs::metadata(path).ok())
         .map_or(0, |meta| meta.len())
 }
 
 /// Every byte under the spool directory: finished spools still being sent,
 /// a partial spool and sorted digest runs.
-pub(super) fn spool_usage(dir: &Path) -> std::io::Result<u64> {
+fn spool_usage(dir: &Path) -> std::io::Result<u64> {
     let mut total = 0;
     for entry in std::fs::read_dir(dir)? {
         let entry = entry?;
@@ -219,14 +249,37 @@ pub(super) fn spool_usage(dir: &Path) -> std::io::Result<u64> {
 
 /// Free bytes on the filesystem holding `dir`, for an unprivileged writer.
 #[cfg(unix)]
-pub(super) fn free_bytes(dir: &Path) -> Option<u64> {
+fn free_bytes(dir: &Path) -> Option<u64> {
     let stat = rustix::fs::statvfs(dir).ok()?;
     Some(stat.f_bavail.saturating_mul(stat.f_frsize))
 }
 
 #[cfg(not(unix))]
-pub(super) fn free_bytes(_dir: &Path) -> Option<u64> {
+fn free_bytes(_dir: &Path) -> Option<u64> {
     None
+}
+
+/// A cut's disk allowance, fixed before its snapshot is pinned: what the quota
+/// leaves after every spool, run and cache already in the directory, and never
+/// more than the free disk above the floor. One read phase runs at a time, so
+/// no other cut is drawing on it. Parts and sorted runs are charged against it
+/// BEFORE they are written. With no allowance the cut is refused here and
+/// never pins the WAL.
+pub(super) fn spool_allowance(
+    spool_dir: &Path,
+    limits: &Limits,
+) -> std::result::Result<u64, CutError> {
+    std::fs::create_dir_all(spool_dir)?;
+    let allowance = limits
+        .spool_quota_bytes
+        .saturating_sub(spool_usage(spool_dir)?)
+        .min(free_bytes(spool_dir).map_or(u64::MAX, |free| {
+            free.saturating_sub(limits.disk_floor_bytes)
+        }));
+    if allowance == 0 {
+        return Err(CutError::Aborted(AbortReason::SpoolQuota));
+    }
+    Ok(allowance)
 }
 
 /// The applier's per-graph share digest (`applier::share_graph_digest`):

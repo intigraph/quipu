@@ -17,6 +17,7 @@ use rusqlite::params;
 use super::Result;
 use super::compile::{Plan, compile_rule};
 use super::parse::RuleSet;
+use super::project::project_rule_body;
 use super::stratify::stratify;
 use crate::store::{Datum, Store};
 use crate::types::{Op, Value};
@@ -210,9 +211,14 @@ fn run_stratum(
 
 /// Everything some rules of ONE stratum derive from the world, by rule.
 ///
-/// For the reactive reasoner, which must not fail a wake over a rule that
-/// cannot run: such a rule derives nothing here. The full fixpoint runs only
-/// for a recursive stratum; elsewhere one projection already is one.
+/// Used by the reactive reasoner. `world` holds none of these rules' prior
+/// output, so a rule that reads a predicate derived here needs the same
+/// fixpoint as a batch run: one projection would miss every tuple more than
+/// one step from the premises, and the caller would then retract it. Without
+/// such a dependency one projection is already complete.
+///
+/// The caller's write is durable by now, so a rule that cannot run derives
+/// nothing here instead of failing the write.
 #[cfg(feature = "reactive-reasoner")]
 pub(crate) fn derive_stratum(
     ruleset: &RuleSet,
@@ -242,132 +248,6 @@ pub(crate) fn derive_stratum(
         }
     }
     Ok(by_rule)
-}
-
-/// Project a rule's body against the world and add the resulting head
-/// tuples to `out`. This runs one final time after fixpoint to attribute
-/// each derived tuple back to the rule that produced it, and is also how the
-/// reactive path evaluates a stratum without recursion. General over any body length
-/// (quipu-923): positive atoms join left-deep; negated atoms then filter,
-/// mirroring the compiled pipeline's stratified antijoin.
-fn project_rule_body(rule: &super::ast::Rule, world: &World, out: &mut BTreeSet<(i64, i64)>) {
-    use super::ast::{BodyAtom, Term};
-    let mut positives: Vec<&super::ast::Atom> = Vec::new();
-    let mut negatives: Vec<&super::ast::Atom> = Vec::new();
-    for b in &rule.body {
-        match b {
-            BodyAtom::Positive(a) => positives.push(a),
-            BodyAtom::Negative(a) => negatives.push(a),
-        }
-    }
-    if positives.is_empty() {
-        return;
-    }
-    // Safety, mirroring compile: a negated atom over a variable no positive
-    // atom binds derives nothing rather than something surprising.
-    let positive_vars: BTreeSet<&str> = positives
-        .iter()
-        .flat_map(|a| a.args.iter())
-        .filter_map(|t| match t {
-            Term::Var(v) => Some(v.as_str()),
-            _ => None,
-        })
-        .collect();
-    for neg in &negatives {
-        for term in &neg.args {
-            if let Term::Var(v) = term
-                && !positive_vars.contains(v.as_str())
-            {
-                return;
-            }
-        }
-    }
-
-    let head_tuple = |row: &BTreeMap<&str, i64>| -> Option<(i64, i64)> {
-        let mut out_row = [0_i64; 2];
-        for (i, term) in rule.head.args.iter().enumerate() {
-            out_row[i] = match term {
-                Term::Var(v) => row.get(v.as_str()).copied()?,
-                Term::Iri(iri) => *world.const_ids.get(iri)?,
-                Term::Str(_) => return None,
-            };
-        }
-        Some((out_row[0], out_row[1]))
-    };
-
-    // Left-deep join over the positive atoms.
-    let mut rows: Vec<BTreeMap<&str, i64>> = vec![BTreeMap::new()];
-    for atom in &positives {
-        let Some(tuples) = world.tuples.get(&atom.predicate) else {
-            return;
-        };
-        let mut next = Vec::new();
-        for row in &rows {
-            for &(c0, c1) in tuples {
-                let mut candidate = row.clone();
-                if bind_atom(atom, &[c0, c1], world, &mut candidate) {
-                    next.push(candidate);
-                }
-            }
-        }
-        rows = next;
-        if rows.is_empty() {
-            return;
-        }
-    }
-
-    // Negation-as-failure over the world's (lower-stratum-complete) tuples.
-    'row: for row in rows {
-        for neg in &negatives {
-            // An absent predicate has no tuples: the negation holds vacuously.
-            for &(c0, c1) in world.tuples.get(&neg.predicate).into_iter().flatten() {
-                let mut probe = row.clone();
-                if bind_atom(neg, &[c0, c1], world, &mut probe) {
-                    continue 'row;
-                }
-            }
-        }
-        if let Some(t) = head_tuple(&row) {
-            out.insert(t);
-        }
-    }
-}
-
-/// Unify one body atom against one stored tuple.
-///
-/// Returns false — rejecting the tuple — when a constant column disagrees
-/// with the fact, or when an already-bound variable would have to take a
-/// second value (the shared-variable check for a two-atom join).
-///
-/// The constant arm is aegis-jgxas: this function used to bind variables and
-/// *silently skip* `Term::Iri`, so `rdf:type(?x, <Commit>)` matched every
-/// typed entity in the graph and the reactive path derived `GitCommit` for
-/// all of them. A constant column is a filter, and an unresolvable constant
-/// matches nothing rather than matching everything.
-fn bind_atom<'a>(
-    atom: &'a super::ast::Atom,
-    row: &[i64],
-    world: &World,
-    out: &mut BTreeMap<&'a str, i64>,
-) -> bool {
-    use super::ast::Term;
-    for (term, &val) in atom.args.iter().zip(row.iter()) {
-        match term {
-            Term::Var(name) => match out.get(name.as_str()) {
-                Some(existing) if *existing != val => return false,
-                _ => {
-                    out.insert(name.as_str(), val);
-                }
-            },
-            Term::Iri(iri) => match world.const_ids.get(iri) {
-                Some(&id) if id == val => {}
-                _ => return false,
-            },
-            // Facts are `Value::Ref` triples; a literal cannot match one.
-            Term::Str(_) => return false,
-        }
-    }
-    true
 }
 
 // ── World: term-id cache + per-predicate tuples ───────────────

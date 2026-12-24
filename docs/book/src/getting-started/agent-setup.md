@@ -67,6 +67,10 @@ and the client's supported secret mechanism. Read-only mode continues to refuse
 writes even with a credential. See [Configuration](configuration.md) and the
 [MCP connection contract](../reference/mcp-tools.md#connect-directly).
 
+By default a server has no write bearer and accepts unsigned writes. The
+[Security and access model](../concepts/security-and-access.md) explains
+credentials, signed writes and how to limit what an agent can read.
+
 For a local standalone server:
 
 ```sh

@@ -75,6 +75,15 @@ fn trust_meet_within_a_chain_takes_the_lower_rank() {
 }
 
 #[test]
+fn trust_meet_of_two_equal_ranks_does_not_depend_on_order() {
+    // Kani's counterexample: on a tie the left operand won, so one dataset
+    // reported different trust IRIs depending on the order of its graphs.
+    let a = t("ex:canonical", "ex:chain", 40);
+    let b = t("ex:reviewed", "ex:chain", 40);
+    assert_eq!(a.meet(&b).unwrap(), b.meet(&a).unwrap());
+}
+
+#[test]
 fn cross_chain_trust_comparison_errors_naming_both_chains() {
     // #66 acceptance. A silent int compare here is how "learned tactic beats
     // canonical" ships.
