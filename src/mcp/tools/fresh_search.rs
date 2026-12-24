@@ -315,7 +315,9 @@ fn lexical(store: &Store, input: &Value, vectors: usize) -> Result<Value> {
             "embeddings":vectors,"matched_lexical_entities":matched_entities,
             "coverage_scope":"whole-store vector count; bounded matched lexical candidates","provider_configured":store.embedding_provider().is_some(),
             "candidate_limit":1001,"truncated":truncated,"budget_ms":budget_ms,"semantic_admission":"unavailable"}});
-    super::search_fusion::exact_name::promote(store, input, &mut response)?;
+    if let Some(response) = response.as_object_mut() {
+        super::search_fusion::exact_name::place_named_first(store, input, response)?;
+    }
     Ok(response)
 }
 

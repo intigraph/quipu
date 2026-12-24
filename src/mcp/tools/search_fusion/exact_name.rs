@@ -7,7 +7,7 @@
 //! that names no node leaves the response untouched.
 use std::collections::{BTreeMap, HashSet};
 
-use serde_json::{Value as JsonValue, json};
+use serde_json::{Map, Value as JsonValue, json};
 
 use crate::search_graph_scope::GraphScope;
 use crate::{Result, Store, Value};
@@ -230,7 +230,11 @@ impl Lookup<'_> {
 ///
 /// Only facts in the graphs this request selects are read, after configured
 /// exclusions, so a name in any other graph changes nothing.
-pub(crate) fn promote(store: &Store, input: &JsonValue, response: &mut JsonValue) -> Result<()> {
+pub(crate) fn place_named_first(
+    store: &Store,
+    input: &JsonValue,
+    response: &mut Map<String, JsonValue>,
+) -> Result<()> {
     let Some(query) = input["query"].as_str() else {
         return Ok(());
     };
@@ -241,8 +245,9 @@ pub(crate) fn promote(store: &Store, input: &JsonValue, response: &mut JsonValue
     {
         return Ok(());
     }
-    let ranking = response["ranking"]
-        .as_str()
+    let ranking = response
+        .get("ranking")
+        .and_then(JsonValue::as_str)
         .unwrap_or("semantic")
         .to_owned();
     let scope = GraphScope::parse_keyword(store, input)?;
@@ -275,7 +280,11 @@ pub(crate) fn promote(store: &Store, input: &JsonValue, response: &mut JsonValue
         keys.insert(display(iri), iri.clone());
     }
 
-    let rows = response["results"].as_array().cloned().unwrap_or_default();
+    let rows = response
+        .get("results")
+        .and_then(JsonValue::as_array)
+        .cloned()
+        .unwrap_or_default();
     let mut front = Vec::new();
     let mut rest = Vec::new();
     let mut returned = HashSet::new();
@@ -313,8 +322,8 @@ pub(crate) fn promote(store: &Store, input: &JsonValue, response: &mut JsonValue
     if front.len() > limit {
         front.truncate(limit);
         if ranking == "keyword" {
-            response["truncated"] = json!(true);
-            response["complete"] = json!(false);
+            response.insert("truncated".into(), json!(true));
+            response.insert("complete".into(), json!(false));
         }
     }
     let mut scores: Vec<f64> = front
@@ -335,8 +344,8 @@ pub(crate) fn promote(store: &Store, input: &JsonValue, response: &mut JsonValue
             row[rank] = json!(index + 1);
         }
     }
-    response["count"] = json!(front.len());
-    response["results"] = json!(front);
+    response.insert("count".into(), json!(front.len()));
+    response.insert("results".into(), json!(front));
     Ok(())
 }
 

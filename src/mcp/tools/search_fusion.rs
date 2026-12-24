@@ -28,7 +28,9 @@ pub(super) fn dispatch_search_fusion(store: &Store, input: &JsonValue) -> Result
         return super::search_anchor_mix::anchor_mix_response(store, input, &req);
     }
     let mut response = fusion_with_candidates(store, input, None)?;
-    exact_name::promote(store, input, &mut response)?;
+    if let Some(response) = response.as_object_mut() {
+        exact_name::place_named_first(store, input, response)?;
+    }
     Ok(response)
 }
 
