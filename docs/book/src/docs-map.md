@@ -40,6 +40,7 @@ For current usage, start with the [Quick Start](getting-started/quick-start.md).
 - [Reasoner adoption: rules, fluents and lemma shapes](https://github.com/intigraph/quipu/blob/main/docs/design/reasoner-adoption.md) (`docs/design/reasoner-adoption.md`)
 - [Quipu Reasoner — Incremental Datalog on the Bitemporal Fact Log](https://github.com/intigraph/quipu/blob/main/docs/design/reasoner.md) (`docs/design/reasoner.md`)
 - [Reasoning Engine Fixes — Plan](https://github.com/intigraph/quipu/blob/main/docs/design/reasoning-engine-fixes.md) (`docs/design/reasoning-engine-fixes.md`)
+- [Secret screening on governed writes](https://github.com/intigraph/quipu/blob/main/docs/design/write-secret-screening.md) (`docs/design/write-secret-screening.md`)
 - [Semantic, entity-grounded edit policies](https://github.com/intigraph/quipu/blob/main/docs/design/semantic-grounded-edit-policies.md) (`docs/design/semantic-grounded-edit-policies.md`)
 - [Semantic Reasoning Support — Gap Inventory](https://github.com/intigraph/quipu/blob/main/docs/design/semantic-reasoning-gaps.md) (`docs/design/semantic-reasoning-gaps.md`)
 - [Design: Shape Versioning — a bitemporal registry for shapes and ontologies](https://github.com/intigraph/quipu/blob/main/docs/design/shape-versioning.md) (`docs/design/shape-versioning.md`)
