@@ -545,6 +545,64 @@ fn paged_journal_roundtrip_rollback_and_corruption() {
     assert!(owner.recover_graph_set_prepare(&catalog, false).is_err());
 }
 
+/// The streamed check accepts and refuses exactly what the full one does.
+#[test]
+fn streamed_check_equals_the_full_check() {
+    type Damage = fn(&mut Plan);
+    let damages: [(&str, Damage); 12] = [
+        ("none", |_| ()),
+        ("lost fact", |p| drop(p.facts[1].pop())),
+        ("changed fact", |p| p.facts[0][0].subject.push('x')),
+        ("changed source", |p| p.facts[0][0].source = None),
+        ("moved fact", |p| {
+            let fact = p.facts[0].pop().unwrap();
+            p.facts[1].push(fact);
+        }),
+        ("lost member", |p| drop(p.facts.pop())),
+        ("extra member", |p| p.facts.push(Vec::new())),
+        ("unsorted members", |p| {
+            p.status.members.swap(0, 1);
+            p.facts.swap(0, 1);
+        }),
+        ("claimed empty", |p| {
+            p.status.members[0].state = MemberState::Empty;
+        }),
+        ("other catalog", |p| p.catalog.push(b' ')),
+        ("other destination", |p| p.status.destination.inode += 1),
+        ("local reference", |p| {
+            p.facts[0][0].object = Err(Value::Ref(1).to_bytes());
+        }),
+    ];
+    for (name, damage) in damages {
+        let l = lab();
+        let mut p = plan(&l);
+        damage(&mut p);
+        for paged in [true, false] {
+            if paged {
+                l.owner
+                    .write_prepare_chunks_bounded(&p, 128, 1_000_000)
+                    .unwrap();
+            } else {
+                l.owner
+                    .conn
+                    .execute_batch("DROP TABLE graph_set_prepare_chunks")
+                    .unwrap();
+                l.owner
+                    .conn
+                    .execute(
+                        "UPDATE graph_set_prepare SET document=?1",
+                        [serde_json::to_string(&p).unwrap()],
+                    )
+                    .unwrap();
+            }
+            let full = l.owner.read_prepare().map(|p| p.unwrap().status);
+            let streamed = l.owner.read_prepare_status().map(Option::unwrap);
+            assert_eq!(full.is_ok(), name == "none", "{name}, paged {paged}");
+            assert_eq!(full.ok(), streamed.ok(), "{name}, paged {paged}");
+        }
+    }
+}
+
 #[test]
 fn legacy_single_row_journal_still_resumes() {
     let mut l = lab();

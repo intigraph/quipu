@@ -57,7 +57,7 @@ pub struct GraphFact {
 }
 
 impl GraphFact {
-    fn canonical(&self, graph: &str) -> String {
+    pub(super) fn canonical(&self, graph: &str) -> String {
         let source = self
             .source
             .as_deref()
@@ -70,10 +70,7 @@ impl GraphFact {
 /// multiset. Equal digests over the same graph mean equal fact multisets.
 #[must_use]
 pub fn graph_multiset_sha256(graph: &str, facts: &[GraphFact]) -> String {
-    multiset_sha256(facts.iter().map(|f| f.canonical(graph)).collect())
-}
-
-fn multiset_sha256(mut lines: Vec<String>) -> String {
+    let mut lines: Vec<String> = facts.iter().map(|f| f.canonical(graph)).collect();
     lines.sort_unstable();
     let mut hasher = Sha256::new();
     for line in lines {
@@ -81,6 +78,17 @@ fn multiset_sha256(mut lines: Vec<String>) -> String {
         hasher.update(b"\n");
     }
     hex::encode(hasher.finalize())
+}
+
+/// [`graph_multiset_sha256`] of canonical lines sorted in bounded memory.
+#[cfg(unix)]
+pub(super) fn multiset_sha256(lines: super::bounded_sort::SortedRows) -> Result<String> {
+    let mut hasher = Sha256::new();
+    lines.each(|line| {
+        hasher.update(line);
+        hasher.update(b"\n");
+    })?;
+    Ok(hex::encode(hasher.finalize()))
 }
 
 /// What the operator asks for: move `graph` from owner `(R, G)` to legacy.
@@ -243,12 +251,11 @@ impl Store {
         let g = self
             .committed_graph_id(graph)?
             .ok_or_else(|| refused("graph is not a committed graph in this file"))?;
-        let mut lines = Vec::new();
+        let mut lines = super::bounded_sort::SortedRows::new(self);
         self.each_graph_fact(GRAPH_FACTS_SQL, [g], |fact| {
-            lines.push(fact.canonical(graph));
-            Ok(())
+            lines.push(fact.canonical(graph).into_bytes())
         })?;
-        Ok(multiset_sha256(lines))
+        multiset_sha256(lines)
     }
 
     fn legacy_graph_facts(&self, graph: &str) -> Result<Vec<GraphFact>> {

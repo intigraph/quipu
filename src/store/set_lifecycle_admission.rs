@@ -212,10 +212,8 @@ fn preflight(
 /// re-proves the whole sealed copy, so do it once per run.
 pub(in crate::store) fn preparation(owner: &Store) -> Result<(Status, Binding)> {
     let status = owner
-        .read_prepare()?
-        .ok_or_else(|| refused("sealed preparation required"))?
-        .status()
-        .clone();
+        .read_prepare_status()?
+        .ok_or_else(|| refused("sealed preparation required"))?;
     let binding = Binding {
         version: 1,
         set_id: status.destination.store_id.clone(),

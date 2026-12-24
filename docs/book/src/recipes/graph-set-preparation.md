@@ -402,10 +402,26 @@ the owner against the preparation again; step 4 proves it against the seals.
 
 ### Budget the stop
 
-Measure on copies of the real files before you schedule the stop. Both files
-are read from disk in full, so the disk usually sets the time, and other load
-on it adds to the stop. Memory holds the largest legacy member and the largest
-owner member at the same time.
+Measure on copies of the real files before you schedule the stop. Every fact is
+read from disk by an index, so the disk usually sets the time, and other load
+on the same disk can multiply it. `set-move` maps the first two gigabytes of
+each file, which lets the system read the surroundings of each page at once.
+
+On one busy shared disk, a synthetic pair with 2,000,000 set facts, 400,000 other
+facts and 5,000 later writes took 646 seconds with the two separate commands and
+69 to 85 seconds with `set-move`, enrollment included. Without mapping, as for
+the part of a file beyond two gigabytes, it took 158 seconds. These are fixture
+timings, not a promise for another disk.
+
+The memory of the stop does not grow with the store. The sealed copy is checked
+one fact at a time. The rows of a member are sorted in runs of at most 512 MiB
+for each of the two files; a larger member continues in unnamed temporary files
+in the directory of its database, which therefore needs free space for about
+the size of that member. Each connection adds a page cache of 256 MiB. Mapped
+file pages also appear in the resident size, but the system can drop them.
+Two cases still load complete members: the comparison after a catch-up that
+does not reach its seal, and the earlier `set-prepare`, which holds the whole
+set and runs before the stop.
 
 ## Restart with an enrolled legacy writer
 

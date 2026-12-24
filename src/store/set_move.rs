@@ -100,6 +100,9 @@ pub fn move_pilot_set(
     let (mut legacy_store, mut owner_store) = io::open_pair(legacy, owner, &bytes, true)?;
     admission::exclusive(&mut legacy_store)?;
     admission::exclusive(&mut owner_store)?;
+    for store in [&legacy_store, &owner_store] {
+        read_ahead(store)?;
+    }
     let moved = run(
         &mut legacy_store,
         &mut owner_store,
@@ -108,6 +111,15 @@ pub fn move_pilot_set(
         |_| Ok(()),
     )?;
     Ok(json!({"mode":"execute","authenticated":true,"move":moved}))
+}
+
+/// A member scan follows an index, so on a busy disk it waits for one page at
+/// a time. A mapped file lets the kernel read the surroundings of each miss.
+/// `SQLite` maps at most the first two gigabytes; the rest is read as before.
+fn read_ahead(store: &Store) -> Result<()> {
+    store.conn.pragma_update(None, "mmap_size", i64::MAX)?;
+    store.conn.pragma_update(None, "cache_size", -262_144)?;
+    Ok(())
 }
 
 /// Every member already has its `Fenced` record, so admission is complete.

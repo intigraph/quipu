@@ -120,10 +120,8 @@ fn run_with(
     let seal = match evidence.as_deref() {
         Some(e) if e.plan.holds(owner)? => e.seal.clone(),
         _ => owner
-            .read_prepare()?
-            .ok_or_else(|| refused("missing preparation evidence"))?
-            .status()
-            .clone(),
+            .read_prepare_status()?
+            .ok_or_else(|| refused("missing preparation evidence"))?,
     };
     let seal = &seal;
     if seal.phase != super::set_prepare::Phase::AwaitingAdmission

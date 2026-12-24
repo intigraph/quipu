@@ -8,6 +8,12 @@
 //! `QUIPU_SET_TIMING_OPERATION=set-move` times the one-process stop instead of
 //! `set-admit` and `set-cutover`. Set `TMPDIR` to the disk under test.
 //!
+//! `QUIPU_SET_TIMING_PAIR=<new link>` splits the run, so that the peak
+//! memory of the stop is its own: the operation `prepare` builds the pair and
+//! links it there, and any other operation runs the stop on it. To repeat a
+//! stop, copy the saved contents back into the same files; the sealed plan
+//! names their inodes.
+//!
 //! The steps inside the stop run through their real enrolled entry points.
 //! The primitives are timed on the same files first, so a step's total can be
 //! explained by how often it repeats each of them.
@@ -15,6 +21,7 @@ use super::*;
 use crate::ownership_handoff_model::witness::s3_emulator::Emulator;
 use crate::ownership_handoff_model::witness::s3_tls_bridge::TlsBridge;
 use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 const BATCH: usize = 10_000;
@@ -49,7 +56,7 @@ fn hurry(s: &Store) {
     s.conn
         .execute_batch(
             "PRAGMA synchronous=OFF; PRAGMA temp_store=MEMORY; \
-             PRAGMA cache_size=-5242880; PRAGMA wal_checkpoint(TRUNCATE)",
+             PRAGMA cache_size=-1048576; PRAGMA wal_checkpoint(TRUNCATE)",
         )
         .unwrap();
 }
@@ -151,6 +158,27 @@ fn primitives(l: &Lab) {
 #[test]
 #[ignore = "writes about a million facts; run explicitly for phase timings"]
 fn phase_timings_on_a_synthetic_pair() {
+    let operation = std::env::var("QUIPU_SET_TIMING_OPERATION").unwrap_or_default();
+    let Some(pair) = std::env::var_os("QUIPU_SET_TIMING_PAIR").map(PathBuf::from) else {
+        let l = build();
+        primitives(&l);
+        std::fs::write(l.dir.path().join("plan.json"), &l.catalog).unwrap();
+        let dir = l.dir;
+        drop((l.legacy, l.owner));
+        return stop(dir.path(), &operation);
+    };
+    if operation != "prepare" {
+        return stop(&pair, &operation);
+    }
+    let l = build();
+    peak_memory("preparation");
+    std::fs::write(l.dir.path().join("plan.json"), &l.catalog).unwrap();
+    drop((l.legacy, l.owner));
+    // A link: the files record the path that they were adopted under.
+    std::os::unix::fs::symlink(l.dir.keep(), pair).unwrap();
+}
+
+fn build() -> Lab {
     let total = setting("QUIPU_SET_TIMING_FACTS", 30_000);
     let unrelated = setting("QUIPU_SET_TIMING_UNRELATED", total);
     let later = setting("QUIPU_SET_TIMING_LATER", 5_000);
@@ -176,27 +204,21 @@ fn phase_timings_on_a_synthetic_pair() {
     for s in [&l.legacy, &l.owner] {
         s.conn.execute_batch("PRAGMA cache_size=-2000").unwrap();
     }
-    primitives(&l);
-    let Lab {
-        dir,
-        legacy,
-        owner,
-        catalog,
-        ..
-    } = l;
-    drop((legacy, owner));
+    l
+}
 
+fn stop(dir: &Path, operation: &str) {
     let emulators = [Emulator::start(), Emulator::start()];
     let bridges = [0, 1].map(|i| TlsBridge::start(&emulators[i].endpoint));
     let config = |i: usize, name: &str| {
-        auth::witness::config(dir.path(), name, &bridges[i], GRAPHS[0], "test-policy")
+        auth::witness::config(dir, name, &bridges[i], GRAPHS[0], "test-policy")
     };
     let (lc, oc) = (config(0, "legacy"), config(1, "owner"));
-    let file = |name: &str| dir.path().join(name);
+    let file = |name: &str| dir.join(name);
     let (lp, op) = (file("legacy.db"), file("owner.db"));
     let (li, oi) = (file("legacy.inventory"), file("owner.inventory"));
     let (plan, journal) = (file("plan.json"), file("coordinator.json"));
-    std::fs::write(&plan, &catalog).unwrap();
+    let catalog = std::fs::read(&plan).unwrap();
     std::fs::set_permissions(&plan, std::fs::Permissions::from_mode(0o600)).unwrap();
 
     let stop = Instant::now();
@@ -215,7 +237,7 @@ fn phase_timings_on_a_synthetic_pair() {
             .unwrap()
         });
     }
-    peak_memory("before the stop's member reads");
+    peak_memory("enroll");
     let members = GRAPHS.map(String::from);
     let published = file("published.json");
     let files = [
@@ -230,7 +252,7 @@ fn phase_timings_on_a_synthetic_pair() {
             witness: &oc,
         },
     ];
-    if std::env::var("QUIPU_SET_TIMING_OPERATION").is_ok_and(|v| v == "set-move") {
+    if operation == "set-move" {
         let receipt = timed("stop: set-move", || {
             move_pilot_set(
                 &files[0],

@@ -22,25 +22,29 @@ pub(crate) fn current_state_digest(store: &Store, graph: &str) -> Result<String>
 }
 
 /// The same digest for an exact set member, which may be absent and so empty.
-/// Reads one fact at a time, so only the rows to sort stay in memory.
+/// Reads one fact at a time and sorts in bounded memory.
 #[cfg(all(feature = "ownership-witness-s3", not(target_arch = "wasm32")))]
 pub(crate) fn declared_member_digest(store: &Store, graph: &str) -> Result<String> {
-    let mut rows = Vec::new();
+    let mut rows = crate::store::bounded_sort::SortedRows::new(store);
     if let Some(g) = store.declared_set_member(graph)? {
         store.each_graph_fact(GRAPH_FACTS_SQL, [g], |fact| {
-            rows.push(digest_row(store, graph, &fact)?);
-            Ok(())
+            rows.push(digest_row(store, graph, &fact)?)
         })?;
     }
-    Ok(digest_rows(rows))
+    let mut hash = Rows::start();
+    rows.each(|row| hash.add(row))?;
+    Ok(hash.finish())
 }
 
 pub(crate) fn digest_facts(store: &Store, graph: &str, facts: &[GraphFact]) -> Result<String> {
-    let rows = facts
+    let mut rows = facts
         .iter()
         .map(|fact| digest_row(store, graph, fact))
-        .collect::<Result<_>>()?;
-    Ok(digest_rows(rows))
+        .collect::<Result<Vec<_>>>()?;
+    rows.sort_unstable();
+    let mut hash = Rows::start();
+    rows.iter().for_each(|row| hash.add(row));
+    Ok(hash.finish())
 }
 
 fn digest_row(store: &Store, graph: &str, row: &GraphFact) -> Result<Vec<u8>> {
@@ -69,13 +73,18 @@ fn digest_row(store: &Store, graph: &str, row: &GraphFact) -> Result<Vec<u8>> {
     serde_json::to_vec(&(quad, identity, &f.valid_from, &row.source)).map_err(super::refused)
 }
 
-fn digest_rows(mut rows: Vec<Vec<u8>>) -> String {
-    rows.sort_unstable();
-    let mut hash = Sha256::new();
-    hash.update(b"quipu-set-current-state/v1\0");
-    for row in rows {
-        hash.update((row.len() as u64).to_be_bytes());
-        hash.update(row);
+/// The seal over length-delimited rows, added in sorted order.
+struct Rows(Sha256);
+
+impl Rows {
+    fn start() -> Self {
+        Self(Sha256::new_with_prefix(b"quipu-set-current-state/v1\0"))
     }
-    hex::encode(hash.finalize())
+    fn add(&mut self, row: &[u8]) {
+        self.0.update((row.len() as u64).to_be_bytes());
+        self.0.update(row);
+    }
+    fn finish(self) -> String {
+        hex::encode(self.0.finalize())
+    }
 }
