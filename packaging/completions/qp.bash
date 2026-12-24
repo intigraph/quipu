@@ -4683,7 +4683,7 @@ _qp() {
             return 0
             ;;
         qp__subcmd__pilot__subcmd__set__subcmd__admit)
-            opts="-h --db --owner-file --graph-set --graph --members --journal --legacy-inventory --owner-inventory --legacy-witness-config --owner-witness-config --execute --help"
+            opts="-h --db --owner-file --graph-set --graph --members --journal --legacy-inventory --owner-inventory --legacy-witness-config --owner-witness-config --compact-vectors --execute --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -4837,7 +4837,7 @@ _qp() {
             return 0
             ;;
         qp__subcmd__pilot__subcmd__set__subcmd__move)
-            opts="-h --db --owner-file --graph-set --graph --members --journal --publish-catalog --legacy-inventory --owner-inventory --legacy-witness-config --owner-witness-config --execute --help"
+            opts="-h --db --owner-file --graph-set --graph --members --journal --publish-catalog --legacy-inventory --owner-inventory --legacy-witness-config --owner-witness-config --compact-vectors --execute --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -4925,7 +4925,7 @@ _qp() {
             return 0
             ;;
         qp__subcmd__pilot__subcmd__set__subcmd__recover)
-            opts="-h --resume --owner-file --graph-set --db --graph --members --journal --set-journal --catalog --next-catalog --publish-catalog --legacy-inventory --owner-inventory --legacy-witness-config --owner-witness-config --witness-config --root-principal --operator --identity-registry --abort --execute --help"
+            opts="-h --resume --owner-file --graph-set --db --graph --members --journal --set-journal --catalog --next-catalog --publish-catalog --legacy-inventory --owner-inventory --legacy-witness-config --owner-witness-config --witness-config --root-principal --operator --identity-registry --abort --compact-vectors --execute --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0

@@ -1335,7 +1335,8 @@ leases. It takes the flags of `set-admit` plus `--publish-catalog`, reads each
 file in full once, and proves with SQLite's change counters that the file did
 not change afterwards; if it did, it reads the file again. The two separate
 commands stay available, and each way can finish an interrupted run of the
-other. See [move the set in one
+other. With `--compact-vectors`, `set-admit` and `set-move` refuse, before any
+fence, an owner file without the mirror that `search.compact_vectors` needs. See [move the set in one
 stop](../recipes/graph-set-preparation.md#move-the-set-in-one-stop).
 
 ### `quipu fork`

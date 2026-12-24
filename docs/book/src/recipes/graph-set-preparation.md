@@ -121,6 +121,18 @@ Retain the original candidate database, its SQLite recovery sidecars and the
 exact planning catalog for recovery; a reconstructed share cannot resume it
 or supply preparation evidence for admission.
 
+The same transaction installs the
+[compact current-vector mirror](../architecture/vector-search.md#compact-current-vector-mirror)
+(`vectors_current` and its three triggers) in the candidate. An enrolled file
+refuses every schema change, so the server cannot install it later. The mirror
+is empty until the owner receives embeddings. It is unused while
+`search.compact_vectors` is `false`, but each embedding is then still stored
+twice.
+
+A candidate that an earlier release prepared has no mirror. As long as it is
+not enrolled, repeat `set-recover` with `--execute`, as shown below: that
+installs the mirror and changes nothing else in a finished preparation.
+
 The source is opened read-only. Its graphs, fences, ownership, transaction
 history and accepted writes remain unchanged. Writes accepted after the sealed
 cut are deliberately absent from the candidate until phase 3 catches them up.
@@ -209,6 +221,17 @@ witness. Add `--execute` to authenticate both enrolled files through S1, verify
 their installed policies, and fence legacy members. Witness credentials come
 from the protected files named by each configuration, never argv or environment.
 The command contacts the configured witness, never a Quipu server.
+
+If the service runs with `[quipu.search] compact_vectors = true`, add
+`--compact-vectors` to `set-admit` or `set-move`, to the plan as well as to
+the execution. These commands read no server configuration, so the option is
+how they learn about the setting. An owner file without the mirror then
+refuses before any credential is read and before any fence is written. Run the
+plan with this option **before** you enroll the candidate, because `set-recover`
+can still add the mirror at that time. After enrollment there are two ways out:
+prepare and enroll a new candidate, or omit the option and accept a service
+that searches without the mirror. The receipt always reports
+`owner_compact_vectors`, with and without the option.
 
 A legacy file may already carry a routed-graph fence from an earlier pilot,
 installed before a later migration added a graph-bearing table such as
@@ -448,6 +471,29 @@ journal and live witness before serving writes. Missing configuration
 leaves the ordinary open in place, which refuses enrolled files. Keep the
 service stopped on refusal and restore the matching evidence. Fences and
 old receipts cannot authorize startup.
+
+### Search settings that need an index in the file
+
+Two search settings create an index in the database file when the server
+starts. An enrolled file refuses that. The server then starts anyway, prints one
+warning for each file and index, and counts the files in the metric
+`quipu_search_index_missing_files{index="..."}`, which is `0` when nothing is
+missing. A file that is not enrolled gets the index at startup as before, and
+a failure there still ends the process.
+
+| Setting | Index in the file | An enrolled file without it |
+| --- | --- | --- |
+| `search.compact_vectors = true` | `vectors_current` | Semantic search reads `vectors`, with the same scores but a slower scan. |
+| `search.keyword = true`, set explicitly | `lexical_fts` | A keyword search of this file refuses; automatic search answers without keywords. |
+| `search.keyword` not set | none is created | No warning; keyword search is off for this file. |
+
+`set-prepare` installs only the first of these indexes in the owner file. For
+the legacy file, start the service once with the settings, and finish
+`quipu search-index backfill`, before you enroll it.
+
+`[[quipu.current_projections]]` also writes at startup. An enrolled file that
+does not have the declared projections keeps the behavior it already had: the
+server warns, starts, and refuses `/projections` aggregates.
 
 ## Retained-state set reverse
 

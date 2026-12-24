@@ -243,6 +243,47 @@ fn partial_catalog_epoch_change_and_corrupted_payload_refuse() {
     assert_eq!(count(&l.owner), 0);
 }
 
+/// The mirror is part of the preparation, in the same transaction, and a file
+/// that an older release prepared gets it from a repeated recovery.
+#[test]
+fn preparation_installs_the_compact_vector_mirror_before_enrollment() {
+    let mut l = lab();
+    let p = plan(&l);
+    l.owner.begin_graph_set_prepare(&p).unwrap();
+    assert!(!l.owner.compact_vectors_installed().unwrap());
+    let prepared = l
+        .owner
+        .recover_graph_set_prepare(&l.catalog, false)
+        .unwrap();
+    assert!(l.owner.compact_vectors_installed().unwrap());
+    assert!(!l.source.compact_vectors_installed().unwrap());
+
+    // As an older release left it, with a vector that the backfill must copy.
+    l.owner.drop_compact_vectors().unwrap();
+    l.owner
+        .conn
+        .execute(
+            "INSERT INTO vectors(entity_id, text, embedding, valid_from) VALUES (1, 'e', x'00', ?1)",
+            [AT],
+        )
+        .unwrap();
+    let (facts, head) = (count(&l.owner), l.owner.latest_tx_id().unwrap());
+    l.owner
+        .preview_graph_set_prepare_recovery(&l.catalog, false)
+        .unwrap();
+    assert!(!l.owner.compact_vectors_installed().unwrap(), "preview");
+    let again = l
+        .owner
+        .recover_graph_set_prepare(&l.catalog, false)
+        .unwrap();
+    assert_eq!(again, prepared);
+    assert_eq!(l.owner.ensure_compact_vectors().unwrap(), 1);
+    assert_eq!(
+        (count(&l.owner), l.owner.latest_tx_id().unwrap()),
+        (facts, head)
+    );
+}
+
 #[test]
 fn abort_is_terminal_and_enrollment_is_an_offline_recovery_barrier() {
     for complete in [false, true] {

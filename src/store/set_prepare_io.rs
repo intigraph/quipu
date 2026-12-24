@@ -145,6 +145,10 @@ impl Store {
                         plan.status.phase = Phase::AwaitingAdmission;
                     }
                 }
+                // Enrollment freezes the schema, so this is the last moment for
+                // the mirror that `[quipu.search] compact_vectors` needs.
+                // Repeating the recovery adds it to an older prepared file.
+                s.install_compact_vectors()?;
             }
             s.put_prepare(&plan)?;
             Ok(plan.status)

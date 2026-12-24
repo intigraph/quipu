@@ -18,6 +18,34 @@ pub(crate) fn refused(why: impl std::fmt::Display) -> Error {
     Error::PolicyDenied(format!("graph-set lifecycle: {why}"))
 }
 
+/// Whether the prepared owner holds the compact vector mirror. The stop calls
+/// this before it reads a credential, takes a lease or writes a fence: once the
+/// file is enrolled the mirror cannot be added, and the server that starts after
+/// the stop would search without it. `required` turns a missing mirror into a
+/// refusal that names the way out.
+pub fn check_compact_vectors(owner: &std::path::Path, required: bool) -> Result<bool> {
+    let path = owner
+        .to_str()
+        .ok_or_else(|| refused("UTF-8 path required"))?;
+    let store = super::Store::open_read_only(path)?;
+    let installed = store.compact_vectors_installed()?;
+    if installed || !required {
+        return Ok(installed);
+    }
+    let remedy = if store.is_enrolled()? {
+        "The file is enrolled, so the mirror cannot be added any more: prepare and enroll \
+         a new owner file with this release. Or repeat this command without \
+         --compact-vectors; the server then starts without the mirror and warns"
+    } else {
+        "Before enrollment, repeat `quipu pilot set-recover --owner-file OWNER --graph-set \
+         PLAN --execute` with this release, which installs the mirror"
+    };
+    Err(refused(format!(
+        "the owner file has no compact vector mirror, which [quipu.search] compact_vectors = \
+         true needs; this command changed nothing. {remedy}"
+    )))
+}
+
 impl super::Store {
     /// Export after the caller has proved exact catalog membership.
     pub(super) fn export_declared_set_member(&self, graph: &str) -> Result<Vec<super::GraphFact>> {

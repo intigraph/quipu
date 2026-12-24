@@ -526,3 +526,48 @@ fn only_announced_ledger_rows_keep_a_proof() {
     assert_ne!(read.current(&l.legacy).unwrap(), &old);
     assert_eq!(read.reads, 2);
 }
+
+/// The measured failure: an enrolled file refuses the install of a search
+/// index. The stop finds this out before its first fence, and a preparation of
+/// this release has the mirror, which the enrolled owner then maintains.
+#[test]
+fn an_enrolled_owner_has_the_compact_mirror_from_its_preparation_or_never() {
+    use crate::store::set_lifecycle::check_compact_vectors;
+    use crate::vector::KnowledgeVectorStore as _;
+    let open = |e: &Enrolled| {
+        e.with(true, |legacy, owner, _, cutover| {
+            io::open_pair(legacy, owner, cutover.catalog, true).unwrap()
+        })
+    };
+
+    let e = Enrolled::new(Lab::changed(false, false));
+    assert!(check_compact_vectors(&e.file("owner.db"), true).unwrap());
+    assert!(e.whole(true).unwrap()["move"]["cutover"]["published"] == true);
+    let (_legacy, mut owner) = open(&e);
+    assert!(owner.is_enrolled().unwrap());
+    assert_eq!(owner.ensure_compact_vectors().unwrap(), 0);
+    owner
+        .ownership_operation(|s| s.embed_entity(1, "e", &[1.0, 0.0], AT))
+        .unwrap();
+    assert_eq!(owner.ensure_compact_vectors().unwrap(), 1);
+
+    let lab = Lab::changed(false, false);
+    lab.owner.drop_compact_vectors().unwrap();
+    let path = lab.dir.path().join("owner.db");
+    let refusal = |path: &Path| check_compact_vectors(path, true).unwrap_err().to_string();
+    let why = refusal(&path);
+    assert!(why.contains("pilot set-recover"), "{why}");
+    let e = Enrolled::new(lab);
+    let why = refusal(&e.file("owner.db"));
+    assert!(why.contains("prepare and enroll a new owner file"), "{why}");
+    assert!(!check_compact_vectors(&e.file("owner.db"), false).unwrap());
+    // Without the option the set still moves, and the file still refuses.
+    e.whole(true).unwrap();
+    let (_legacy, owner) = open(&e);
+    let error = owner.ensure_compact_vectors().unwrap_err().to_string();
+    assert!(error.contains("constraint failed"), "{error}");
+    let error = owner.initialize_lexical_index().unwrap_err().to_string();
+    assert!(error.contains("constraint failed"), "{error}");
+    assert!(!owner.compact_vectors_installed().unwrap());
+    assert!(!owner.lexical_index_installed().unwrap());
+}
