@@ -89,21 +89,10 @@ impl Drop for Wake<'_> {
 /// Whether no fact could make this rule derive: its head names a constant the
 /// store has never interned, or its shape is one the evaluator does not support.
 /// A body constant that is not interned is an ordinary empty match instead.
-fn cannot_derive(rule: &Rule, world: &World) -> bool {
-    let bound = rule.body_vars();
-    let unsupported = |term: &Term| matches!(term, Term::Str(_));
-    rule.head.args.len() != 2
-        || rule.head.args.iter().any(|term| match term {
-            Term::Iri(iri) => !world.const_ids.contains_key(iri),
-            term => unsupported(term),
-        })
-        || !rule.body.iter().any(super::BodyAtom::is_positive)
-        || rule.body.iter().any(|literal| {
-            let atom = literal.atom();
-            atom.args.len() != 2
-                || atom.args.iter().any(unsupported)
-                || (!literal.is_positive() && atom.vars().any(|v| !bound.contains(&v)))
-        })
+pub(super) fn cannot_derive(rule: &Rule, world: &World) -> bool {
+    let unknown =
+        |term: &Term| matches!(term, Term::Iri(iri) if !world.const_ids.contains_key(iri));
+    super::check::check_shape(rule).is_err() || rule.head.args.iter().any(unknown)
 }
 
 #[cfg(test)]

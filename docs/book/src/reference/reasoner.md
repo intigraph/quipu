@@ -24,6 +24,10 @@ graph's closure. It re-evaluates rules over that premise and the same companion,
 including changes introduced or withdrawn by OWL. It does not create a second
 inferred plane or reinterpret ordinary companion derivations as promoted facts.
 
+Loading a rule into a server also derives from the facts already there, and
+removing one withdraws what only it derived; see
+[`POST /shapes`](rest-api.md#post-shapes).
+
 This applies only when the reactive reasoner is enabled and its rules are
 loaded. Explicit `evaluate_in_graph` remains available for a reconciliation
 or backfill; it is not a substitute for current reactive evaluation.
@@ -89,7 +93,11 @@ An atom is `predicate(arg1, arg2)`. Arguments can be:
 | Variable | `?name` | `?svc` | Bound by body atoms, projected into head |
 | Bare name | `name` | `dependsOn` | Expanded with prefix resolution |
 | Full IRI | `<http://...>` | `<http://ex.org/p>` | Used as-is, no expansion |
-| String | `"value"` | `"active"` | Parsed, but rejected at evaluation in both head and body (`string constant in head atom` / `body atom`) |
+| String | `"value"` | `"active"` | Parsed, but no rule with one can run (`string constant in head atom` / `body atom`) |
+
+A variable or bare name cannot contain whitespace, quotes, brackets or commas.
+A function call such as `count(?y)` is refused as one: rules have no
+aggregates.
 
 ### Body Syntax
 
@@ -106,7 +114,7 @@ reachable(?x, ?y), not blocked(?x, ?y)
 ```
 
 Every atom, negated or not, is binary. A unary `not blocked(?y)` is parsed
-but refused at evaluation as a `non-binary body atom`. To test a one-place
+but refused as a `non-binary body atom`. To test a one-place
 property, store it as a binary predicate, for example a reflexive
 `blocked(?y, ?y)`.
 
@@ -174,7 +182,12 @@ ex:runs_on_transitive a rule:Rule ;
 
 ### Safety Checks
 
-The parser enforces these safety properties at load time:
+`quipu shapes load`, `POST /shapes` and an accepted shape proposal refuse a
+shape set with a rule that cannot run, before storing it. They check everything
+on this page, including the [constraints on rule shapes](#supported-rule-shapes)
+and negation cycles with the rules already stored.
+
+The parser itself enforces these safety properties:
 
 - **Range restriction**: every variable in the head must appear in at least
   one positive body atom. A head variable that only appears under negation
@@ -259,6 +272,10 @@ Pass `None` if the rules supply their own prefixes or use full IRIs.
 - `rules: Vec<Rule>` — rules ordered by subject IRI (the parser collects
   triples into a sorted map), not by their order in the Turtle source
 - `default_prefix: String` — resolved default prefix
+
+`parse_rules` stops at the first bad rule. `check_rules` takes the same
+arguments and returns `Checked { ruleset, rejected }`: the rules that can run,
+and each other one with its error.
 
 ### Evaluation
 
@@ -391,7 +408,9 @@ The CLI requires `shacl` and refuses `--reactive` if built without
 
 On a writable server, `quipu serve` registers the observer even when the
 shapes table contains no rules. It derives facts only after rules are loaded.
-`POST /shapes` reloads the rules without a restart. Followers skip registration.
+`POST /shapes` puts changed rules in force without a restart. A stored rule that
+cannot run is named in the server log and left out; the others stay live.
+Followers skip registration.
 Library callers register the observer themselves as shown below.
 
 ```rust
@@ -550,7 +569,7 @@ quipu-923):
 | Purely negative body | `body needs at least one positive atom` |
 | Unsafe negation | `unsafe negation: variable not bound by a positive atom` |
 | Unbound head variable | `head variable not bound by a positive body atom` |
-| Unknown head IRI | `head references an IRI that has never been interned` |
+| Unknown head IRI | `head references an IRI that has never been interned`. Library and `quipu reason` only: a server and `quipu shapes load` make the constants of a rule's head known, so the rule can be the first to use them |
 | String literals | `string constant in head atom` / `string constant in body atom` |
 
 ### `Store`

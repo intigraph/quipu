@@ -14,7 +14,7 @@
 //! individual derivation support sets) is deferred to Phase 5.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::sync::RwLock;
+use std::sync::{Arc, RwLock};
 
 use super::evaluate;
 use super::parse::RuleSet;
@@ -45,7 +45,7 @@ pub struct ReactiveReasoner {
 /// A ruleset with the pre-built lookup structures `after_commit` needs.
 struct RuleIndex {
     /// The loaded ruleset.
-    ruleset: RuleSet,
+    ruleset: Arc<RuleSet>,
     /// Maps predicate IRI → indices into `ruleset.rules` whose body
     /// references that predicate.
     pred_to_rules: HashMap<String, Vec<usize>>,
@@ -61,7 +61,7 @@ impl RuleIndex {
         let pred_to_rules = build_pred_index(&ruleset);
         let rule_dependents = build_rule_dependents(&ruleset);
         Self {
-            ruleset,
+            ruleset: Arc::new(ruleset),
             pred_to_rules,
             rule_dependents,
         }
@@ -100,17 +100,24 @@ impl ReactiveReasoner {
     /// observer and calls this after a successful shapes write. Later
     /// `after_commit` calls see the new ruleset; the swap never mixes one
     /// ruleset with another's indexes.
-    pub fn reload(&self, ruleset: RuleSet) {
-        *self.index.write().expect("rule index lock poisoned") = RuleIndex::new(ruleset);
+    ///
+    /// Returns the ruleset it replaced. Facts already in the store are not
+    /// touched: [`RuleChange::between`](super::settle::RuleChange::between)
+    /// the two says what they need.
+    pub fn reload(&self, ruleset: RuleSet) -> Arc<RuleSet> {
+        let mut index = self.index.write().expect("rule index lock poisoned");
+        std::mem::replace(&mut *index, RuleIndex::new(ruleset)).ruleset
+    }
+
+    /// The rules currently loaded.
+    pub fn rules(&self) -> Arc<RuleSet> {
+        let index = self.index.read().expect("rule index lock poisoned");
+        index.ruleset.clone()
     }
 
     /// Number of rules currently loaded.
     pub fn rule_count(&self) -> usize {
-        self.index
-            .read()
-            .expect("rule index lock poisoned")
-            .ruleset
-            .len()
+        self.rules().len()
     }
 
     /// Return the current reactive evaluation statistics.
@@ -274,7 +281,7 @@ impl TransactObserver for ReactiveReasoner {
         // Re-derive affected rules and commit per-rule with proper
         // `reasoner:<rule-id>` provenance, matching the full-evaluate path.
         let mut wake = Wake::new(&index.ruleset, &affected);
-        let graph = premise_graph_for_delta(store, delta.graph)?;
+        let graph = store.premise_graph_of(delta.graph)?;
         let report = evaluate_affected(store, &index.ruleset, &affected, graph, &mut wake)?;
 
         // Update stats.
@@ -290,32 +297,6 @@ impl TransactObserver for ReactiveReasoner {
     fn name(&self) -> &'static str {
         observers::DATALOG
     }
-}
-
-/// An engine write to a companion changes the same logical closure as a write
-/// to its premise graph. Treating the companion as a fresh premise would create
-/// an inferred-of-inferred plane and mistake ordinary rule output for promoted
-/// facts during demotion reconciliation.
-fn premise_graph_for_delta(store: &Store, graph: i64) -> crate::error::Result<i64> {
-    use crate::store::inferred::{INFERRED_SUFFIX, is_inferred_graph_iri};
-
-    if graph == crate::schema::ROOT_GRAPH {
-        return Ok(graph);
-    }
-    let iri = store.resolve(graph)?;
-    if !is_inferred_graph_iri(&iri) {
-        return Ok(graph);
-    }
-    let premise = iri
-        .strip_suffix(INFERRED_SUFFIX)
-        .or_else(|| iri.strip_suffix("-inferred"))
-        .ok_or_else(|| crate::Error::Store("inferred graph has no premise suffix".into()))?;
-    if premise == crate::schema::ROOT_GRAPH_IRI {
-        return Ok(crate::schema::ROOT_GRAPH);
-    }
-    store
-        .lookup(premise)?
-        .ok_or_else(|| crate::Error::Store("inferred graph has no existing premise graph".into()))
 }
 
 /// Result of a reactive evaluation pass.
@@ -379,36 +360,23 @@ fn evaluate_affected(
             .filter(|idx| affected.contains(idx))
             .collect();
         wake.attempt(&rule_indices);
-        let mut world = evaluate::World::load_graphs_rule_indices(
-            store,
-            ruleset,
-            &[graph, companion],
-            &rule_indices,
-        )
-        .map_err(|e| crate::Error::Store(e.to_string()))?;
+        let mut world = evaluate::World::load(store, ruleset, &[graph, companion], &rule_indices)
+            .map_err(|e| crate::Error::Store(e.to_string()))?;
 
-        for &rule_idx in &rule_indices {
+        let derived = evaluate::derive_stratum(ruleset, &rule_indices, &mut world)
+            .map_err(|e| crate::Error::Store(e.to_string()))?;
+
+        for (rule_idx, new_tuples) in derived {
             let rule = &ruleset.rules[rule_idx];
-
-            // Compute what the rule derives from the current world.
-            let new_tuples = evaluate::project_rule_from_world(rule, &world);
-
-            let (asserted, retracted) = evaluate::write_rule_delta(
-                store,
-                rule,
-                &new_tuples,
-                timestamp,
-                graph,
-                companion,
-                &mut world,
-            )
-            .map_err(|e| {
-                wake.failed(rule_idx);
-                match e {
-                    super::ReasonerError::Store(inner) => keep_refusal(inner),
-                    e => crate::Error::Store(e.to_string()),
-                }
-            })?;
+            let (asserted, retracted) =
+                evaluate::write_rule_delta(store, rule, &new_tuples, timestamp, graph, companion)
+                    .map_err(|e| {
+                    wake.failed(rule_idx);
+                    match e {
+                        super::ReasonerError::Store(inner) => keep_refusal(inner),
+                        e => crate::Error::Store(e.to_string()),
+                    }
+                })?;
             wake.finished(rule_idx, asserted, retracted, new_tuples.is_empty(), &world);
             total_asserted += asserted;
             total_retracted += retracted;

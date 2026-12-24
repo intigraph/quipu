@@ -202,23 +202,14 @@ pub(crate) fn compile_rule(
     vars: &BTreeMap<String, Variable<(i64, i64)>>,
     world_tuples: &BTreeMap<String, BTreeSet<(i64, i64)>>,
 ) -> Result<Plan> {
-    if rule.head.args.len() != 2 {
-        return Err(unsupported(rule, "non-binary head atom"));
-    }
+    super::check::check_shape(rule)?;
     let mut positives: Vec<&Atom> = Vec::new();
     let mut negatives: Vec<&Atom> = Vec::new();
     for b in &rule.body {
-        let atom = b.atom();
-        if atom.args.len() != 2 {
-            return Err(unsupported(rule, "non-binary body atom"));
-        }
         match b {
             BodyAtom::Positive(a) => positives.push(a),
             BodyAtom::Negative(a) => negatives.push(a),
         }
-    }
-    if positives.is_empty() {
-        return Err(unsupported(rule, "body needs at least one positive atom"));
     }
     for atom in positives.iter().chain(negatives.iter()) {
         if !vars.contains_key(&atom.predicate) {

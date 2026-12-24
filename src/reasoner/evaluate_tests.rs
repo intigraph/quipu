@@ -813,11 +813,6 @@ ex:r a rule:Rule ; rule:id "UNSAFE" ;
 /// Narrowing is only safe if an unbound object still widens, so both arms are
 /// asserted here; testing the narrow arm alone would pass on a change that
 /// silently dropped facts a variable-object rule depends on.
-// Gated to the feature its subject lives behind: `World::load_graphs_rule_indices`
-// is `#[cfg(feature = "reactive-reasoner")]`, so without this the DEFAULT feature
-// set fails to compile the test module — which a feature-scoped `cargo test --lib`
-// run never reveals, because it only ever compiles the features it was given.
-#[cfg(feature = "reactive-reasoner")]
 #[test]
 fn a_bound_object_narrows_the_premise_load_and_a_variable_one_does_not() {
     use super::evaluate::World;
@@ -846,8 +841,7 @@ ex:r a rule:Rule ; rule:id "R" ;
         );
         let rs = parse_rules(&ttl, Some(PFX)).expect("rules parse");
         let world =
-            World::load_graphs_rule_indices(&store, &rs, &[crate::schema::ROOT_GRAPH], &[0])
-                .expect("world loads");
+            World::load(&store, &rs, &[crate::schema::ROOT_GRAPH], &[0]).expect("world loads");
         world
             .tuples
             .get(&format!("{PFX}type"))

@@ -160,7 +160,7 @@ use namespaces::namespaces_get;
 use protection::protected_app;
 #[cfg(test)]
 use query_endpoint::query;
-use reason::{explain, reason, shapes};
+use reason::{accept_proposal, explain, reason, shapes};
 use tools::*;
 
 #[tokio::main]
@@ -283,35 +283,7 @@ async fn main() {
     let reactive_reasoner = if is_follower {
         None
     } else {
-        let empty = || quipu::reasoner::RuleSet::empty(store.base_ns());
-        // A malformed ruleset must not take the server down, but it must not
-        // pass unremarked either: the failure mode being avoided is a reasoner
-        // that silently does nothing.
-        let ruleset = match store.get_combined_shapes() {
-            Ok(Some(ttl)) => match quipu::reasoner::parse_rules(&ttl, Some(store.base_ns())) {
-                Ok(rs) => rs,
-                Err(e) => {
-                    eprintln!("reactive reasoner starts EMPTY — rules failed to parse: {e}");
-                    empty()
-                }
-            },
-            Ok(None) => empty(),
-            Err(e) => {
-                eprintln!("reactive reasoner starts EMPTY — could not read shapes: {e}");
-                empty()
-            }
-        };
-        let n = ruleset.len();
-        let reasoner = Arc::new(quipu::ReactiveReasoner::new(ruleset));
-        store.add_observer(reasoner.clone());
-        if n > 0 {
-            eprintln!(
-                "reactive reasoner registered — {n} Datalog rule(s) re-derive on every write"
-            );
-        } else {
-            eprintln!("reactive reasoner registered (0 rules) — /shapes loads take effect live");
-        }
-        Some(reasoner)
+        Some(reason::register_reasoner(&mut store))
     };
 
     base::apply_governance(&mut store, &config);
@@ -397,6 +369,8 @@ async fn main() {
     #[cfg(feature = "reactive-reasoner")]
     let handle = handle.with_reasoner(reactive_reasoner);
     let state: SharedStore = handle.into_shared();
+    #[cfg(feature = "reactive-reasoner")]
+    reason::resume(&state);
     if let (Some(limits), Some(follower)) = (limits, relay.as_ref()) {
         return relay::finite::run_and_report(&state, follower, limits).await;
     }

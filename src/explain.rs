@@ -20,8 +20,8 @@ use serde_json::{Value as Json, json};
 use crate::error::{Error, Result};
 use crate::namespace::RDF_TYPE;
 use crate::owl::{Axioms, Ontology, transitive_closure};
+use crate::reasoner::RuleSet;
 use crate::reasoner::ast::{BodyAtom, Rule, Term};
-use crate::reasoner::{RuleSet, parse_rules};
 use crate::store::Store;
 use crate::types::Value;
 
@@ -73,11 +73,7 @@ impl Context {
         if let Ok(Some(companion)) = store.lookup(crate::store::inferred::ROOT_INFERRED_GRAPH_IRI) {
             graphs.push(companion);
         }
-        let ruleset = store
-            .get_combined_shapes()
-            .ok()
-            .flatten()
-            .and_then(|ttl| parse_rules(&ttl, Some(store.base_ns())).ok());
+        let ruleset = store.stored_rules().ok().map(|checked| checked.ruleset);
         let axioms = store
             .get_combined_ontologies()
             .ok()
