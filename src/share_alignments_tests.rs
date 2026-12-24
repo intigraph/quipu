@@ -206,7 +206,7 @@ fn directory_and_common_browser_archive_reader_preserve_and_verify_ancillary() {
 #[cfg(feature = "remote")]
 #[test]
 fn http_directory_fetches_only_fixed_manifest_declared_alignment_member() {
-    use std::io::{Read, Write};
+    use std::io::Write;
     let p = payload(Some(EMPTY));
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}/", listener.local_addr().unwrap());
@@ -217,10 +217,8 @@ fn http_directory_fetches_only_fixed_manifest_declared_alignment_member() {
             stream
                 .set_read_timeout(Some(std::time::Duration::from_secs(5)))
                 .unwrap();
-            let mut bytes = [0; 4096];
-            let n = stream.read(&mut bytes).unwrap();
-            let line = std::str::from_utf8(&bytes[..n]).unwrap();
-            let name = line
+            let request = crate::provider::test_http::read_request(&mut stream);
+            let name = request
                 .split_whitespace()
                 .nth(1)
                 .unwrap()
