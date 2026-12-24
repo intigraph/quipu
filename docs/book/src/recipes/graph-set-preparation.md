@@ -177,6 +177,11 @@ refuses, while ordinary snapshot readers remain usable. Budget an offline window
 startup checks plus one fence transaction and one durable journal append per
 member; measure this window on disposable copies before scheduling a migration.
 
+Open the legacy file with the release that will run the stop, and close it
+again, before the stop starts. The first writable open of a file from an older
+release installs any missing migrations, which can build indexes over every
+stored fact. Otherwise that build happens during enrollment, inside the stop.
+
 Write `members.json` as a JSON array containing **every** exact member IRI from
 the selected set in `plan.json`. Missing, extra, foreign or duplicate members
 produce a typed `MembershipMismatch` refusal before credentials or writable
@@ -230,10 +235,10 @@ that no other connection committed anything to the file. Any such commit is a
 Resume by repeating the identical command. It reauthenticates and rechecks file
 identities, catalog, preparation and every recorded fence and digest. An
 interruption between a fence commit and its journal append safely repeats the
-same fence, after digesting the member again. Completed records are not duplicated. A changed
-sealed legacy state or removed fence produces typed `FenceBreach`; a torn or
-malformed journal refuses and requires operator investigation. Never edit or
-truncate the journal to force recovery.
+same fence, after digesting the member again. Completed records are not
+duplicated. A changed sealed legacy state or removed fence produces typed
+`FenceBreach`; a torn or malformed journal refuses and requires operator
+investigation. Never edit or truncate the journal to force recovery.
 
 Admission preserves legacy facts, history, ROOT and unrelated graphs. It leaves
 the planning catalog unpublished and the prepared candidate unchanged. A
