@@ -3745,6 +3745,15 @@ may hydrate their own candidate metadata inside lookup; the `hydration` phase
 covers the subsequent result-building graph reads. No query, entity, graph,
 client or request identifier becomes a label.
 
+For a parallel-graph search, including one that plans a single shard, `ranking`
+also covers the final shard merge on the request's own thread. Unless the
+request sets `verbose: true`, that merge loads the IRI prefix bindings. The
+first load on a store connection parses every retained shape version. Later
+loads on that connection reuse the result and parse only newly appended
+versions. With a long shape history, a large `ranking` value soon after a
+restart can therefore be prefix loading rather than ordering results. The
+metric cannot separate the two.
+
 Keyword retrieval streams FTS5's weighted rank order. It evaluates candidate
 text and snippets as rows are consumed, and retains only the requested number
 of distinct entities. Equal-score cutoff rows are still inspected to preserve
@@ -3761,6 +3770,30 @@ sum by (phase) (increase(quipu_search_phase_seconds_sum[1h]))
 histogram_quantile(0.95,
   sum by (phase, le) (rate(quipu_search_phase_seconds_bucket[1h])))
 ```
+
+#### Attribute a slow phase to one request
+
+`_sum` is server-wide: its increase between two scrapes adds up every search
+that finished in that interval, so it does not identify a request. The buckets
+say more, because each search adds at most one observation per phase. Compare
+the increases over one scrape interval:
+
+1. Count the `ranking` observations above a threshold: the increase of
+   `quipu_search_phase_seconds_count{phase="ranking"}` minus the increase of
+   its bucket at that threshold.
+2. Read the increases of `quipu_search_request_duration_seconds` by `shards`.
+   A one-shard search runs every phase on its request thread, so its `ranking`
+   value cannot exceed its duration. Rule out each one that is too short.
+3. If one request remains, the slow observation belongs to it. If several
+   remain, the owner is UNKNOWN.
+
+For example, one interval completes six one-shard searches, each within 0.75 s,
+and one `3+` search of 4.68 s. One `ranking` observation falls between 2.5 s
+and 5 s. It belongs to the `3+` search. The method needs two scrapes of the
+same process and no timed-out or cancelled search in or just before the
+interval, because work that outlives its request is recorded later. For a
+search over several graphs, phase values sum parallel shard work and can exceed
+the request's duration.
 
 The existing endpoint histogram remains the end-to-end latency measure:
 
@@ -4240,6 +4273,11 @@ summed. Admission includes the asynchronous permit wait and blocking-pool
 dispatch, which this record cannot separate. The pipeline excludes HTTP body
 parsing and response serialization and therefore differs from request duration.
 Missing phases are `null`, including embedding for supplied-vector requests.
+A search over two or more graphs runs its semantic, lexical and SQLite phases
+on shard threads. This record leaves those phases `null` for such a search.
+The final shard merge has no phase here; its time appears only inside
+`search_tool`. The record carries no request identifier, so match it to
+`request_complete` by time and duration, not by a key.
 
 On Linux, `thread_logical_read_bytes` and `thread_physical_read_bytes` are
 counter deltas from the same blocking thread, including embedding and retrieval.
