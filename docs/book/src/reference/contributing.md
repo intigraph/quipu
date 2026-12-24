@@ -1,7 +1,8 @@
 # Contributing
 
 See [CONTRIBUTING.md](https://github.com/intigraph/quipu/blob/main/CONTRIBUTING.md)
-in the repository root for development setup and guidelines.
+in the repository root for development setup and guidelines. If this is your first
+change, start with [Your first contribution](first-contribution.md).
 
 ## Quick Start
 
