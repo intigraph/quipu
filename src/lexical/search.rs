@@ -240,10 +240,13 @@ impl Store {
                 stream
             }
         };
-        if let [graph] = graphs
-            && allowed.is_none()
-            && valid_at.is_none()
-            && query.1.is_none()
+        // The shared scan ranks current, unfiltered rows. Count only rankings
+        // that could use it.
+        let shareable =
+            graphs.len() == 1 && allowed.is_none() && valid_at.is_none() && query.1.is_none();
+        let _counted = shareable.then(crate::metrics::search_shards::fanout::ranking);
+        if shareable
+            && let [graph] = graphs
             && let Some(batch) = self.rank_batch.borrow().as_ref()
             && let Some(hits) = batch.take(
                 shared::Key {

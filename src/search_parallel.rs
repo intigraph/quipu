@@ -149,6 +149,8 @@ pub(crate) fn run(
                     let rank = batch.as_ref().and_then(|b| b.attach(reader));
                     let _scans = batch.as_ref().map(|_| fanout::worker(rank.is_some()));
                     #[cfg(test)]
+                    fanout::observed::enter(&shard.path);
+                    #[cfg(test)]
                     if let Some(turn) = turn {
                         turn.finish(rank.is_some());
                     }

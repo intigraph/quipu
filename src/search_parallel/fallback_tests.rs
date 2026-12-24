@@ -145,6 +145,51 @@ fn only_the_first_of_repeated_commits_changes_the_count() {
     }
 }
 
+/// What the production counters record for one search of every graph.
+fn counted(store: &Store, graphs: &[String], extra: &Value) -> [[usize; 2]; 2] {
+    let path = store.conn.path().unwrap();
+    let mut input = json!({"graphs":graphs,"mode":"keyword","query":"dinosaur names","limit":10});
+    for (key, value) in extra.as_object().unwrap() {
+        input[key] = value.clone();
+    }
+    let mut reader = Store::open_read_only(path).unwrap();
+    reader.search_config_mut().shard_timeout_ms = 30_000;
+    counts::reset(path);
+    fanout::observed::start(path);
+    let response = crate::tool_search(&reader, &input).unwrap();
+    let recorded = fanout::observed::finish(path);
+    let started: usize = counts::finish(path).iter().sum();
+    assert_eq!(response["search_scope"]["searched"], GRAPHS, "{extra}");
+    assert_eq!(response["search_scope"]["partial"], false, "{extra}");
+    // Searches with their own scans must really have run them, uncounted.
+    let expected = match extra["alpha"].as_f64() {
+        Some(1.0) => 0,
+        _ if recorded[0][1] == 1 => 1,
+        _ => GRAPHS,
+    };
+    assert_eq!(started, expected, "scans started: {extra}");
+    recorded
+}
+
+#[test]
+fn searches_that_cannot_share_a_scan_are_not_counted() {
+    let (_dir, store, graphs) = many_graphs();
+    let shares = [[0, 1], [0, GRAPHS]];
+    let hybrid = |alpha: f64| json!({"mode":"hybrid","alpha":alpha,"embedding":[1.0, 0.0]});
+    for extra in [json!({}), json!({"group_ids":[]}), hybrid(0.5)] {
+        assert_eq!(counted(&store, &graphs, &extra), shares, "{extra}");
+    }
+    for extra in [
+        json!({"valid_at":AT}),
+        json!({"entity_type":"urn:type"}),
+        json!({"group_ids":["group"]}),
+        json!({"fields":["title"]}),
+        hybrid(1.0),
+    ] {
+        assert_eq!(counted(&store, &graphs, &extra), [[0; 2]; 2], "{extra}");
+    }
+}
+
 #[test]
 fn production_counters_see_the_fallback() {
     let (_dir, store, graphs) = many_graphs();
