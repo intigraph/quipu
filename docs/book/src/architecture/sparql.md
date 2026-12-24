@@ -186,6 +186,18 @@ result. The inner pattern uses the current row and active graph, just as in
 `HAVING`, and `ORDER BY`. Read failures, timeouts, and exhausted query budgets
 fail the query even inside `COALESCE`.
 
+### One IRI across attached files
+
+Each attached file has its own dictionary, so one IRI can have several ids. A
+query uses one id per IRI: the main file's, or else that of the first attached
+file that holds the IRI. `VALUES`, joins, `OPTIONAL` and `EXISTS` therefore
+match the rows of every file.
+
+This follows the current dictionaries. If the main file learns an IRI after the
+store was opened, the next query uses the new id; the store need not be
+reopened. A scan with an unbound subject remembers up to 16,384 of these answers
+until it ends, and needs no lookup for the main file's ids.
+
 ### Aggregates
 
 | Function | Example |
@@ -199,8 +211,10 @@ An ungrouped, non-distinct `COUNT(*)` or `COUNT` of a bound variable over
 one triple pattern can use a scalar SQL count. This avoids retaining a binding
 for every matching triple. Composed stores canonicalize subject, predicate and
 reference-object aliases before counting, so duplicate assertions across
-attached dictionaries still count once. The query's graph and temporal scope
-remain in force.
+attached dictionaries still count once. That SQL knows only the aliases found
+when the store opened: a triple repeated in two files under an IRI the main file
+learned later, or never holds, counts once per file. The query's graph and
+temporal scope remain in force.
 
 During the scalar statement, file mappings are disabled and an oversized main
 page-cache budget is reduced to 8 MiB. Each provider's mapping policy and the

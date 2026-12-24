@@ -307,7 +307,8 @@ impl Store {
     /// An id with no alias row — every id on an unattached store, and every
     /// local id — is returned unchanged unless the current dictionaries now
     /// contain a shared IRI added after open. Startup aliases are a fast path;
-    /// a miss is checked against the query's current dictionary snapshot.
+    /// a miss is checked against the query's current dictionary snapshot. An
+    /// IRI that only layers hold maps to the first of them.
     ///
     /// This is the *"sharp edge"* of `multi-db-composition.md` §1.2. SQL
     /// `DISTINCT` runs over raw ids, so an entity present in both files
@@ -335,25 +336,55 @@ impl Store {
         if self.alias_view {
             return Ok(id);
         }
-        // The startup table cannot contain terms interned after this connection
-        // opened. Resolve a miss against the current dictionary snapshot using
-        // the remote primary key and local unique IRI index. Do not memoize a
-        // miss: the local spelling may be interned by the very next commit.
-        for attachment in &self.attachments {
+        Ok(self.current_canonical(id)?.unwrap_or(id))
+    }
+
+    /// The id a layer's `id` canonicalises to in the CURRENT dictionaries, or
+    /// `None` when no attached layer holds it (every local id).
+    ///
+    /// The startup table cannot contain terms interned after this connection
+    /// opened, nor an IRI that two layers share and main does not know. This
+    /// answers both, choosing the id [`Self::lookup_all`] puts first: the local
+    /// one, else that of the first layer holding the IRI. A bound term and the
+    /// rows of a scan therefore agree on one id.
+    ///
+    /// Do not memoize this beyond one read snapshot: the local spelling may be
+    /// interned by the very next commit.
+    ///
+    /// # Errors
+    /// [`Error::Sqlite`] if a lookup fails.
+    pub(crate) fn current_canonical(&self, id: i64) -> Result<Option<i64>> {
+        for (n, attachment) in self.attachments.iter().enumerate() {
+            // The remote primary key, then the local unique IRI index.
             let sql = format!(
-                "SELECT l.id FROM {}.terms r JOIN main.terms l ON l.iri = r.iri WHERE r.id = ?1",
+                "SELECT r.iri, l.id FROM {}.terms r LEFT JOIN main.terms l ON l.iri = r.iri \
+                 WHERE r.id = ?1",
                 attachment.alias
             );
-            if let Some(canonical) = self
+            let found: Option<(String, Option<i64>)> = self
                 .conn
                 .prepare_cached(&sql)?
-                .query_row(params![id], |row| row.get(0))
-                .optional()?
-            {
-                return Ok(canonical);
+                .query_row(params![id], |row| Ok((row.get(0)?, row.get(1)?)))
+                .optional()?;
+            // Term spaces are disjoint, so the first layer holding the id owns it.
+            let Some((iri, local)) = found else { continue };
+            if local.is_some() {
+                return Ok(local);
             }
+            for earlier in &self.attachments[..n] {
+                let sql = format!("SELECT id FROM {}.terms WHERE iri = ?1", earlier.alias);
+                let first = self
+                    .conn
+                    .prepare_cached(&sql)?
+                    .query_row(params![iri], |row| row.get(0))
+                    .optional()?;
+                if first.is_some() {
+                    return Ok(first);
+                }
+            }
+            return Ok(Some(id));
         }
-        Ok(id)
+        Ok(None)
     }
 
     /// Look up a term id by IRI, returning None if not interned.
