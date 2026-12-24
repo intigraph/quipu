@@ -226,15 +226,27 @@ class Publication(unittest.TestCase):
         (self.stage / "manifest.json").write_text(json.dumps(manifest))
         publisher.check_share(self.stage)
 
-    def test_adapter_digest_is_optional_but_never_malformed(self):
+    def test_tool_digests_are_both_neutral_or_the_older_single_field(self):
         self.prepare()
         tag = self.proof["release_tag"]
-        verifier.verify(self.root, tag, self.revision)  # published before the field existed
-        self.proof_path.write_text(json.dumps({**self.proof, "adapter_sha256": "6" * 64}))
+        verifier.verify(self.root, tag, self.revision)  # published before the neutral fields
+        older = "bobbin_sha256"
+        base = {key: value for key, value in self.proof.items() if key != older}
+        new = {**base, "adapter_sha256": "6" * 64, "indexer_sha256": "7" * 64}
+        self.proof_path.write_text(json.dumps(new))
         verifier.verify(self.root, tag, self.revision)
+        refused = [base]
+        for key in ("adapter_sha256", "indexer_sha256"):
+            one = {k: v for k, v in new.items() if k != key}
+            refused += [one, {**one, older: "3" * 64}]
         for bad in ("", "6" * 63, "g" * 64, "6" * 64 + "\n", None, 6):
-            self.proof_path.write_text(json.dumps({**self.proof, "adapter_sha256": bad}))
-            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "adapter digest"):
+            refused += [{**new, key: bad} for key in ("adapter_sha256", "indexer_sha256")]
+            refused.append({**base, older: bad})
+        for key in ("quipu_sha256", "quipu_server_sha256"):
+            refused.append({k: v for k, v in new.items() if k != key})
+        for proof in refused:
+            self.proof_path.write_text(json.dumps(proof))
+            with self.subTest(proof=proof), self.assertRaisesRegex(ValueError, "digest"):
                 verifier.verify(self.root, tag, self.revision)
 
     def test_wait_is_bounded(self):
@@ -366,7 +378,8 @@ if __name__ == "__main__":
                 name = "quipu-" + self.TAG + "-repository.pendant.tar.gz.provenance.json"
                 proof = json.loads((self.output / name).read_text())
                 self.assertEqual(proof.get("adapter_sha256"), self.adapter_sha)
-                self.assertEqual(proof["bobbin_sha256"], self.PIN)
+                self.assertEqual(proof.get("indexer_sha256"), self.PIN)
+                self.assertNotIn("bobbin_sha256", proof)
                 verifier.verify(self.output, self.TAG, self.revision)
                 shutil.rmtree(self.output)
 

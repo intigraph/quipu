@@ -159,7 +159,9 @@ def publish(tag, revision, output):
         raise ValueError("retained output exists; reconcile before retrying")
     binary = Path(os.environ["QUIPU_SHARE_ENGINE_BIN"]).resolve(strict=True)
     tooling = Path(os.environ["QUIPU_SHARE_ENGINE_SOURCE"]).resolve(strict=True)
-    adapter = Path(os.environ["QUIPU_SHARE_BOBBIN"]).resolve(strict=True)
+    # The setting selects the owner-supplied adapter; both names are that one path.
+    adapter = \
+    bobbin = Path(os.environ["QUIPU_SHARE_BOBBIN"]).resolve(strict=True)
     engine_revision = os.environ["QUIPU_SHARE_ENGINE_REVISION"]
     if (
         not re.fullmatch("[0-9a-f]{40}", engine_revision)
@@ -169,7 +171,7 @@ def publish(tag, revision, output):
         or digest(binary) != os.environ["QUIPU_SHARE_ENGINE_BIN_SHA256"]
         or digest(binary.with_name("quipu-server"))
         != os.environ["QUIPU_SHARE_ENGINE_SERVER_SHA256"]
-        or digest(adapter) != os.environ["QUIPU_SHARE_BOBBIN_SHA256"]
+        or digest(bobbin) != os.environ["QUIPU_SHARE_BOBBIN_SHA256"]
     ):
         raise ValueError("trusted engine/source/adapter pin mismatch")
     output.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -191,7 +193,7 @@ def publish(tag, revision, output):
             output.with_name(output.name + ".receiver-import-decision.json")
         )
         try:
-            builder.build(revision, source, tooling, binary, adapter, stage)
+            builder.build(revision, source, tooling, binary, bobbin, stage)
         finally:
             if previous_receipt is None:
                 os.environ.pop("QUIPU_SHARE_IMPORT_RECEIPT", None)
@@ -214,7 +216,7 @@ def publish(tag, revision, output):
             "quipu_sha256": digest(binary),
             "engine_source_revision": engine_revision,
             "adapter_sha256": digest(adapter),
-            "bobbin_sha256": indexer_sha256,
+            "indexer_sha256": indexer_sha256,
             "quipu_server_sha256": digest(binary.with_name("quipu-server")),
             "destination": "outward",
         }

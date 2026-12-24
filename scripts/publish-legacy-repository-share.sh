@@ -63,7 +63,7 @@ proof = {
     "quipu_sha256": hashlib.sha256(binary.read_bytes()).hexdigest(),
     "engine_source_revision": sys.argv[3],
     "adapter_sha256": hashlib.sha256(Path(sys.argv[5]).read_bytes()).hexdigest(),
-    "bobbin_sha256": sys.argv[6],
+    "indexer_sha256": sys.argv[6],
     "quipu_server_sha256": hashlib.sha256(binary.with_name("quipu-server").read_bytes()).hexdigest(),
     "destination": "outward",
     "verified_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),

@@ -14,12 +14,16 @@ The published provenance keeps the two programs apart.
 | Field | Value | Source |
 |---|---|---|
 | `adapter_sha256` | Hash of the adapter file | Measured by the publisher |
-| `bobbin_sha256` | `QUIPU_SHARE_INDEXER_SHA256` | Pin given by the adapter owner |
+| `indexer_sha256` | `QUIPU_SHARE_INDEXER_SHA256` | Pin given by the adapter owner |
 
 The publisher does not see the indexer binary, so it records the pin without
 checking it. The adapter inherits the setting. Its owner must make the adapter
-refuse an indexer binary that does not match. Archives published before
-`adapter_sha256` existed do not carry it and still verify.
+refuse an indexer binary that does not match.
+
+A new archive must carry both fields. An older archive has neither. It has
+`bobbin_sha256` instead and still verifies. The verifier refuses an archive
+with neither form, with only one of the two new fields, or with a malformed
+value.
 
 The adapter runs in the private build directory with isolated home and cache.
 It receives six positional arguments in order.
