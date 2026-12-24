@@ -770,6 +770,9 @@ mod graph_variable_tests;
 #[path = "github_tests.rs"]
 mod github_tests;
 
+#[path = "ingress_isolation_tests.rs"]
+mod ingress_isolation_tests;
+
 #[path = "phase_tests.rs"]
 mod phase_tests;
 
