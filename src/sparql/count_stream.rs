@@ -214,7 +214,7 @@ pub(super) fn visit(
                 }
                 return Ok(());
             }
-            let compiled = expr::Program::filter(expr);
+            let compiled = expr::Program::filter(store, expr);
             let matches = |row: &Bindings| match &compiled {
                 Some(program) => Ok(program.matches(row)),
                 None => eval_filter(store, expr, row, ctx),
@@ -262,7 +262,7 @@ pub(super) fn visit(
             variable,
             expression,
         } => {
-            let compiled = expr::Program::bind(expression);
+            let compiled = expr::Program::bind(store, expression);
             visit(store, inner, ctx, seed, &mut |row| {
                 let value = match &compiled {
                     Some(program) => program.value(row),
