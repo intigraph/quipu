@@ -849,7 +849,7 @@ jobs:
           TAG: ${{ needs.artifacts.outputs.tag }}
         run: |
           test -n "$TAG"
-          gh workflow run conformance.yml --ref main -f "release_tag=$TAG"
+          gh workflow run publish-conformance-release.yml --ref main -f "release_tag=$TAG"
 
   repository-share:
     name: Trusted repository share

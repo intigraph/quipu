@@ -103,7 +103,8 @@ if it fails. A matching checksum alone cannot establish the build's origin.
 
 Dispatch skips release-plz, inline crates.io publication, its alert and the
 MCP Registry job. After native artifacts succeed, it can still run Python
-packaging, dispatch `conformance.yml` on main with the release tag, wait for
+packaging, dispatch `publish-conformance-release.yml` on main with the release
+tag (it attaches the conformance report, then rebuilds the public docs), wait for
 the trusted share and notify downstream repositories. These jobs also apply
 to newly created releases on push.
 
