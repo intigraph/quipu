@@ -113,6 +113,11 @@ store generation still matches. Retaining that snapshot does not increment
 the `not_predecessor` clear counter. A changed log epoch or an
 `owl:sameAs` change still requires a full scan.
 
+A catch-up reads only the facts written or closed since the snapshot, by
+transaction id, so its database cost follows the size of the change and not the
+size of the store. Readers that share a snapshot take turns: the first one
+catches it up and the others reuse the result, which counts as a `hit`.
+
 The primary includes worker counts in `quipu_resolution_label_index_total`,
 `quipu_resolution_label_warm_total` and
 `quipu_resolution_label_cache_cleared_total`. Each worker supplies cumulative
