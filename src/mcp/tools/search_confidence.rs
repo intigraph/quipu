@@ -127,11 +127,20 @@ impl Policy {
             .collect();
         // Served: a lower-ranked coincidence cannot overrule an uncorroborated
         // top hit. A wider `decide_within` is measured offline, never served.
-        let decisive = evaluations
+        // A row placed first by its exact name does not have to be near the
+        // query in meaning. If it is not enough on its own, the first row in
+        // ranked order decides, as it does without the name rule.
+        let first = rows
+            .iter()
+            .zip(&evaluations)
+            .position(|(row, e)| row["exact_name"].is_null() || e.reason == "sufficient_context")
+            .unwrap_or(0);
+        let evaluated = evaluations.get(first..).unwrap_or_default();
+        let decisive = evaluated
             .iter()
             .take(variant.decide_within.max(1))
             .find(|e| e.reason == "sufficient_context")
-            .or(evaluations.first());
+            .or(evaluated.first());
         let reason = if query.len() > 4096 {
             "query_too_long"
         } else if terms.is_empty() {
