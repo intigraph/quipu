@@ -956,7 +956,7 @@ qp merge <share-dir>
 
 - `--reviewer <VALUE>`: With --decisions only: identity reviewing the decided rows.
 
-- `--slot-scoped`: With --emit-decisions only: emit slot-scoped (v2) decision rows; refused alone.
+- `--slot-scoped`: With --emit-decisions only: emit slot-scoped (v3) decision rows; refused alone.
 
 - `--propose`: With --emit-decisions only: also fill a proposal per row; refused alone.
 

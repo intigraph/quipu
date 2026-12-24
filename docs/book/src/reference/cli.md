@@ -63,15 +63,49 @@ strings alone do not establish that two binaries contain the same code.
 
 ## Commands
 
-### `quipu namespaces list|apply` and `quipu entity-ref mint|resolve|verify`
+### Commands described on other pages
 
-List or explicitly apply the configured namespace registry, then mint stable
-entity identities or resolve reference descriptors. See [entity namespaces](namespaces.md)
-for request JSON, registry policy and audience-bound pendant examples.
+Every other command has its own section below or in
+[sharing, import and legacy packs](cli-sharing.md). Options named here are the
+ones the linked page leaves out.
+
+| Command | Purpose | Page |
+|---------|---------|------|
+| `competency` | Check a pendant's competency questions without a store | [Competency questions](competency.md) |
+| `store` | Create a store, report or adopt its ownership, restore a copy | [Per-graph stores](../recipes/per-graph-stores.md), [ownership](cli-sharing.md#store-ownership-after-a-database-copy) |
+| `version` | Print the build identity, like `--version` | [Build identity](#build-identity) |
+| `install-alias` | Install the `qp` alias; `--bin-dir <dir>` defaults to the directory of the running binary | [Installation](../getting-started/installation.md) |
+| `rule-query` | Answer a typed request with its supporting facts | [Rule answers](../concepts/rule-answers.md) |
+| `explain` | Trace how one fact was derived; `--depth <N>` defaults to 5 (`owl` feature) | [Reasoner](reasoner.md) |
+| `databook` | Export or import one graph as a DataBook; `--id <IRI>` defaults to a hash of the exported data | [DataBooks](databooks.md) |
+| `prime` | Print the agent primer and a summary of the store | [Agent primer](../getting-started/agent-primer.md) |
+| `search-index` | Report, fill or drop a derived text index | [Substring search](substring-search.md) |
+| `compose` | Compose packs into one store or one repository; `--actor <id>` is recorded as provenance | [Pack composition](../concepts/pack-composition.md) |
+| `changes` | Page through the change feed | [Change feed](../architecture/change-feed.md) |
+| `follow` | Keep this database a read-only follower of a primary | [Configuration](../getting-started/configuration.md#keeping-a-follower-current-quipu-follow) |
+| `asof-rdf` | Convert a retained cut to RDF chunks offline | [As-of RDF chunks](../recipes/asof-rdf-chunks.md) |
+| `acquire` | Copy a bounded scope for a local working store | [Acquisition](acquisition.md) |
+| `align` | Propose, decide, apply or export identity mappings | [Alignment](../sharing/align.md); `--set-id <id>` defaults to `urn:quipu:align:cli` |
+| `attest` | Register, list and restrict producer sessions; `allow-v1` and `deny-write` undo `require-v2` and `allow-write` | [Registering a producer](cli-sharing.md#registering-a-producer-out-of-band) |
+| `git-merge`, `git-mergetool`, `merge-driver`, `pendant-resolve`, `pendant-check` | Merge packs in Git; `pendant-check --history` replays old merges and skips an `export.nt` that never declared a pack | [Git transport](cli-sharing.md#git-transport-driver-decisions-and-ci) |
+| `databook-merge-driver`, `databook-check` | Merge DataBooks in Git | [Merge declared DataBooks](cli-sharing.md#merge-declared-databooks-in-git) |
+
+### `quipu namespaces` and `quipu entity-ref`
+
+`quipu namespaces list` (the default) shows the namespace registry and
+`quipu namespaces apply` applies the configured one. `quipu namespaces remove
+<request.json>` and `quipu namespaces apply-if <request.json>` change it only
+when the registry still matches the request.
+
+`quipu entity-ref mint <request.json>` mints a stable entity identity,
+`quipu entity-ref resolve <request.json>` resolves a reference and
+`quipu entity-ref verify <request.json>` checks one. See
+[entity namespaces](namespaces.md) for the request JSON.
 
 ### `quipu knot <file.ttl>`
 
-Load RDF facts from a Turtle file.
+Load RDF facts from one file. The extension selects the format: `.nt` and
+`.ntriples` are N-Triples, `.rdf` and `.xml` are RDF/XML, anything else is Turtle.
 
 ```bash
 quipu knot data.ttl --db my.db
@@ -82,9 +116,38 @@ quipu knot data.ttl --timestamp 2026-03-15T00:00:00Z --db my.db  # Source-true v
 | Flag | Description |
 |------|-------------|
 | `--shapes <file>` | SHACL shapes file for write-time validation |
+| `--graph <iri>` | Load into this named graph, created when missing (default: ROOT) |
 | `--timestamp <ISO-8601>` | `valid_from` for the facts (default: now). Supply the source event time when ingesting history |
+| `--blank-node-scope <id>` | Identity of this document's blank nodes (default: the destination graph). Loading the same bytes with the same `<id>` reuses the nodes, also in another graph; a different `<id>` creates new ones |
 
-Alias: `load`
+Alias: `load`. Given a share directory, `load` runs the
+[project graph loader](cli-sharing.md#the-project-graph-quipu-share---project-and-quipu-load) instead.
+
+### `quipu ingest <file>`
+
+Load a large RDF file as a stream, in chunks, into one named graph. Each chunk
+is its own transaction, so you declare the size and digest of the input first:
+
+```bash
+quipu ingest data.nt --graph https://example.org/graphs/data \
+  --timestamp 2026-03-15T00:00:00Z --declare-count "$(wc -l < data.nt)" \
+  --declare-sha256 "$(sha256sum data.nt | cut -d' ' -f1)" --db my.db
+```
+
+If the input does not match its declaration the command exits 1. The chunks
+already written stay in the graph, without a completion marker.
+
+| Flag | Description |
+|------|-------------|
+| `--graph <iri>` | Destination graph (required) |
+| `--timestamp <ISO-8601>` | Time recorded on every chunk (required; there is no default, so that two runs give the same store) |
+| `--declare-count <N>` | Number of triples in the file (required) |
+| `--declare-sha256 <hex>` | SHA-256 of the file, 64 hex characters (required) |
+| `--format <fmt>` | `nt` (default), `ttl` or `nq` |
+| `--chunk <N>` | Triples per transaction (default: 50000) |
+| `--base-iri <iri>` | Base for relative IRIs |
+| `--actor <id>` / `--source <id>` | Provenance recorded on each transaction |
+| `--blank-node-scope <id>` | As for [`quipu knot`](#quipu-knot-filettl) |
 
 ### `quipu read "<sparql>"`
 
@@ -100,6 +163,8 @@ quipu read "SELECT ?s WHERE { ?s a <http://ex.org/Person> }" --valid-at "2026-03
 | `--valid-at <date>` | Time-travel: query as of this ISO-8601 timestamp |
 | `--tx <N>` | Time-travel: query as of this transaction ID. `N` must be a non-negative decimal integer; any other value (text, a sign, empty, out of range) exits 2 with usage and reads nothing |
 | `--fork <name>` | Scope the default graph to a named fork (see `quipu fork`); unknown or dropped forks are refused |
+| `--entailment <regime>` | `rdf` or `rdfs`: write the entailed triples to the graph's companion inferred graph, then query both. Default: no entailment |
+| `--federation` | Let `SERVICE` clauses use the remotes in `[quipu.federation]`. Off by default |
 
 Alias: `query`
 
@@ -218,6 +283,7 @@ quipu export --construct 'CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }' --db my.db
 | `--graph <iri>` | Export one named graph |
 | `--group-id <id>` | Export entities attributed to one episode group |
 | `--construct <query>` | Export a SPARQL CONSTRUCT or DESCRIBE graph |
+| `--read-only` | Export a [cold snapshot without writes](cli-sharing.md#export-a-cold-snapshot-without-writes) |
 
 The three scope flags are mutually exclusive. Omit all three for ROOT.
 
@@ -245,6 +311,9 @@ quipu share --output next-share --parent-share sha256:abc123 --db my.db
 | `--no-shapes` | Explicitly create a shapes-free share |
 | `--parent-share <id>` | Record the prior `share_id` in this lineage |
 | `--turtle` | Add the derived, human-readable `export.ttl` view |
+
+These are the common options. The [sharing page](cli-sharing.md#quipu-share--produce-a-share)
+lists all of them.
 
 The three scope flags are mutually exclusive and default to ROOT. By default,
 the share includes every loaded shape set. An explicit `--shapes` selection
@@ -349,6 +418,33 @@ quipu shapes load demoted-derivations shapes/demoted-derivation.ttl --db my.db
 Demotion does not load shapes automatically: installing the first shape set
 would activate the vocabulary gate for unrelated writes in an ungoverned store.
 
+### `quipu search "<query>"`
+
+Search entities by text and print the JSON that `POST /search` returns.
+
+```bash
+quipu search "backup failure" --limit 5 --db my.db
+quipu search "backup failure" --mode keyword --graph urn:example:jobs --db my.db
+```
+
+| Flag | Description |
+|------|-------------|
+| `--mode <mode>` | `keyword`, `semantic` or `hybrid`. Default: `[quipu.search] mode`, which is `auto` |
+| `--limit <N>` | Maximum results (default 10, at most 1000; both configurable) |
+| `--valid-at <ISO-8601>` | Search the facts valid at this time |
+| `--type <IRI>` / `--group <id>` | Only entities of this type, or from this provenance group |
+| `--graph <iri>` / `--graphs <iri,iri>` / `--all-graphs` | Graphs to search. Default: `[quipu.search] default_graphs` or `default_graph_scope` |
+| `--alpha <0-1>` | Semantic weight in hybrid mode (default 0.5) |
+| `--fusion <name>` / `--rrf-k <N>` | `rrf` (default) or `weighted`; the RRF constant (default 60) |
+| `--structured-query <expr>` / `--filters <json>` | Boolean filter as text or as JSON. Give one, not both; needs `[quipu.search] structured = true` |
+| `--anchor <entity>` | Rank by distance from one entity; needs `[quipu.search] anchored = true` |
+| `--anchor-mode <mode>` | `decay` (default), `sort` or `filter` |
+| `--decay <N>` / `--max-hops <N>` | Score factor per hop (default 0.5); radius (default 3, at most 4) |
+| `--direction <dir>` / `--via <iri,iri>` | `both` (default), `in` or `out`; follow only these predicates |
+| `--explain` | Add the ranking detail to each result |
+
+See [`POST /search`](rest-api.md#post-search) for how ranking and anchors work.
+
 ### `quipu impact <entity-IRI>`
 
 Bounded BFS over entity edges: what is downstream of this entity? With
@@ -391,6 +487,9 @@ quipu project --algorithm shortest_path --from <IRI> --to <IRI> --db my.db
 | `--from` / `--to` | Endpoints for `shortest_path` |
 
 ### `quipu render`
+
+Options: `--dest`, `--graph`, `--valid-at`, `--server`, `--query`, `--template`,
+`--layout`, `--path` and `--dry-run`.
 
 Render markdown and byte-addressed includes from a stored specification or an
 ad-hoc query into an owned destination. Supports single-file and per-entity
@@ -441,6 +540,21 @@ Known endpoint names such as `/query` remain readable. Public mode cannot be
 combined with graph-report options. `--days` is bounded to 1-90 (default 30).
 `--end` defaults to the most recent UTC midnight; an explicit value must be a
 past UTC midnight with at least `--days` days before it.
+
+### `quipu mcp`
+
+Serve MCP over stdio by starting the `quipu-server` binary installed beside
+`quipu`. It creates the directory of the `--db` file when that is missing. See
+[agent setup](../getting-started/agent-setup.md#local-stdio-mcp) for client
+configuration.
+
+| Flag | Description |
+|------|-------------|
+| `--mcp-token-file <path>` | Private file (mode 0600 or 0400) with the token for protected writes |
+| `--read-only` | Serve as a read-only follower; needs a primary URL |
+| `--primary-url <url>` | Primary to report for refused writes. Default: `[quipu.server.replica] primary_url` |
+| `--embed-backfill` | Embed all entities before serving; the start fails when that is not possible |
+| `--bind <addr>` | Accepted because the server shares its arguments; stdio opens no listener |
 
 ### `quipu repl`
 
@@ -515,7 +629,7 @@ evidence. The report counts lines it could not
 read rather than skipping them, so `N line(s) unreadable` is always part of the
 summary: conformance over a window that was only partly read is not conformance.
 
-### Git path-policy backstop
+#### Git path-policy backstop
 
 ```bash
 quipu audit trace.jsonl --repo . --from BASE --to HEAD --json --db my.db
@@ -563,7 +677,7 @@ Trace-only incompleteness retains its original semantics. Without `--yupana`,
 selector/predicate policies with matching `appliesTo` are unresolved and
 selectors without path scope remain outside the path-only pass.
 
-### Replay tree-sitter policies at each commit
+#### Replay tree-sitter policies at each commit
 
 ```bash
 quipu audit trace.jsonl --repo . --from BASE --to HEAD --db my.db \
@@ -1244,6 +1358,16 @@ quipu fluent current --server https://quipu.example.org \
 The graph-registry commands: offline import, and the deep-freeze lifecycle
 (see [Graph Kinds & Deep Freeze](../concepts/graph-kinds.md)).
 
+| Subcommand | Description |
+|------------|-------------|
+| `create <iri>`, `label <iri>` | [Create and label named graphs](#quipu-graph-create-and-quipu-graph-label) |
+| `list` | List graphs; filter with `--kind`, `--frozen` or `--graph` |
+| `import <db> --as <iri>` | [Import another store](#quipu-graph-import-db) |
+| `freeze <iri> [--out <dir>] [--actor <id>]` | Archive a graph; `--out` defaults to the directory of the store |
+| `thaw <iri> [--actor <id>]` | Restore an archived graph |
+| `overlay-create`, `overlay-write`, `overlay-compose` | Overlay graphs, from `--input <json>` |
+| `writer-instance <iri>`, `writer-grant <grant.json>` | [Enroll a scoped writer](scoped-writers.md#enrollment) |
+
 ```bash
 quipu graph import other.db --as urn:app:imported --db my.db
 quipu graph freeze urn:app:runs/2026-07 --out /var/quipu/archive --db my.db
@@ -1349,12 +1473,12 @@ quipu fork drop experiment --db my.db          # terminal; the name is not reusa
 
 | Subcommand | Description |
 |------------|-------------|
-| `<tx> [--name <n>]` | Create: materialize ROOT-as-of-`<tx>` into a new fork (default name `fork-<tx>`) |
+| `<tx> [--name <n>] [--timestamp <t>]` | Create: materialize ROOT-as-of-`<tx>` into a new fork (default name `fork-<tx>`, default time now) |
 | `list` | Name, fork-tx, status, created-at for every fork |
 | `diff <a> <b>` | Present-state triple diff between two forks (or `main`) |
-| `promote <name>` | Three-way merge the fork into ROOT through the write gates; a conflict or SHACL refusal leaves ROOT untouched |
+| `promote <name> [--timestamp <t>]` | Three-way merge the fork into ROOT through the write gates; a conflict or SHACL refusal leaves ROOT untouched |
 | `promote <name> --emit-decisions <f> [--propose]` | Write the promotion's conflicts as a decisions file; nothing is promoted |
-| `promote <name> --decisions <f> --reviewer <who> [--dry-run]` | Promote with every conflict decided, in one transaction that records the reviewer and the file's hash |
+| `promote <name> --decisions <f> --reviewer <who> [--actor <id>] [--dry-run]` | Promote with every conflict decided, in one transaction that records the reviewer and the file's hash |
 | `drop <name>` | Close the fork; its facts remain as history, the name is not reusable |
 
 A promotion that stops on conflicts is finished the same way as a share
@@ -1391,8 +1515,14 @@ without id collisions. Reads the source read-only; writes a new file.
 quipu db respace --into 7 --out respace.db --db my.db
 ```
 
-`--into` takes an integer term space and `--out` is required. `quipu db
-migrate-inferred` is the other `db` subcommand.
+`--into` takes an integer term space and `--out` is required.
+
+### `quipu db migrate-inferred`
+
+Move the facts that the reasoner or OWL materialization derived out of their
+premise graphs into the companion inferred graphs. Run it once on a store
+written before those graphs existed. It takes no options and records the move as
+ordinary transactions, so history is kept.
 
 ### `quipu events refusals`
 
@@ -1500,7 +1630,7 @@ pending and report the gap before HTTP. These declarations describe provenance;
 they do not authenticate the caller. The act rate is
 `episodes whose source carries the session id / lines in solicit-log.jsonl`.
 
-## Create and label named graphs
+### `quipu graph create` and `quipu graph label`
 
 ```sh
 quipu graph create urn:example:jobs --actor urn:example:agent --db tutorial.db
@@ -1563,6 +1693,34 @@ neither signer enrollment nor the signing switch. See the
 [attestation gateway contract](rest-api.md#dedicated-attestation-gateway-credentials).
 After an uncertain apply result, use `gateway-status` to inspect that exact
 retained grant before any retry. A status read never repeats the apply.
+
+### `quipu trust-root`
+
+Enroll the first human signing key of a store. See
+[security and access](../concepts/security-and-access.md) for what that key protects.
+
+| Subcommand | Description |
+|------------|-------------|
+| `challenge --verifier <name> --public-key <hex>` | Print the exact bytes to sign |
+| `bootstrap --verifier <name> --public-key <hex> --pop-signature <hex> [--attests <policy>]` | Enroll the key; `--attests` is repeatable. Refused once a human key was ever enrolled |
+| `status` | List the enrolled keys and the registrations without an endorsement |
+
+### `quipu deck`
+
+Configure the Decision Deck, where an enrolled person signs a decision with
+WebAuthn. These commands act on the store file and have no HTTP route. The
+[deck routes](rest-api.md#decision-deck-post-deckpresent-post-deckattest-post-deckreceipt)
+also need `[quipu.server] deck_http = true`.
+
+| Subcommand | Description |
+|------------|-------------|
+| `configure --origin <url> --rp-id <host> --actor <who> --author <curator>` | Install the one scope of this store. It cannot be changed later and starts disabled |
+| `enroll --credential-id <b64url> --cose-key <b64url> --scheme <scheme> --expires-at <epoch>` | Record a public credential and print its fingerprint; `<scheme>` is `webauthn-es256` or `webauthn-eddsa` |
+| `enable` / `disable` | Turn the deck on or off in this store |
+| `revoke <credential-id>` | Revoke one credential |
+| `status` | Show the scope, the switch and each credential |
+
+All the options shown are required, except `--attests`.
 
 ### Required recipient profile for project bundles
 

@@ -133,7 +133,7 @@ pub(crate) fn option_help(path: &str, name: &str) -> Option<&'static str> {
             Some("With --decisions only: identity reviewing the decided rows")
         }
         ("merge", "slot-scoped") => {
-            Some("With --emit-decisions only: emit slot-scoped (v2) decision rows; refused alone")
+            Some("With --emit-decisions only: emit slot-scoped (v3) decision rows; refused alone")
         }
         ("fork promote", "actor") => {
             Some("With --decisions only: actor recorded in the promotion's provenance")
