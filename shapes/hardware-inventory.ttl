@@ -1,0 +1,97 @@
+# Physical hardware inventory: machine parts and attached devices as nodes.
+#
+# WHY A SEPARATE SET. The core ontology set may be served from an exact
+# pinned digest, so an edit to its file in this directory is not by itself a
+# change to what a deployment validates. A new set has its own registry name,
+# bytes, activation and rollback, and leaves the pinned set untouched.
+#
+# Shipped EXCLUDED in shapes/MANIFEST: merging this file activates nothing.
+# Activation, verification and rollback: docs/design/hardware-inventory.md.
+#
+# WHAT IS REUSED. Hosts keep their existing classes (aegis:Host and its declared
+# subclasses, such as aegis:BareMetalHost); no host class or property is added.
+# aegis:observedAt is the existing predicate. aegis:Component stays what it is,
+# a SOFTWARE component: neither class below is related to it, and the relation
+# guards refuse one as the subject of either relation.
+
+@prefix sh:    <http://www.w3.org/ns/shacl#> .
+@prefix xsd:   <http://www.w3.org/2001/XMLSchema#> .
+@prefix rdf:   <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs:  <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix aegis: <http://aegis.gastown.local/ontology/> .
+
+# ⚠️ Also assert this axiom as GRAPH DATA. Subclass expansion in queries reads
+# the facts table, never a shapes file, so on its own this line does not make
+# `?s a aegis:HardwareComponent` return a Peripheral. Validation does not need
+# the data axiom: PeripheralShape applies the parent's constraints explicitly.
+aegis:Peripheral rdfs:subClassOf aegis:HardwareComponent .
+
+# ── HardwareComponent ─────────────────────────────────────────────
+#
+# One physical part. Only the label is required: probes differ in what they can
+# read, and a missing serial number must not lose the part. If no listed
+# componentKind fits, omit it and say so in the label; extending the list is a
+# reviewed change. Kinds are shared with Peripheral on purpose: a built-in
+# display is installed, an external disk is attached.
+
+aegis:HardwareComponentShape a sh:NodeShape ;
+    sh:targetClass aegis:HardwareComponent ;
+    sh:property [ sh:path rdfs:label ; sh:minCount 1 ; ] ;
+    sh:property [ sh:path aegis:componentKind ; sh:maxCount 1 ;
+        sh:in ( "motherboard" "cpu" "memory" "gpu" "disk" "nic"
+                "display" "webcam" "audio-interface" "printer" "controller-adapter" ) ; ] ;
+    sh:property [ sh:path aegis:manufacturer ; sh:datatype xsd:string ; sh:maxCount 1 ; ] ;
+    sh:property [ sh:path aegis:model ; sh:datatype xsd:string ; sh:maxCount 1 ; ] ;
+    sh:property [ sh:path aegis:serialNumber ; sh:datatype xsd:string ; sh:maxCount 1 ; ] ;
+    # Text with its unit, as reported ("32 GB"); not a number to sum.
+    sh:property [ sh:path aegis:capacity ; sh:datatype xsd:string ; sh:maxCount 1 ; ] ;
+    sh:property [ sh:path aegis:firmwareVersion ; sh:datatype xsd:string ; sh:maxCount 1 ; ] ;
+    # No sh:datatype: /episode writes a plain string and typed writers use
+    # xsd:dateTime. Both are accepted; seconds are optional, the zone is not.
+    sh:property [ sh:path aegis:observedAt ; sh:maxCount 1 ;
+        sh:pattern "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(:[0-9]{2}([.][0-9]+)?)?(Z|[+-][0-9]{2}:[0-9]{2})$" ; ] .
+
+# ── Peripheral ────────────────────────────────────────────────────
+#
+# A device attached to a host from outside. usbId is VENDOR:PRODUCT in hex.
+
+aegis:PeripheralShape a sh:NodeShape ;
+    sh:targetClass aegis:Peripheral ;
+    sh:node aegis:HardwareComponentShape ;
+    sh:property [ sh:path rdfs:label ; sh:minCount 1 ; ] ;
+    sh:property [ sh:path aegis:usbId ; sh:datatype xsd:string ; sh:maxCount 1 ;
+        sh:pattern "^[0-9A-Fa-f]{4}:[0-9A-Fa-f]{4}$" ; ] .
+
+# ── Relations ─────────────────────────────────────────────────────
+#
+# Guarded from the subject side, so an untyped or software subject is refused
+# and not silently ignored. Both relations are optional: a spare part is in no
+# host.
+#
+# The target lists aegis:Host AND each declared subclass. A bare
+# `sh:class aegis:Host` is not enough: when a write links to a host already in
+# the store, the validator adds that host's stored rdf:type but not the
+# rdfs:subClassOf fact above it, so a valid BareMetalHost would be refused.
+# A test keeps this list equal to the subclasses the core ontology declares.
+#
+# The rdf:type minCount is there for the same reason. Validation reads a stored
+# value of the written subject only for a path that some shape requires, so
+# without it a later link-only write to a typed part would be refused.
+
+aegis:InstalledInShape a sh:NodeShape ;
+    sh:targetSubjectsOf aegis:installedIn ;
+    sh:or ( [ sh:class aegis:HardwareComponent ] [ sh:class aegis:Peripheral ] ) ;
+    sh:property [ sh:path rdf:type ; sh:minCount 1 ; ] ;
+    sh:property [ sh:path aegis:installedIn ; sh:nodeKind sh:IRI ;
+        sh:or ( [ sh:class aegis:Host ] [ sh:class aegis:BareMetalHost ] [ sh:class aegis:ProxmoxNode ]
+                [ sh:class aegis:RemoteHost ] [ sh:class aegis:LXCContainer ] [ sh:class aegis:Container ]
+                [ sh:class aegis:DockerContainer ] ) ; ] .
+
+aegis:AttachedToShape a sh:NodeShape ;
+    sh:targetSubjectsOf aegis:attachedTo ;
+    sh:class aegis:Peripheral ;
+    sh:property [ sh:path rdf:type ; sh:minCount 1 ; ] ;
+    sh:property [ sh:path aegis:attachedTo ; sh:nodeKind sh:IRI ;
+        sh:or ( [ sh:class aegis:Host ] [ sh:class aegis:BareMetalHost ] [ sh:class aegis:ProxmoxNode ]
+                [ sh:class aegis:RemoteHost ] [ sh:class aegis:LXCContainer ] [ sh:class aegis:Container ]
+                [ sh:class aegis:DockerContainer ] ) ; ] .
