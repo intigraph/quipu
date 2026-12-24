@@ -6,10 +6,30 @@ use crate::{
     namespace,
     store::{Datum, Store},
 };
-use parking_lot::Mutex;
+use parking_lot::{Mutex, MutexGuard};
 use std::{collections::HashSet, sync::Arc};
 
-pub(crate) type SharedCache = Arc<Mutex<Option<CachedLabels>>>;
+pub(crate) type SharedCache = Arc<LabelCache>;
+
+/// The resident snapshot, and the turn to bring it current. Every connection
+/// that shares the snapshot shares the turn, so one new generation costs one
+/// catch-up however many readers notice it at once.
+#[derive(Default)]
+pub(crate) struct LabelCache {
+    resident: Mutex<Option<CachedLabels>>,
+    /// Taken BEFORE `resident`, never while holding it.
+    turn: Mutex<()>,
+}
+impl LabelCache {
+    pub(crate) fn lock(&self) -> MutexGuard<'_, Option<CachedLabels>> {
+        self.resident.lock()
+    }
+    fn snapshot(&self) -> Option<(Key, Arc<LabelIndex>)> {
+        self.lock()
+            .as_ref()
+            .map(|c| (c.key.clone(), c.index.clone()))
+    }
+}
 #[derive(Clone, PartialEq, Eq)]
 struct Key {
     store: String,
@@ -62,18 +82,9 @@ pub(super) fn get(store: &Store) -> Result<Arc<LabelIndex>> {
             count::lookup(Lookup::ScanKeyError);
             return Ok(Arc::new(LabelIndex::scan(store)?));
         };
-        let resident = store
-            .resolution_cache
-            .lock()
-            .as_ref()
-            .map(|c| (c.key.clone(), c.index.clone()));
-        if let Some((cached, index)) = resident {
-            if cached == key {
-                count::lookup(Lookup::Hit);
-                return Ok(index);
-            }
-            if let Some(index) = advance(store, &cached, &index, &key)? {
-                count::lookup(Lookup::CatchUp);
+        if let Some(resident) = store.resolution_cache.snapshot() {
+            if let Some((index, how)) = current(store, resident, key)? {
+                count::lookup(how);
                 return Ok(index);
             }
             Lookup::ScanUncertified
@@ -112,6 +123,38 @@ fn committed_view(store: &Store) -> bool {
             store.conn.transaction_state(Some(rusqlite::MAIN_DB)),
             Ok(rusqlite::TransactionState::None | rusqlite::TransactionState::Read)
         )
+}
+
+/// The resident snapshot at this connection's generation: as it is, or caught
+/// up from the delta. `None` when the delta cannot certify it.
+///
+/// Readers of a stale snapshot take turns. The first one catches it up and
+/// publishes; the rest then find it current instead of repeating the delta
+/// read and the index copy. Freshness never rests on the turn: the generation
+/// is read again from the database after the wait, and is what decides.
+fn current(
+    store: &Store,
+    (cached, index): (Key, Arc<LabelIndex>),
+    key: Key,
+) -> Result<Option<(Arc<LabelIndex>, Lookup)>> {
+    if cached == key {
+        return Ok(Some((index, Lookup::Hit)));
+    }
+    if !cached.behind(&key) {
+        return Ok(None);
+    }
+    let _turn = store.resolution_cache.turn.lock();
+    let key = Key::of(store).unwrap_or(key);
+    // A pinned read snapshot can find the resident already PAST its own
+    // generation. It then advances the older snapshot it arrived with.
+    let (cached, index) = match store.resolution_cache.snapshot() {
+        Some((resident, index)) if resident == key => {
+            return Ok(Some((index, Lookup::Hit)));
+        }
+        Some((resident, index)) if resident.behind(&key) => (resident, index),
+        _ => (cached, index),
+    };
+    Ok(advance(store, &cached, &index, &key)?.map(|index| (index, Lookup::CatchUp)))
 }
 
 /// Bring a stale snapshot of the same generation current from the delta and
@@ -159,13 +202,8 @@ impl Store {
             return Ok(false);
         }
         let key = Key::of(self)?;
-        let resident = self
-            .resolution_cache
-            .lock()
-            .as_ref()
-            .map(|c| (c.key.clone(), c.index.clone()));
-        if let Some((cached, index)) = resident
-            && (cached == key || advance(self, &cached, &index, &key)?.is_some())
+        if let Some(resident) = self.resolution_cache.snapshot()
+            && current(self, resident, key.clone())?.is_some()
         {
             count::warm(Warm::Current);
             return Ok(true);
@@ -276,6 +314,10 @@ fn maintain_checked(store: &Store, effective: Option<&[Datum]>, tx: i64) -> Resu
     }
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "cache_turn_tests.rs"]
+mod turn_tests;
 
 #[cfg(test)]
 pub(crate) fn resident_generation(store: &Store) -> Option<i64> {

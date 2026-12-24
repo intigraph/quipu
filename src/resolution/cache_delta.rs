@@ -63,23 +63,9 @@ pub(super) fn catch_up(
     if labels.is_empty() {
         return Ok(Some(index.clone()));
     }
-    // Asserted, explicitly retracted (op=0 row) and closed-by-supersede rows
-    // all carry a tx or retracted_tx after `from_tx`; `+a` keeps each half on
-    // its bounded index rather than walking every label row.
-    let ids = id_list(&labels);
-    let sql = format!(
-        "SELECT e FROM main.facts WHERE tx > {from_tx} AND +a IN ({ids}) \
-         UNION SELECT e FROM main.facts WHERE retracted_tx > {from_tx} AND +a IN ({ids}) \
-         LIMIT {}",
-        MAX_AFFECTED + 1
-    );
-    let mut stmt = store.conn.prepare(&sql)?;
-    let raw = stmt
-        .query_map([], |r| r.get::<_, i64>(0))?
-        .collect::<std::result::Result<Vec<_>, _>>()?;
-    if raw.len() > MAX_AFFECTED {
+    let Some(raw) = changed_entities(store, &labels, from_tx)? else {
         return Ok(None);
-    }
+    };
     if raw.is_empty() {
         return Ok(Some(index.clone()));
     }
@@ -91,6 +77,42 @@ pub(super) fn catch_up(
     let mut index = index.clone();
     patch.apply(&mut index);
     Ok(Some(index))
+}
+
+/// Entities with a label row written or closed after `from_tx`, or `None` when
+/// either half has more than [`MAX_AFFECTED`] rows.
+fn changed_entities(store: &Store, labels: &[i64], from_tx: i64) -> Result<Option<HashSet<i64>>> {
+    let mut changed = HashSet::new();
+    for sql in changed_sql(&id_list(labels), from_tx) {
+        let mut rows = 0;
+        let mut stmt = store.conn.prepare(&sql)?;
+        for entity in stmt.query_map([], |r| r.get::<_, i64>(0))? {
+            changed.insert(entity?);
+            rows += 1;
+        }
+        if rows > MAX_AFFECTED {
+            return Ok(None);
+        }
+    }
+    Ok(Some(changed))
+}
+
+/// Asserted, explicitly retracted (op=0 row) and closed-by-supersede rows all
+/// carry a `tx` or `retracted_tx` after `from_tx`; `+a` keeps each statement on
+/// its bounded index rather than walking every label row.
+///
+/// Two statements, deduplicated by the caller, NOT one `UNION`: the bundled
+/// `SQLite` answers a `UNION` by merging halves sorted on `e`, and takes that
+/// order from a scan of the whole primary-key index. Every catch-up then read
+/// every fact in the store, however small the delta. For the same reason,
+/// neither statement asks for `DISTINCT` or an order.
+fn changed_sql(ids: &str, from_tx: i64) -> [String; 2] {
+    ["tx", "retracted_tx"].map(|column| {
+        format!(
+            "SELECT e FROM main.facts WHERE {column} > {from_tx} AND +a IN ({ids}) LIMIT {}",
+            MAX_AFFECTED + 1
+        )
+    })
 }
 
 /// Read replacements before locking the shared cache. Applying them needs no
@@ -183,3 +205,10 @@ impl Patch {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "cache_delta_bench_tests.rs"]
+mod bench_tests;
+#[cfg(test)]
+#[path = "cache_delta_tests.rs"]
+mod tests;
