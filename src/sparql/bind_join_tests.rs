@@ -623,7 +623,7 @@ fn subject_bind_constant_graph_union_matches_bottom_up_bags_and_headers() {
     assert_eq!(actual.len(), 5);
     assert_eq!(bag(&actual), bag(&expected));
     for query in [
-        "SELECT * WHERE { GRAPH ?g { ?s <http://example.org/role> ?value } }",
+        "SELECT * WHERE { GRAPH ?g { GRAPH ?h { ?s <http://example.org/role> ?value } } }",
         "SELECT * WHERE { { GRAPH <http://example.org/g> { ?s <http://example.org/role> ?value } } UNION { FILTER(BOUND(?s)) } }",
     ] {
         let unsafe_right = where_clause(query);

@@ -110,6 +110,8 @@ mod union_eval;
 pub mod values;
 #[cfg(test)]
 mod values_subject_tests;
+#[cfg(test)]
+mod values_union_tests;
 
 use std::collections::HashMap;
 
