@@ -266,6 +266,13 @@ pub struct Store {
         std::cell::RefCell<Option<std::sync::Arc<crate::lexical::shared::Batch>>>,
     pub(crate) vector_ranking:
         std::cell::RefCell<Option<std::sync::Arc<crate::vector::shared_ranking::SharedRanking>>>,
+    /// The name lookup this reader shares, and the store version it holds.
+    pub(crate) shared_names: std::cell::RefCell<
+        Option<(
+            std::sync::Arc<crate::mcp::tools::search_fusion::exact_name::shared::SharedNames>,
+            i64,
+        )>,
+    >,
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) attest_gateway_max_lifetime_secs: u64,
     #[cfg(not(target_arch = "wasm32"))]
