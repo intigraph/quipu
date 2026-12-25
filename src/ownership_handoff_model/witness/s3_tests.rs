@@ -269,3 +269,48 @@ fn foreign_listed_name_makes_the_head_unknown() {
         .extra_listed = Some("active/00.bak".into());
     assert_eq!(w.head(&id, 0), Reply::Unknown);
 }
+
+#[test]
+fn a_sound_witness_passes_the_checks_and_keeps_one_probe_key_for_every_start() {
+    use super::super::first_record::{before_enrollment, second_create_is_refused};
+    let e = Emulator::start();
+    let b = e.backend();
+    let keys = || -> Vec<String> { e.state.lock().unwrap().objects.keys().cloned().collect() };
+    for _ in 0..3 {
+        assert_eq!(second_create_is_refused(&b), Ok(()));
+        assert_eq!(keys(), [format!("{BUCKET}/{PREFIX}-probe/first")]);
+    }
+    assert_eq!(before_enrollment(&b), Ok(()));
+    assert_eq!(keys().len(), 5, "one fixed key and one for each race");
+    // Probes are no records: this lineage still reads as empty.
+    assert_eq!(b.list(10), Reply::Ok(vec![]));
+}
+
+#[test]
+fn a_witness_that_overwrites_is_named_and_a_silent_one_stays_unknown() {
+    use super::super::first_record::{NotKept, second_create_is_refused};
+    let e = Emulator::start();
+    let b = e.backend();
+    e.state.lock().unwrap().overwrites = true;
+    // Both with no probe key yet and with the key of an earlier check.
+    for _ in 0..2 {
+        let fault = second_create_is_refused(&b).unwrap_err();
+        assert!(matches!(fault, NotKept::Broken(_)), "{fault:?}");
+        let line = fault.to_string();
+        assert!(line.contains("accepted a second create"), "{line}");
+        assert!(line.contains("412") && !line.contains('\n'), "{line}");
+    }
+    e.state.lock().unwrap().overwrites = false;
+    for fault in [
+        EmuFault::Status500,
+        EmuFault::Status500OnPut,
+        EmuFault::Slow,
+    ] {
+        e.state.lock().unwrap().probe_faults.push_back(fault);
+        assert!(
+            matches!(second_create_is_refused(&b), Err(NotKept::Unknown(_))),
+            "{fault:?}"
+        );
+    }
+    assert_eq!(second_create_is_refused(&b), Ok(()));
+}
