@@ -374,33 +374,33 @@ fn a_search_of_unmoved_graphs_answers_the_same_bytes() {
         json!({"query":"harbor","mode":"hybrid","graphs":[OTHER,crate::schema::ROOT_GRAPH_IRI]}),
         json!({"query":"harbor","graph":crate::schema::ROOT_GRAPH_IRI}),
     ];
-    let ask = |m: &Moved| -> Vec<String> {
+    // Timings differ from run to run; nothing else may.
+    let ask = |m: &Moved| -> Vec<Json> {
         requests
             .iter()
-            .map(|input| tool_search(m.store(), input).unwrap().to_string())
+            .map(|input| timeless(tool_search(m.store(), input).unwrap()))
             .collect()
     };
     let before = ask(&m);
     m.tell();
-    // Timings differ from run to run; nothing else may.
-    assert_eq!(before.iter().map(timeless).collect::<Vec<_>>(), {
-        ask(&m).iter().map(timeless).collect::<Vec<_>>()
-    });
+    assert_eq!(before, ask(&m));
 }
 
-fn timeless(text: &String) -> Json {
-    fn strip(value: &mut Json) {
-        match value {
-            Json::Object(map) => {
-                map.retain(|key, _| !key.ends_with("_ms"));
-                map.values_mut().for_each(strip);
+fn timeless(mut value: Json) -> Json {
+    match &mut value {
+        Json::Object(map) => {
+            map.retain(|key, _| !key.ends_with("_ms"));
+            for field in map.values_mut() {
+                *field = timeless(field.take());
             }
-            Json::Array(rows) => rows.iter_mut().for_each(strip),
-            _ => {}
         }
+        Json::Array(rows) => {
+            for row in rows {
+                *row = timeless(row.take());
+            }
+        }
+        _ => {}
     }
-    let mut value = serde_json::from_str(text).unwrap();
-    strip(&mut value);
     value
 }
 
