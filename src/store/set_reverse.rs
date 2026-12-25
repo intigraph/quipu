@@ -11,6 +11,9 @@ use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 use std::path::Path;
 
+#[path = "set_reverse_warm.rs"]
+mod warm;
+
 /// Immutable inputs for retry: keep both catalog documents beside the journal.
 pub struct Request<'a> {
     pub graph_set: &'a [u8],
@@ -309,6 +312,7 @@ impl Store {
         // file, one member at a time.
         let mut members = Vec::new();
         for Sealed { graph, digest, .. } in &sealed {
+            warm::warm([self, owner], graph);
             let mut member = SetMember::read(self, owner, graph, digest)?;
             let state = self.retained_reverse_state(&plan(graph), &mut member)?;
             if matches!(state, ReverseState::Proven | ReverseState::Lifted)
