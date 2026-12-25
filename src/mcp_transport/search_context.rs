@@ -83,7 +83,9 @@ pub(crate) fn render_for(text: &str, strict: bool) -> Result<String, &'static st
     if response.get("complete").is_some() {
         let all_rows_admitted = response["results"].as_array().is_some_and(|v| v == &rows);
         view["complete"] = json!(response["complete"] == true && all_rows_admitted);
-        view["truncated"] = response["truncated"].clone();
+        if let Some(truncated) = response.get("truncated") {
+            view["truncated"] = truncated.clone();
+        }
         if response["require_complete"] == true && view["complete"] != true {
             return Err(
                 "incomplete keyword context: admission omitted matches; use REST for complete diagnostic results",
@@ -209,6 +211,17 @@ mod tests {
         body["results"] = json!([]);
         let view: Value = serde_json::from_str(&render(&body.to_string()).unwrap()).unwrap();
         assert_eq!(view["complete"], true);
+    }
+
+    #[test]
+    fn moved_graphs_survive_context_projection_without_a_truncation_claim() {
+        let body = json!({"complete":false,"insufficient_context":true,"context_results":[],
+            "results":[],"search_scope":{"complete":false,"moved_graphs":["urn:example:moved"]},
+            "context":{"contract":"quipu-context/v1","outcome":"NO CONTEXT","similarity_floor":0.52}});
+        let view: Value = serde_json::from_str(&render(&body.to_string()).unwrap()).unwrap();
+        assert_eq!(view["complete"], false);
+        assert_eq!(view["search_scope"], body["search_scope"]);
+        assert!(view.get("truncated").is_none());
     }
 
     #[test]

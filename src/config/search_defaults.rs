@@ -34,6 +34,7 @@ impl Default for SearchConfig {
             parallel: true,
             shard_timeout_ms: 0,
             max_search_shards: 16,
+            moved_graphs: std::sync::Arc::default(),
         }
     }
 }

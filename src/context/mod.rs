@@ -249,8 +249,25 @@ impl<'a> ContextPipeline<'a> {
         let vs: &dyn KnowledgeVectorStore = self
             .vector_store
             .unwrap_or_else(|| self.store.vector_store());
-        let semantic_hits =
-            vs.vector_search_filtered(embedding, self.config.max_entities, filter, None)?;
+        let limit = self.config.max_entities;
+        let semantic_hits = match crate::moved_graphs::Frozen::of(self.store)? {
+            None => vs.vector_search_filtered(embedding, limit, filter, None)?,
+            Some(frozen) if filter.is_none() => {
+                vs.vector_search_where(embedding, limit, None, &mut |id| {
+                    Ok(!frozen.holds_only(self.store, id, None)?)
+                })?
+            }
+            Some(frozen) => {
+                let mut hits = vs.vector_search_filtered(embedding, limit, filter, None)?;
+                let mut kept = Vec::with_capacity(hits.len());
+                for hit in hits.drain(..) {
+                    if !frozen.holds_only(self.store, hit.entity_id, None)? {
+                        kept.push(hit);
+                    }
+                }
+                kept
+            }
+        };
 
         let mut seen: Vec<String> = ctx.entities.iter().map(|e| e.iri.clone()).collect();
         let mut semantic_count = 0;

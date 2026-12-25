@@ -8,6 +8,8 @@ pub(crate) struct GraphScope {
     pub explicit: bool,
     pub all: bool,
     prefix_excluded: usize,
+    /// Moved graphs this selection would otherwise have searched.
+    moved: Vec<String>,
 }
 
 mod breadth;
@@ -77,8 +79,12 @@ impl GraphScope {
         if all {
             ids.extend(store.all_named_graph_ids()?);
         } else if default_list {
-            ids = Self::configured_default(store)?.0;
-            if ids.is_empty() && store.graph_stores.is_empty() {
+            let unregistered;
+            (ids, unregistered) = Self::configured_default(store)?;
+            if ids.is_empty()
+                && store.graph_stores.is_empty()
+                && unregistered.len() == store.search_config().default_graphs.len()
+            {
                 return Err(Error::InvalidValue(
                     "no search.default_graphs entry is a registered graph; search refuses rather than searching ROOT".into(),
                 ));
@@ -108,6 +114,7 @@ impl GraphScope {
                     if iri == crate::schema::ROOT_GRAPH_IRI {
                         return Ok(vec![0]);
                     }
+                    crate::moved_graphs::refuse_named(store, iri)?;
                     let ids = Self::registered_ids(store, iri)?;
                     if ids.is_empty() {
                         return Err(Error::InvalidValue(format!(
@@ -143,6 +150,13 @@ impl GraphScope {
                 },
             );
         }
+        let moved = crate::moved_graphs::LeftOut::take(store, input, &mut ids, |graph| {
+            // `all` never includes an inferred companion; a list may name one.
+            (all && !crate::store::inferred::is_inferred_graph_iri(graph))
+                || (default_list && config.default_graphs.iter().any(|iri| iri == graph))
+                || (!selected && store.graph_stores.iter().any(|s| s.graph == graph))
+        })?
+        .0;
         if ids.is_empty() {
             return Err(Error::InvalidValue(
                 "search graph scope is empty after configured exclusions".into(),
@@ -155,6 +169,7 @@ impl GraphScope {
             explicit,
             all,
             prefix_excluded,
+            moved,
         })
     }
 
@@ -190,7 +205,8 @@ impl GraphScope {
                 ids.push(0);
             } else {
                 let registered = Self::registered_ids(store, iri)?;
-                if registered.is_empty() {
+                let moved = store.search_config().moved_graphs.contains(iri);
+                if registered.is_empty() && !moved {
                     unregistered.push(iri.clone());
                 }
                 ids.extend(registered);
@@ -211,7 +227,7 @@ impl GraphScope {
         } else {
             Vec::new()
         };
-        serde_json::json!({
+        let mut coverage = serde_json::json!({
             "selection": if selected { "explicit" } else { "default" },
             "default_graphs": store.search_config().default_graphs,
             "default_graphs_unregistered": unregistered,
@@ -224,7 +240,12 @@ impl GraphScope {
             "named_vectors_enabled": store.search_config().named_graphs,
             "index_completeness": "not_certified",
             "remote_endpoints": "not_searched"
-        })
+        });
+        if !self.moved.is_empty() {
+            coverage["complete"] = Value::Bool(false);
+            coverage["moved_graphs"] = serde_json::json!(self.moved);
+        }
+        coverage
     }
 
     pub fn matching(&self, store: &Store, entity: i64, at: Option<&str>) -> Result<Vec<i64>> {

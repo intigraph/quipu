@@ -8,6 +8,18 @@ pub enum Error {
     /// Retained legacy state changed after the forward fence was sealed.
     #[error("graph-set fence breach for {graph}: retained state differs from the sealed digest")]
     GraphSetFenceBreach { graph: String },
+    /// A central search or read would answer from the frozen copy of a graph
+    /// that moved to its own file.
+    #[error(
+        "{reason}: graph {graph} is stored in a routed owner file; \
+         read it with a /query that names it in GRAPH or FROM"
+    )]
+    GraphMoved {
+        /// The moved graph's exact IRI.
+        graph: String,
+        /// Why the request cannot be answered without it, in one line.
+        reason: &'static str,
+    },
     /// A complete-set declaration or retained-state seal failed admission.
     #[cfg(all(unix, feature = "ownership-witness-s3", not(target_arch = "wasm32")))]
     #[error("graph-set admission {reason:?}")]

@@ -225,6 +225,10 @@ pub struct SearchConfig {
     pub shard_timeout_ms: u64,
     /// Maximum concurrent graph readers per search handle (default 16).
     pub max_search_shards: usize,
+    /// Graphs this store holds only as a frozen copy, because a graph-set owner
+    /// file now has them. Set by [`Store::set_moved_graphs`](crate::Store),
+    /// never read from configuration.
+    pub moved_graphs: std::sync::Arc<[String]>,
 }
 
 // Preserve the distinction between an omitted default and an operator opt-in.

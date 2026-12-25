@@ -68,9 +68,16 @@ pub(super) fn handler(name: &str) -> Option<(&'static str, Option<(&'static str,
 /// ROOT cursor before answering), so named graphs have their own routes and
 /// tools (`quipu_graph_events`, `quipu_graph_events_commit`). Declaring `graph` on
 /// the ROOT tools would advertise exactly the form that is refused.
+///
+/// These searches refuse `require_complete` when a graph has moved to its own
+/// file. They never certify a complete answer, so they do not declare it.
 pub(super) fn refused_fields(name: &str) -> &'static [&'static str] {
     match name {
         "quipu_events" | "quipu_events_commit" => &["graph"],
+        "quipu_hybrid_search"
+        | "quipu_resolve_entity"
+        | "quipu_search_nodes"
+        | "quipu_unified_search" => &["require_complete"],
         _ => &[],
     }
 }

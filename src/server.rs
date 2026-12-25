@@ -226,6 +226,7 @@ async fn main() {
     base::apply_identity_policies(&mut store, &config);
 
     base::apply_server_search(&mut store, &config);
+    let set_catalog = graph_sets_startup::note_moved(&mut store, &config, set_catalog);
     // quipu #68: the floors and their consumer land together — a settable knob
     // that nothing reads is the bug config.rs guards against.
     store.labels_config_mut().clone_from(&config.label_floors);

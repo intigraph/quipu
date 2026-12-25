@@ -325,6 +325,9 @@ same names and Turtle bytes as ROOT. Pause routed episodes during registry
 changes. Enable this only for graphs whose validation facts are self-contained
 and whose entities may resolve against the whole owner file.
 
+Central search leaves out moved graphs and names them in its answer; see
+[search after a move](../reference/central-composed-reads.md#search-after-a-move).
+
 Two read surfaces are opt-in and off by default:
 
 - `[quipu.graph_sets.reads]` mounts `POST /graph-sets/query`, an authenticated

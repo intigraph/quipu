@@ -43,6 +43,42 @@ enable central reads and send equivalent SPARQL to `/query` with explicit
 `FROM` or `GRAPH` clauses. This does not resume a feed. Single-store
 servers keep their existing behavior.
 
+## Search after a move
+
+When a graph moves to its own file, the central file keeps a frozen copy.
+Search endpoints read only the central file, so they leave every moved graph
+out and say so. This applies whether or not `central_reads` is on.
+
+| Endpoint | Request that covers a moved graph | Request that names one |
+|---|---|---|
+| `/search` | other graphs answer; note | refused |
+| `/hybrid_search`, `/search_query` | other graphs answer; note | a `sparql` filter or query graph is refused |
+| `/resolve`, `/unified_search`, `/search/nodes` | other graphs answer; note | no graph selector |
+
+The note is `"complete": false` in the answer and in `search_scope`, with the
+graphs in `search_scope.moved_graphs`:
+
+```json
+{"count": 0, "results": [], "complete": false,
+ "search_scope": {"complete": false,
+                  "moved_graphs": ["https://example.org/app/data"]}}
+```
+
+An empty answer with this note does not mean that the item does not exist, and
+an empty `/resolve` answer does not mean that the name is free. Read a moved
+graph with `/query` and an explicit `GRAPH` or `FROM`.
+
+A refusal is HTTP 400 with `"code": "graph_moved"`, the `graph` and a one-line
+`reason`. `require_complete` is refused in the same way while a moved graph is
+in scope. A `GRAPH ?g` filter needs `FROM NAMED` or `VALUES`, as in `/query`.
+`/export`, `/share`, `/project`, `/render`, `/overlay/compose` and an unpinned
+`/acquire` also refuse a moved graph instead of returning the frozen copy.
+
+`/search_nodes`, `/search_facts` and `/context` read ROOT, which never moves,
+so their answers do not change. After a planned reverse and a restart with the
+new catalog, the graphs are searchable again. Without `[quipu.graph_sets]`
+nothing here applies.
+
 ## Named queries on a split server
 
 `POST /ask` lists the catalog and answers ROOT and local queries even with
