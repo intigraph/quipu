@@ -1143,6 +1143,7 @@ complete -c quipu -n "__fish_quipu_using_subcommand pilot; and __fish_seen_subco
 complete -c quipu -n "__fish_quipu_using_subcommand pilot; and __fish_seen_subcommand_from set-recover" -l operator -d 'Operator principal performing retirement' -r
 complete -c quipu -n "__fish_quipu_using_subcommand pilot; and __fish_seen_subcommand_from set-recover" -l identity-registry -d 'Credential registry that verifies the principals' -r
 complete -c quipu -n "__fish_quipu_using_subcommand pilot; and __fish_seen_subcommand_from set-recover" -l abort -d 'Abort the interrupted prepare instead of completing it'
+complete -c quipu -n "__fish_quipu_using_subcommand pilot; and __fish_seen_subcommand_from set-recover" -l compact-vectors -d 'Refuse an owner file without the mirror that [quipu.search] compact_vectors = true needs'
 complete -c quipu -n "__fish_quipu_using_subcommand pilot; and __fish_seen_subcommand_from set-recover" -l execute -d 'Write; without it the verb is a read-only dry run'
 complete -c quipu -n "__fish_quipu_using_subcommand pilot; and __fish_seen_subcommand_from set-recover" -s h -l help -d 'Print help'
 complete -c quipu -n "__fish_quipu_using_subcommand pilot; and __fish_seen_subcommand_from set-cutover" -l db -d 'Legacy store file' -r
@@ -1176,6 +1177,7 @@ complete -c quipu -n "__fish_quipu_using_subcommand pilot; and __fish_seen_subco
 complete -c quipu -n "__fish_quipu_using_subcommand pilot; and __fish_seen_subcommand_from set-admit" -l owner-inventory -d 'Owner inventory file' -r
 complete -c quipu -n "__fish_quipu_using_subcommand pilot; and __fish_seen_subcommand_from set-admit" -l legacy-witness-config -d 'Legacy witness configuration file' -r
 complete -c quipu -n "__fish_quipu_using_subcommand pilot; and __fish_seen_subcommand_from set-admit" -l owner-witness-config -d 'Owner witness configuration file' -r
+complete -c quipu -n "__fish_quipu_using_subcommand pilot; and __fish_seen_subcommand_from set-admit" -l compact-vectors -d 'Refuse an owner file without the mirror that [quipu.search] compact_vectors = true needs'
 complete -c quipu -n "__fish_quipu_using_subcommand pilot; and __fish_seen_subcommand_from set-admit" -l execute -d 'Write; without it the verb is a read-only dry run'
 complete -c quipu -n "__fish_quipu_using_subcommand pilot; and __fish_seen_subcommand_from set-admit" -s h -l help -d 'Print help'
 complete -c quipu -n "__fish_quipu_using_subcommand pilot; and __fish_seen_subcommand_from set-move" -l db -d 'Legacy store file' -r
@@ -1189,6 +1191,7 @@ complete -c quipu -n "__fish_quipu_using_subcommand pilot; and __fish_seen_subco
 complete -c quipu -n "__fish_quipu_using_subcommand pilot; and __fish_seen_subcommand_from set-move" -l owner-inventory -d 'Owner inventory file' -r
 complete -c quipu -n "__fish_quipu_using_subcommand pilot; and __fish_seen_subcommand_from set-move" -l legacy-witness-config -d 'Legacy witness configuration file' -r
 complete -c quipu -n "__fish_quipu_using_subcommand pilot; and __fish_seen_subcommand_from set-move" -l owner-witness-config -d 'Owner witness configuration file' -r
+complete -c quipu -n "__fish_quipu_using_subcommand pilot; and __fish_seen_subcommand_from set-move" -l compact-vectors -d 'Refuse an owner file without the mirror that [quipu.search] compact_vectors = true needs'
 complete -c quipu -n "__fish_quipu_using_subcommand pilot; and __fish_seen_subcommand_from set-move" -l execute -d 'Write; without it the verb is a read-only dry run'
 complete -c quipu -n "__fish_quipu_using_subcommand pilot; and __fish_seen_subcommand_from set-move" -s h -l help -d 'Print help'
 complete -c quipu -n "__fish_quipu_using_subcommand pilot; and __fish_seen_subcommand_from read-policy" -l file -d 'Absolute policy file in a private owner directory' -r

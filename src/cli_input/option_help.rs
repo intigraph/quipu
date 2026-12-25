@@ -410,6 +410,9 @@ fn pilot_option(path: &str, name: &str) -> Option<&'static str> {
         (_, "legacy-inventory") => "Legacy inventory file",
         (_, "owner-inventory") => "Owner inventory file",
         (_, "members") => "Member list file",
+        (_, "compact-vectors") => {
+            "Refuse an owner file without the mirror that [quipu.search] compact_vectors = true needs"
+        }
         (_, "witness-config") => "Witness configuration file; credentials live in its 0600 file",
         (_, "legacy-witness-config") => "Legacy witness configuration file",
         (_, "owner-witness-config") => "Owner witness configuration file",

@@ -34,6 +34,7 @@ mod outcomes;
 mod pilot_writer_grant;
 mod push_delivery;
 mod search;
+pub mod search_index;
 pub mod search_phases;
 pub mod search_shards;
 use histogram::Hist;
@@ -437,6 +438,7 @@ impl Metrics {
         self.vector_retention.render(&mut out);
         self.push_delivery.render(&mut out);
         self.pilot_writer_grant.render(&mut out);
+        search_index::render(&mut out);
         self.write_provenance.render(&mut out);
         self.agent_queries.render(&mut out);
         self.write_agents.render(&mut out);

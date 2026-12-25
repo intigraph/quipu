@@ -1,6 +1,6 @@
 //! Thin offline set admission adapter; secrets remain in protected files.
 use super::{Out, enroll, identity, parse, receipt};
-use quipu::store::set_lifecycle::{Admit, admit};
+use quipu::store::set_lifecycle::{Admit, admit, check_compact_vectors};
 use serde_json::json;
 use std::path::Path;
 
@@ -29,7 +29,7 @@ pub(super) fn run(rest: &[String]) -> Out {
             "--legacy-witness-config",
             "--owner-witness-config",
         ],
-        &["--execute"],
+        &["--compact-vectors", "--execute"],
     )?;
     let members = members(Path::new(f.get("--members")?))?;
     let absolute = |flag| std::path::absolute(f.get(flag)?).map_err(|e| e.to_string());
@@ -39,12 +39,14 @@ pub(super) fn run(rest: &[String]) -> Out {
     let journal = absolute("--journal")?;
     let legacy_inventory = absolute("--legacy-inventory")?;
     let owner_inventory = absolute("--owner-inventory")?;
+    let mirror =
+        check_compact_vectors(&owner, f.on("--compact-vectors")).map_err(|e| e.to_string())?;
     let legacy_config = enroll::load_config(Path::new(f.get("--legacy-witness-config")?))?;
     let owner_config = enroll::load_config(Path::new(f.get("--owner-witness-config")?))?;
     let before =
         json!({"legacy":identity(&legacy),"owner":identity(&owner),"journal":identity(&journal)});
     let execute = f.on("--execute");
-    let result = admit(
+    let mut result = admit(
         &legacy_config,
         &owner_config,
         &Admit {
@@ -60,6 +62,7 @@ pub(super) fn run(rest: &[String]) -> Out {
         },
     )
     .map_err(|e| e.to_string())?;
+    result["owner_compact_vectors"] = json!(mirror);
     Ok(receipt(
         "set-admit",
         execute,
