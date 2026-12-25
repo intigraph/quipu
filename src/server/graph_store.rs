@@ -114,6 +114,7 @@ pub(crate) async fn graph_store_get(
     match blocking(move || {
         let store = store.read();
         if let Some(iri) = graph.as_deref() {
+            store.refuse_moved_graph(iri)?;
             let exists = store
                 .lookup(iri)?
                 .and_then(|g| store.graph_class(g).ok().flatten())

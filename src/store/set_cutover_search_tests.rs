@@ -12,6 +12,9 @@ use crate::{
 use serde_json::Value as Json;
 use std::sync::Arc;
 
+#[path = "set_cutover_read_tests.rs"]
+mod reads;
+
 const LABEL: &str = "http://www.w3.org/2000/01/rdf-schema#label";
 const MOVED: &str = GRAPHS[0];
 

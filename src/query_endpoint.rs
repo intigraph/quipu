@@ -305,6 +305,8 @@ async fn answer_query(
             if let Some(serving) = &central {
                 composed::legacy_scope::refuse_routed_datasets(serving, store, &input)?;
             }
+            // Without central reads nothing routes a moved graph to its owner.
+            store.refuse_moved_query(&input)?;
             // quipu-tkh: `"federated": true` fans the WHOLE query text out
             // through the federated provider — the local store plus every
             // configured remote — and reports who answered (`providers` /

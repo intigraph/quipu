@@ -52,7 +52,7 @@ out and say so. This applies whether or not `central_reads` is on.
 | Endpoint | Request that covers a moved graph | Request that names one |
 |---|---|---|
 | `/search` | other graphs answer; note | refused |
-| `/hybrid_search`, `/search_query` | other graphs answer; note | a `sparql` filter or query graph is refused |
+| `/hybrid_search`, `/search_query` | other graphs answer; note | a `sparql` filter or query graph is refused, also in `/search` |
 | `/resolve`, `/unified_search`, `/search/nodes` | other graphs answer; note | no graph selector |
 
 The note is `"complete": false` in the answer and in `search_scope`, with the
@@ -71,13 +71,34 @@ graph with `/query` and an explicit `GRAPH` or `FROM`.
 A refusal is HTTP 400 with `"code": "graph_moved"`, the `graph` and a one-line
 `reason`. `require_complete` is refused in the same way while a moved graph is
 in scope. A `GRAPH ?g` filter needs `FROM NAMED` or `VALUES`, as in `/query`.
-`/export`, `/share`, `/project`, `/render`, `/overlay/compose` and an unpinned
-`/acquire` also refuse a moved graph instead of returning the frozen copy.
+`/search/nodes` keeps the note when its vector half fails and only labels from
+ROOT answer.
 
 `/search_nodes`, `/search_facts` and `/context` read ROOT, which never moves,
 so their answers do not change. After a planned reverse and a restart with the
 new catalog, the graphs are searchable again. Without `[quipu.graph_sets]`
 nothing here applies.
+
+## Other reads of a moved graph
+
+A read that names a moved graph gets the same HTTP 400 `graph_moved` instead of
+the frozen copy. `HEAD` gets the same status without a body.
+
+| Read | Moved graph |
+|---|---|
+| `GET /rdf-graph-store`, also with `transport=compact-v1` | refused; it has no pinned form |
+| `GET /diff` | refused when a side is `main`; two `tx:N` sides answer from history |
+| `GET` and `POST /query` | composed with `central_reads` on; with it off refused, but an integer `tx` answers from history |
+| `GET /fluent/current`, `GET /graph/writer-instance` | refused |
+| `GET /graphs` | the row describes the frozen copy and has `"moved": true` |
+| `/export`, `/share`, `/project`, `/render`, `/overlay/compose`, `/align/propose` | refused |
+| `/acquire`, `/acquire/composed`, `/share/asof` | refused without `tx`; a pinned read answers from history |
+| `/acquire/eligibility` | the graph has status `refused` |
+| `/patch` | refused, also when the frozen copy already holds the change |
+
+History is what the central file recorded before the move. It never shows what
+was written later. `PUT`, `POST` and `DELETE` of `/rdf-graph-store` on a moved
+graph are refused by the fence in the file, whatever the server is told.
 
 ## Named queries on a split server
 

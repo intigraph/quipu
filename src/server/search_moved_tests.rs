@@ -86,6 +86,10 @@ fn fx(enabled: bool) -> Fx {
     std::fs::write(&file, catalog.to_string()).unwrap();
     std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
 
+    if enabled {
+        // What the cutover leaves in the central file.
+        store.fence_routed_graph(MOVED, 7, 3).unwrap();
+    }
     let config = config(&root, enabled);
     crate::base::apply_server_search(&mut store, &config);
     while !store.backfill_lexical_batch(100).unwrap().complete {}
@@ -179,4 +183,134 @@ async fn a_disabled_table_changes_no_search_answer() {
     let (_, body) = post(&fx, "/resolve", json!({"name":"Harbor p"})).await;
     let keys: Vec<&String> = body.as_object().unwrap().keys().collect();
     assert_eq!(keys, ["candidates", "count", "has_matches", "vector_scope"]);
+}
+
+/// One request as an authenticated caller; the body is raw bytes.
+async fn send(fx: &Fx, method: &str, path: &str, body: &str) -> (StatusCode, String) {
+    let request = Request::builder()
+        .method(method)
+        .uri(path)
+        .header("content-type", "application/n-triples")
+        .header("accept", "application/n-triples, application/json")
+        .extension(quipu::http_auth::AuthenticatedPrincipal::LEGACY_SHARED_BEARER)
+        .body(Body::from(body.to_owned()))
+        .unwrap();
+    let response = fx.app.clone().oneshot(request).await.unwrap();
+    let status = response.status();
+    let bytes = axum::body::to_bytes(response.into_body(), 1 << 20)
+        .await
+        .unwrap();
+    (status, String::from_utf8(bytes.to_vec()).unwrap())
+}
+
+fn encoded(text: &str) -> String {
+    url::form_urlencoded::byte_serialize(text.as_bytes()).collect()
+}
+
+/// Every GET outside the feed guard that takes a graph name, by that name.
+/// `/changes*`, `/events*` and `/feed/ws` refuse in `protection`, before these
+/// routes; its own tests cover them.
+fn naming(graph: &str) -> Vec<String> {
+    let g = encoded(graph);
+    let query = encoded(&format!(
+        "SELECT ?o WHERE {{ GRAPH <{graph}> {{ ?s ?p ?o }} }}"
+    ));
+    let from = encoded(&format!("SELECT ?o FROM <{graph}> WHERE {{ ?s ?p ?o }}"));
+    vec![
+        format!("/rdf-graph-store?graph={g}"),
+        format!("/rdf-graph-store?graph={g}&transport=compact-v1"),
+        format!("/diff?from=tx:0&to=main&graph={g}"),
+        format!("/query?query={query}"),
+        format!("/query?query={from}"),
+        format!(
+            "/query?query={}&named-graph-uri={g}",
+            encoded("SELECT ?o WHERE { GRAPH ?g { ?s ?p ?o } }")
+        ),
+        format!("/graph/writer-instance?graph={g}"),
+    ]
+}
+
+#[tokio::test]
+async fn every_get_that_names_a_moved_graph_refuses_it() {
+    let fx = fx(true);
+    let fluent = format!("/fluent/current?graph={}&fluent=urn:f", encoded(MOVED));
+    for path in naming(MOVED).into_iter().chain([fluent]) {
+        let (status, body) = send(&fx, "GET", &path, "").await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{path}: {body}");
+        let body: Json = serde_json::from_str(&body).unwrap();
+        assert_eq!(body["code"], "graph_moved", "{path}: {body}");
+        assert_eq!(body["graph"], MOVED, "{path}: {body}");
+        assert!(!body["reason"].as_str().unwrap().contains('\n'));
+        let (status, body) = send(&fx, "HEAD", &path, "").await;
+        assert_eq!((status, body.as_str()), (StatusCode::BAD_REQUEST, ""));
+    }
+    for path in naming(STAYED) {
+        let (status, body) = send(&fx, "GET", &path, "").await;
+        assert_eq!(status, StatusCode::OK, "{path}: {body}");
+    }
+    // Two pinned sides ask for the history that only this file has.
+    let pinned = format!("/diff?from=tx:0&to=tx:1&graph={}", encoded(MOVED));
+    let (status, body) = send(&fx, "GET", &pinned, "").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(body.contains("Harbor p"), "{body}");
+    let (_, body) = send(&fx, "GET", &format!("/graphs?graph={}", encoded(MOVED)), "").await;
+    let row: Json = serde_json::from_str(&body).unwrap();
+    assert_eq!(row["graphs"][0]["moved"], true, "{body}");
+}
+
+#[tokio::test]
+async fn gets_that_take_an_item_never_show_the_frozen_copy() {
+    let fx = fx(true);
+    for path in [
+        "/entity?iri=urn:item:p",
+        "/entity/urn:item:p",
+        "/entity/urn:item:p/json",
+        "/entity/urn:item:p/ttl",
+        "/entity/urn:item:p/html",
+        "/preview/urn:item:p",
+        "/fragments",
+        "/fragments?subject=urn:item:p",
+        "/report",
+    ] {
+        let (_, body) = send(&fx, "GET", path, "").await;
+        assert!(!body.contains("Harbor p"), "{path}: {body}");
+    }
+}
+
+#[tokio::test]
+async fn graph_store_writes_to_a_moved_graph_are_refused() {
+    let fx = fx(true);
+    let path = format!("/rdf-graph-store?graph={}", encoded(MOVED));
+    let held = "<urn:item:p> <http://www.w3.org/2000/01/rdf-schema#label> \"Harbor p\" .";
+    for (method, body) in [
+        ("PUT", "<urn:n> <urn:p> \"n\" ."),
+        ("PUT", held),
+        ("PUT", ""),
+        ("POST", "<urn:n> <urn:p> \"n\" ."),
+        ("POST", held),
+        ("DELETE", ""),
+    ] {
+        let (status, answer) = send(&fx, method, &path, body).await;
+        assert!(!status.is_success(), "{method} {body}: {status} {answer}");
+        assert!(
+            answer.contains("legacy write refused"),
+            "{method}: {answer}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_disabled_table_changes_no_read_that_names_a_graph() {
+    let fx = fx(false);
+    let label = "<http://www.w3.org/2000/01/rdf-schema#label>";
+    let (status, body) = send(&fx, "GET", &naming(MOVED)[0], "").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body, format!("<urn:item:p> {label} \"Harbor p\" .\n"));
+    for path in naming(MOVED) {
+        let (status, body) = send(&fx, "GET", &path, "").await;
+        assert_eq!(status, StatusCode::OK, "{path}: {body}");
+        assert!(!body.contains("moved"), "{path}: {body}");
+    }
+    let (_, body) = send(&fx, "GET", "/graphs", "").await;
+    assert!(!body.contains("moved"), "{body}");
 }

@@ -2,7 +2,9 @@
 
 GET /rdf-graph-store?graph=IRI&transport=compact-v1 opts into a complete
 named-graph transfer. Ordinary requests keep their existing RDF negotiation.
-The optional transport refuses default scope and unsupported versions.
+The optional transport refuses default scope and unsupported versions. On a
+server with graph sets it also refuses a graph that moved to its own file
+(HTTP 400, `graph_moved`): the central file has only a frozen copy.
 
 The body is standard Turtle: each distinct IRI is defined as an empty-local-name
 prefix, followed by one complete assertion per physical line. Literals retain

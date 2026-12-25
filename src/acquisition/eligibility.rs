@@ -185,7 +185,10 @@ pub fn observe(store: &Store, request: &Request) -> Result<Observation> {
     let mut graphs = BTreeMap::new();
     for iri in &request.graphs {
         check_deadline()?;
-        let outcome = match main_graph::metadata(store, iri) {
+        // `/acquire` refuses a moved graph at the head, which is what this observes.
+        let admitted = crate::moved_graphs::refuse_named(store, iri)
+            .and_then(|()| main_graph::metadata(store, iri));
+        let outcome = match admitted {
             Ok(_) => GraphEligibility {
                 status: Status::Eligible,
                 reason: None,
@@ -193,6 +196,10 @@ pub fn observe(store: &Store, request: &Request) -> Result<Observation> {
             Err(Error::InvalidValue(reason) | Error::PolicyDenied(reason)) => GraphEligibility {
                 status: Status::Refused,
                 reason: Some(reason),
+            },
+            Err(moved @ Error::GraphMoved { .. }) => GraphEligibility {
+                status: Status::Refused,
+                reason: Some(moved.to_string()),
             },
             Err(other @ Error::QueryTimeout { .. }) => return Err(other),
             Err(other) => GraphEligibility {
