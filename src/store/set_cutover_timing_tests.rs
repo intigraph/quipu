@@ -19,6 +19,9 @@
 //! `set-reverse`. An observer outside the operation reports each journaled
 //! step of each member and the peak of anonymous memory in every phase.
 //!
+//! `QUIPU_SET_TIMING_LARGEST=80` gives the first member that percentage of
+//! the set facts instead of a third, for the memory of one large member.
+//!
 //! The steps inside the stop run through their real enrolled entry points.
 //! The primitives are timed on the same files first, so a step's total can be
 //! explained by how often it repeats each of them.
@@ -140,6 +143,17 @@ fn setting(name: &str, default: usize) -> usize {
         .unwrap_or(default)
 }
 
+/// Prepared facts of each member.
+fn members(total: usize) -> [usize; 3] {
+    match setting("QUIPU_SET_TIMING_LARGEST", 0) {
+        0 => [total / 3; 3],
+        percent => {
+            let largest = total * percent.min(100) / 100;
+            [largest, (total - largest) / 2, (total - largest) / 2]
+        }
+    }
+}
+
 fn primitives(l: &Lab) {
     timed("primitive: decode and verify sealed plan", || {
         l.owner.read_prepare().unwrap().unwrap()
@@ -187,14 +201,14 @@ fn build() -> Lab {
     let total = setting("QUIPU_SET_TIMING_FACTS", 30_000);
     let unrelated = setting("QUIPU_SET_TIMING_UNRELATED", total);
     let later = setting("QUIPU_SET_TIMING_LATER", 5_000);
-    let per = total / GRAPHS.len();
+    let sizes = members(total);
+    let size = |graph: &str| GRAPHS.iter().position(|g| *g == graph).map(|k| sizes[k]);
     eprintln!("timing setup: {total} set facts, {unrelated} unrelated, {later} later writes");
     let mut l = timed("setup: build and prepare the pair", || {
         Lab::prepared_with(false, None, &hurry, &|s, g| {
             let count = match g {
-                g if GRAPHS.contains(&g) => per,
                 OTHER => unrelated,
-                _ => 1,
+                g => size(g).unwrap_or(1),
             };
             bulk(s, g, 0, count);
         })
@@ -203,7 +217,7 @@ fn build() -> Lab {
     timed("setup: later writes", || {
         for (k, graph) in GRAPHS.iter().enumerate() {
             let share = later / GRAPHS.len() + usize::from(k < later % GRAPHS.len());
-            later_writes(&mut l.legacy, graph, per, share);
+            later_writes(&mut l.legacy, graph, sizes[k], share);
         }
     });
     for s in [&l.legacy, &l.owner] {
@@ -330,7 +344,7 @@ fn reverse(files: &[CutoverFile<'_>; 2], current: &[u8], journal: &Path, live: &
     use crate::store::set_reverse::{Request, reverse_pilot_set};
     let [lf, of] = files;
     let later = setting("QUIPU_SET_TIMING_LATER", 5_000);
-    let per = setting("QUIPU_SET_TIMING_FACTS", 30_000) / GRAPHS.len();
+    let sizes = members(setting("QUIPU_SET_TIMING_FACTS", 30_000));
     let routed = crate::graph_catalog::GraphSetCatalog::from_json(current).unwrap();
     timed("reverse setup: later writes at the owner", || {
         let route = routed.logical_route(GRAPHS[0]).unwrap();
@@ -349,7 +363,7 @@ fn reverse(files: &[CutoverFile<'_>; 2], current: &[u8], journal: &Path, live: &
             // Past the facts that the legacy file received before the stop.
             owner
                 .ownership_operation(|s| {
-                    later_writes(s, graph, per + 2 * later, share);
+                    later_writes(s, graph, sizes[k] + 2 * later, share);
                     Ok(())
                 })
                 .unwrap();
@@ -432,7 +446,7 @@ fn observe(legacy: &Path, start: Instant, done: &std::sync::atomic::AtomicBool) 
     loop {
         let finished = done.load(std::sync::atomic::Ordering::Acquire);
         peak = anonymous().max(peak);
-        if finished || ticks % 10 == 0 {
+        if finished || ticks.is_multiple_of(10) {
             let now = steps().unwrap_or_default();
             if now != seen || finished {
                 let at = start.elapsed().as_secs_f64();
