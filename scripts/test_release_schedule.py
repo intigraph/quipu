@@ -88,7 +88,7 @@ def binding_control(command, *, cargo_mode="sync", no_release=False):
             'version = 4\n[[package]]\nname = "quipu-ai"\nversion = "0.1.0"\n'
             '[[package]]\nname = "quipu-kg"\nversion = "0.1.0"\n')
         (repo / "CHANGELOG.md").write_text("Already correct.\n")
-        for name in ("sync-python-binding.py", "arm_release_pr.py"):
+        for name in ("sync-python-binding.py", "arm_release_pr.py", "artifact_provider.py"):
             shutil.copyfile("scripts/" + name, repo / "scripts" / name)
         for name in ("fix-changelog.sh", "verify-changelog.sh"):
             path = repo / "scripts" / name
