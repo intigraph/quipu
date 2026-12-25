@@ -14,6 +14,11 @@
 //! stop, copy the saved contents back into the same files; the sealed plan
 //! names their inodes.
 //!
+//! `QUIPU_SET_TIMING_REVERSE=1` continues after the stop: it writes
+//! `QUIPU_SET_TIMING_LATER` changes at the moved owner and then times
+//! `set-reverse`. An observer outside the operation reports each journaled
+//! step of each member and the peak of anonymous memory in every phase.
+//!
 //! The steps inside the stop run through their real enrolled entry points.
 //! The primitives are timed on the same files first, so a step's total can be
 //! explained by how often it repeats each of them.
@@ -314,6 +319,140 @@ fn stop(dir: &Path, operation: &str) {
             current_digest(&legacy, graph).unwrap()
         );
     }
+    drop((legacy, owner));
+    if setting("QUIPU_SET_TIMING_REVERSE", 0) != 0 {
+        reverse(&files, &catalog, &journal, &published);
+    }
+}
+
+/// The planned way back of the pair that [`stop`] just moved.
+fn reverse(files: &[CutoverFile<'_>; 2], current: &[u8], journal: &Path, live: &Path) {
+    use crate::store::set_reverse::{Request, reverse_pilot_set};
+    let [lf, of] = files;
+    let later = setting("QUIPU_SET_TIMING_LATER", 5_000);
+    let per = setting("QUIPU_SET_TIMING_FACTS", 30_000) / GRAPHS.len();
+    let routed = crate::graph_catalog::GraphSetCatalog::from_json(current).unwrap();
+    timed("reverse setup: later writes at the owner", || {
+        let route = routed.logical_route(GRAPHS[0]).unwrap();
+        let witness = io::routed_witness(of.witness, &route).unwrap();
+        let mut owner = Store::open_enrolled(
+            of.db.to_str().unwrap(),
+            &crate::store::ownership_admission::EnrolledStartup {
+                inventory: of.inventory,
+                witness: &witness,
+            },
+        )
+        .unwrap();
+        owner.conn.execute_batch("PRAGMA synchronous=OFF").unwrap();
+        for (k, graph) in GRAPHS.iter().enumerate() {
+            let share = later / GRAPHS.len() + usize::from(k < later % GRAPHS.len());
+            // Past the facts that the legacy file received before the stop.
+            owner
+                .ownership_operation(|s| {
+                    later_writes(s, graph, per + 2 * later, share);
+                    Ok(())
+                })
+                .unwrap();
+        }
+    });
+    let mut next: serde_json::Value = serde_json::from_slice(current).unwrap();
+    next["revision"] = json!(4);
+    next["sets"] = json!([]);
+    next["legacy"]["graphs"] = json!([
+        crate::schema::ROOT_GRAPH_IRI,
+        OTHER,
+        GRAPHS[0],
+        GRAPHS[1],
+        GRAPHS[2]
+    ]);
+    let next = serde_json::to_vec(&next).unwrap();
+    // The stop ran in this process, so the peak includes heap that it kept:
+    // the observer reports the level at the start next to every peak.
+    let start = Instant::now();
+    let done = std::sync::atomic::AtomicBool::new(false);
+    let status = std::thread::scope(|scope| {
+        let observer = scope.spawn(|| observe(lf.db, start, &done));
+        let status = reverse_pilot_set(
+            of.witness,
+            Some(lf.witness),
+            lf.db,
+            of.db,
+            &Request {
+                graph_set: current,
+                next_catalog: &next,
+                graph: GRAPHS[0],
+                journal,
+                catalog: live,
+                execute: true,
+            },
+        );
+        done.store(true, std::sync::atomic::Ordering::Release);
+        observer.join().unwrap();
+        status.unwrap()
+    });
+    eprintln!(
+        "timing reverse total: {:.3}s",
+        start.elapsed().as_secs_f64()
+    );
+    eprintln!("receipt {}", serde_json::to_string(&status).unwrap());
+    assert!(status.catalog_published);
+    let [legacy, owner] =
+        [lf.db, of.db].map(|p| Store::open_read_only(p.to_str().unwrap()).unwrap());
+    for graph in GRAPHS {
+        assert_eq!(
+            current_digest(&legacy, graph).unwrap(),
+            current_digest(&owner, graph).unwrap()
+        );
+    }
+}
+
+/// Report each committed step of the reverse as another reader sees it, with
+/// the peak of anonymous memory since the step before.
+fn observe(legacy: &Path, start: Instant, done: &std::sync::atomic::AtomicBool) {
+    let reader =
+        rusqlite::Connection::open_with_flags(legacy, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .unwrap();
+    let steps = || -> rusqlite::Result<Vec<String>> {
+        reader
+            .prepare("SELECT iri || ' ' || state FROM routed_graph_reconcile ORDER BY rowid")?
+            .query_map([], |r| r.get(0))?
+            .collect()
+    };
+    let anonymous = || -> u64 {
+        std::fs::read_to_string("/proc/self/status")
+            .unwrap_or_default()
+            .lines()
+            .find_map(|l| l.strip_prefix("RssAnon:"))
+            .and_then(|v| v.trim().trim_end_matches(" kB").parse().ok())
+            .unwrap_or(0)
+    };
+    let (mut seen, mut peak, mut highest, mut last) = (Vec::<String>::new(), 0, 0, 0.0);
+    eprintln!("memory reverse start: {} MiB", anonymous() / 1024);
+    let mut ticks = 0_u32;
+    loop {
+        let finished = done.load(std::sync::atomic::Ordering::Acquire);
+        peak = anonymous().max(peak);
+        if finished || ticks % 10 == 0 {
+            let now = steps().unwrap_or_default();
+            if now != seen || finished {
+                let at = start.elapsed().as_secs_f64();
+                let new: Vec<_> = now.iter().filter(|s| !seen.contains(*s)).collect();
+                eprintln!(
+                    "timing reverse step at {at:.1}s (+{:.1}s), anonymous peak {} MiB: {new:?}",
+                    at - last,
+                    peak / 1024
+                );
+                highest = highest.max(peak);
+                (seen, peak, last) = (now, 0, at);
+            }
+        }
+        if finished {
+            break;
+        }
+        ticks += 1;
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    eprintln!("memory reverse anonymous peak: {} MiB", highest / 1024);
 }
 
 #[test]
