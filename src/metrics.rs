@@ -37,6 +37,7 @@ mod search;
 pub mod search_phases;
 pub mod search_shards;
 use histogram::Hist;
+pub mod prefix_warm;
 pub(crate) mod refusals;
 mod vector_retention;
 pub(crate) mod vector_writes;
@@ -432,6 +433,7 @@ impl Metrics {
         self.writes.render(&mut out);
         self.refusals.render(&mut out);
         self.vector_writes.render(&mut out);
+        prefix_warm::render(&mut out);
         self.vector_retention.render(&mut out);
         self.push_delivery.render(&mut out);
         self.pilot_writer_grant.render(&mut out);

@@ -29,24 +29,14 @@ pub(crate) fn start(
     {
         return None;
     }
-    let mut reader = match quipu::Store::open_read_only(db_path) {
+    let reader = match reader(store, db_path, config) {
         Ok(reader) => reader,
         Err(error) => {
             eprintln!("vector copy: not loaded before serving: {error}");
             return None;
         }
     };
-    reader.adopt_read_config_from(store);
-    if let Ok(Some(allocation)) = quipu::memory_budget::MemoryAllocation::for_server(&config.server)
-        && let Err(error) = reader.apply_memory_allocation(allocation)
-    {
-        eprintln!("vector copy: not loaded before serving: {error}");
-        return None;
-    }
-    // The primary kills a read worker that is slow to answer its health check,
-    // and a stdio client is waiting on its handshake: neither may be held up.
-    let hold = !crate::process_pool::is_worker() && !args.iter().any(|a| a == "--mcp-stdio");
-    let wait = if hold {
+    let wait = if may_hold_listener(args) {
         config.search.startup_warm_wait_ms
     } else {
         0
@@ -54,6 +44,27 @@ pub(crate) fn start(
     spawn(Duration::from_millis(wait), move || {
         reader.warm_vector_search()
     })
+}
+
+/// A read-only connection for startup work, with this server's settings.
+pub(super) fn reader(
+    store: &quipu::Store,
+    db_path: &str,
+    config: &quipu::QuipuConfig,
+) -> quipu::Result<quipu::Store> {
+    let mut reader = quipu::Store::open_read_only(db_path)?;
+    reader.adopt_read_config_from(store);
+    if let Ok(Some(allocation)) = quipu::memory_budget::MemoryAllocation::for_server(&config.server)
+    {
+        reader.apply_memory_allocation(allocation)?;
+    }
+    Ok(reader)
+}
+
+/// The primary kills a read worker that is slow to answer its health check,
+/// and a stdio client is waiting on its handshake: neither may be held up.
+pub(super) fn may_hold_listener(args: &[String]) -> bool {
+    !crate::process_pool::is_worker() && !args.iter().any(|a| a == "--mcp-stdio")
 }
 
 fn spawn(
