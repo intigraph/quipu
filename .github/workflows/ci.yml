@@ -296,6 +296,7 @@ jobs:
           grep -Fx 'test import_slice_into_retargets_a_root_slice_only_to_the_fenced_graph ... ok' "$RUNNER_TEMP/pilot-cli-into-tests.txt"
       # These targets are empty or not built without all four features, so no other
       # PR job runs them. Each must pass its named tests with none ignored or filtered.
+      # scripts/check-feature-test-jobs.py refuses a new such target that no job names.
       - name: Pilot set reverse, reverse probes, episode and recovery rehearsals
         if: runner.os == 'Linux'
         timeout-minutes: 15
@@ -311,6 +312,8 @@ jobs:
             grep -E '^test result: ok\. [1-9][0-9]* passed; 0 failed; 0 ignored; 0 measured; 0 filtered out;' "$log"
             for name in "$@"; do grep -Fx "test $name ... ok" "$log"; done
           }
+          pilot pilot_set_cli dry_run_preparation_status_recovery_and_abort_preserve_legacy_authority
+          pilot pilot_reverse_cli execute_reverses_every_accepted_write_and_reruns_identically
           pilot pilot_set_reverse reverse_and_retire_enrolled_wal_set
           pilot pilot_reverse_probes refuses_a_partial_last_journal_record matches_members_by_whole_iri
           pilot pilot_episode pilot_episode_round_trip
