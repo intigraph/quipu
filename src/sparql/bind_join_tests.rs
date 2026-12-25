@@ -544,7 +544,7 @@ fn subject_bind_join_retains_output_fanout_cap() {
 }
 
 #[test]
-fn subject_bind_join_refuses_a_wide_or_non_subject_driver() {
+fn subject_bind_join_refuses_a_wide_driver_and_answers_a_non_subject_with_nothing() {
     let store = store();
     let pattern = where_clause(
         r#"PREFIX ex: <http://example.org/>
@@ -565,11 +565,16 @@ fn subject_bind_join_refuses_a_wide_or_non_subject_driver() {
     );
     let mut literal = rows[0].clone();
     literal.insert("s".into(), crate::types::Value::Str("not a subject".into()));
-    assert!(
-        super::bind_join::try_subject_bind_join(&store, right, &ctx, &seed, &[literal], &vars,)
+    // A literal is no subject. Declining for it scanned the graph for the same
+    // empty answer; the other rows keep theirs.
+    let mixed = [literal, rows[0].clone()];
+    let (bound, _) =
+        super::bind_join::try_subject_bind_join(&store, right, &ctx, &seed, &mixed, &vars)
             .unwrap()
-            .is_none()
-    );
+            .expect("a non-subject row must not turn the lookups into a scan");
+    let (all, _) = eval_pattern_seeded(&store, right, &ctx, &seed).unwrap();
+    assert_eq!(bag(&bound), bag(&join_rows(&mixed, &all, &ctx).unwrap()));
+    assert_eq!(bound.len(), 1);
 }
 
 #[test]
