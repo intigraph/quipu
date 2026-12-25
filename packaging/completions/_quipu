@@ -2565,6 +2565,7 @@ _arguments "${_arguments_options[@]}" : \
 '*--operator=[Operator principal performing retirement]:VALUE:_default' \
 '*--identity-registry=[Credential registry that verifies the principals]:VALUE:_default' \
 '--abort[Abort the interrupted prepare instead of completing it]' \
+'--compact-vectors[Refuse an owner file without the mirror that \[quipu.search\] compact_vectors = true needs]' \
 '--execute[Write; without it the verb is a read-only dry run]' \
 '-h[Print help]' \
 '--help[Print help]' \
@@ -2613,6 +2614,7 @@ _arguments "${_arguments_options[@]}" : \
 '*--owner-inventory=[Owner inventory file]:VALUE:_default' \
 '*--legacy-witness-config=[Legacy witness configuration file]:VALUE:_default' \
 '*--owner-witness-config=[Owner witness configuration file]:VALUE:_default' \
+'--compact-vectors[Refuse an owner file without the mirror that \[quipu.search\] compact_vectors = true needs]' \
 '--execute[Write; without it the verb is a read-only dry run]' \
 '-h[Print help]' \
 '--help[Print help]' \
@@ -2631,6 +2633,7 @@ _arguments "${_arguments_options[@]}" : \
 '*--owner-inventory=[Owner inventory file]:VALUE:_default' \
 '*--legacy-witness-config=[Legacy witness configuration file]:VALUE:_default' \
 '*--owner-witness-config=[Owner witness configuration file]:VALUE:_default' \
+'--compact-vectors[Refuse an owner file without the mirror that \[quipu.search\] compact_vectors = true needs]' \
 '--execute[Write; without it the verb is a read-only dry run]' \
 '-h[Print help]' \
 '--help[Print help]' \

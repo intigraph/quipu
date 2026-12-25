@@ -4,7 +4,7 @@
 .SH NAME
 quipu\-pilot\-set\-recover \- Recover preparation or resume an explicit offline graph\-set phase
 .SH SYNOPSIS
-\fBquipu pilot set\-recover\fR [\fB\-\-resume\fR] [\fB\-\-owner\-file\fR] [\fB\-\-graph\-set\fR] [\fB\-\-db\fR] [\fB\-\-graph\fR] [\fB\-\-members\fR] [\fB\-\-journal\fR] [\fB\-\-set\-journal\fR] [\fB\-\-catalog\fR] [\fB\-\-next\-catalog\fR] [\fB\-\-publish\-catalog\fR] [\fB\-\-legacy\-inventory\fR] [\fB\-\-owner\-inventory\fR] [\fB\-\-legacy\-witness\-config\fR] [\fB\-\-owner\-witness\-config\fR] [\fB\-\-witness\-config\fR] [\fB\-\-root\-principal\fR] [\fB\-\-operator\fR] [\fB\-\-identity\-registry\fR] [\fB\-\-abort\fR] [\fB\-\-execute\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+\fBquipu pilot set\-recover\fR [\fB\-\-resume\fR] [\fB\-\-owner\-file\fR] [\fB\-\-graph\-set\fR] [\fB\-\-db\fR] [\fB\-\-graph\fR] [\fB\-\-members\fR] [\fB\-\-journal\fR] [\fB\-\-set\-journal\fR] [\fB\-\-catalog\fR] [\fB\-\-next\-catalog\fR] [\fB\-\-publish\-catalog\fR] [\fB\-\-legacy\-inventory\fR] [\fB\-\-owner\-inventory\fR] [\fB\-\-legacy\-witness\-config\fR] [\fB\-\-owner\-witness\-config\fR] [\fB\-\-witness\-config\fR] [\fB\-\-root\-principal\fR] [\fB\-\-operator\fR] [\fB\-\-identity\-registry\fR] [\fB\-\-abort\fR] [\fB\-\-compact\-vectors\fR] [\fB\-\-execute\fR] [\fB\-h\fR|\fB\-\-help\fR] 
 .SH DESCRIPTION
 Recover preparation or resume an explicit offline graph\-set phase
 .SH OPTIONS
@@ -68,6 +68,9 @@ Credential registry that verifies the principals
 .TP
 \fB\-\-abort\fR
 Abort the interrupted prepare instead of completing it
+.TP
+\fB\-\-compact\-vectors\fR
+Refuse an owner file without the mirror that [quipu.search] compact_vectors = true needs
 .TP
 \fB\-\-execute\fR
 Write; without it the verb is a read\-only dry run

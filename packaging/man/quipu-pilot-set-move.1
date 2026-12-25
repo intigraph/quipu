@@ -4,7 +4,7 @@
 .SH NAME
 quipu\-pilot\-set\-move \- Admit, fence and cut over the complete graph set in one stop
 .SH SYNOPSIS
-\fBquipu pilot set\-move\fR [\fB\-\-db\fR] [\fB\-\-owner\-file\fR] [\fB\-\-graph\-set\fR] [\fB\-\-graph\fR] [\fB\-\-members\fR] [\fB\-\-journal\fR] [\fB\-\-publish\-catalog\fR] [\fB\-\-legacy\-inventory\fR] [\fB\-\-owner\-inventory\fR] [\fB\-\-legacy\-witness\-config\fR] [\fB\-\-owner\-witness\-config\fR] [\fB\-\-execute\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+\fBquipu pilot set\-move\fR [\fB\-\-db\fR] [\fB\-\-owner\-file\fR] [\fB\-\-graph\-set\fR] [\fB\-\-graph\fR] [\fB\-\-members\fR] [\fB\-\-journal\fR] [\fB\-\-publish\-catalog\fR] [\fB\-\-legacy\-inventory\fR] [\fB\-\-owner\-inventory\fR] [\fB\-\-legacy\-witness\-config\fR] [\fB\-\-owner\-witness\-config\fR] [\fB\-\-compact\-vectors\fR] [\fB\-\-execute\fR] [\fB\-h\fR|\fB\-\-help\fR] 
 .SH DESCRIPTION
 Admit, fence and cut over the complete graph set in one stop
 .SH OPTIONS
@@ -41,6 +41,9 @@ Legacy witness configuration file
 .TP
 \fB\-\-owner\-witness\-config\fR \fI<VALUE>\fR
 Owner witness configuration file
+.TP
+\fB\-\-compact\-vectors\fR
+Refuse an owner file without the mirror that [quipu.search] compact_vectors = true needs
 .TP
 \fB\-\-execute\fR
 Write; without it the verb is a read\-only dry run

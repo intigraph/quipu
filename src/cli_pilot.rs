@@ -112,7 +112,7 @@ usage: quipu pilot <verb> [--execute]   (dry run unless --execute)
   pilot set-recover --owner-file OWNER --graph-set PLAN [--abort] [--execute]
   pilot set-cutover --db LEGACY --owner-file OWNER --graph-set PLAN --journal J --publish-catalog NEW --legacy-inventory LI --owner-inventory OI --legacy-witness-config LC --owner-witness-config OC [--execute]
   pilot set-cutover-status (same file/config flags as set-cutover, read-only)
-  pilot set-admit --db LEGACY --owner-file OWNER --graph-set PLAN --graph MEMBER --members FILE --journal J --legacy-inventory FILE --owner-inventory FILE --legacy-witness-config FILE --owner-witness-config FILE [--execute]
+  pilot set-admit --db LEGACY --owner-file OWNER --graph-set PLAN --graph MEMBER --members FILE --journal J --legacy-inventory FILE --owner-inventory FILE --legacy-witness-config FILE --owner-witness-config FILE [--compact-vectors] [--execute]
   pilot set-move (set-admit flags plus --publish-catalog NEW; set-admit and set-cutover in one stop) [--execute]
   pilot read-policy --file POLICY --owner IRI --grant-file INPUT --source PROVENANCE [--execute]
   pilot enroll --db DB --journal J --unit full-store --principal P --witness-config F [--identity-registry R] [--execute]

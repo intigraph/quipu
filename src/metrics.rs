@@ -27,6 +27,7 @@ use std::sync::{Mutex, OnceLock};
 pub mod agents;
 pub(crate) mod attestation;
 mod episode;
+mod graph_size;
 mod histogram;
 pub mod inflight;
 pub mod operations;
@@ -34,6 +35,7 @@ mod outcomes;
 mod pilot_writer_grant;
 mod push_delivery;
 mod search;
+pub mod search_index;
 pub mod search_phases;
 pub mod search_shards;
 use histogram::Hist;
@@ -437,6 +439,7 @@ impl Metrics {
         self.vector_retention.render(&mut out);
         self.push_delivery.render(&mut out);
         self.pilot_writer_grant.render(&mut out);
+        search_index::render(&mut out);
         self.write_provenance.render(&mut out);
         self.agent_queries.render(&mut out);
         self.write_agents.render(&mut out);
@@ -636,26 +639,7 @@ impl Metrics {
         }
 
         if let Some((entities, facts, predicates)) = graph_counts {
-            out.push_str(
-                "# HELP quipu_graph_entities Distinct live subjects in the root graph.\n\
-             # TYPE quipu_graph_entities gauge\n",
-            );
-            let _ = writeln!(out, "quipu_graph_entities {entities}");
-            out.push_str(
-                "# HELP quipu_graph_facts Compatibility alias for quipu_root_live_assertion_rows; physical live ROOT rows, including repeated assertions, not distinct triples.\n\
-             # TYPE quipu_graph_facts gauge\n",
-            );
-            let _ = writeln!(out, "quipu_graph_facts {facts}");
-            out.push_str(
-                "# HELP quipu_root_live_assertion_rows Physical ROOT assertion rows with op=1 and valid_to NULL; repeated assertions count separately, closed/retracted rows and named graphs excluded.\n\
-                 # TYPE quipu_root_live_assertion_rows gauge\n",
-            );
-            let _ = writeln!(out, "quipu_root_live_assertion_rows {facts}");
-            out.push_str(
-                "# HELP quipu_graph_predicates Distinct live predicates in the root graph.\n\
-             # TYPE quipu_graph_predicates gauge\n",
-            );
-            let _ = writeln!(out, "quipu_graph_predicates {predicates}");
+            graph_size::render(&mut out, entities, facts, predicates);
         }
 
         // Memory (memory telemetry): the balloon that OOM-killed the service was

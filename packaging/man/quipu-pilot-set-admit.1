@@ -4,7 +4,7 @@
 .SH NAME
 quipu\-pilot\-set\-admit \- Admit and fence the complete graph set with witness receipts
 .SH SYNOPSIS
-\fBquipu pilot set\-admit\fR [\fB\-\-db\fR] [\fB\-\-owner\-file\fR] [\fB\-\-graph\-set\fR] [\fB\-\-graph\fR] [\fB\-\-members\fR] [\fB\-\-journal\fR] [\fB\-\-legacy\-inventory\fR] [\fB\-\-owner\-inventory\fR] [\fB\-\-legacy\-witness\-config\fR] [\fB\-\-owner\-witness\-config\fR] [\fB\-\-execute\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+\fBquipu pilot set\-admit\fR [\fB\-\-db\fR] [\fB\-\-owner\-file\fR] [\fB\-\-graph\-set\fR] [\fB\-\-graph\fR] [\fB\-\-members\fR] [\fB\-\-journal\fR] [\fB\-\-legacy\-inventory\fR] [\fB\-\-owner\-inventory\fR] [\fB\-\-legacy\-witness\-config\fR] [\fB\-\-owner\-witness\-config\fR] [\fB\-\-compact\-vectors\fR] [\fB\-\-execute\fR] [\fB\-h\fR|\fB\-\-help\fR] 
 .SH DESCRIPTION
 Admit and fence the complete graph set with witness receipts
 .SH OPTIONS
@@ -38,6 +38,9 @@ Legacy witness configuration file
 .TP
 \fB\-\-owner\-witness\-config\fR \fI<VALUE>\fR
 Owner witness configuration file
+.TP
+\fB\-\-compact\-vectors\fR
+Refuse an owner file without the mirror that [quipu.search] compact_vectors = true needs
 .TP
 \fB\-\-execute\fR
 Write; without it the verb is a read\-only dry run

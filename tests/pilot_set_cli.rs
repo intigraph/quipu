@@ -231,6 +231,8 @@ fn coordinator_uses_explicit_phase_and_preserves_each_verbs_flag_checks() {
 
 #[path = "../src/server/owner_pilot_s3_fixture.rs"]
 mod s3;
+#[path = "support/pilot_set_stop.rs"]
+mod stop;
 #[path = "../src/ownership_handoff_model/witness/s3_tls_bridge.rs"]
 mod tls;
 #[path = "support/set_witness.rs"]

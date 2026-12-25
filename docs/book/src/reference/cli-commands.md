@@ -2800,6 +2800,8 @@ qp pilot set-recover
 
 - `--abort`: Abort the interrupted prepare instead of completing it.
 
+- `--compact-vectors`: Refuse an owner file without the mirror that [quipu.search] compact_vectors = true needs.
+
 - `--execute`: Write; without it the verb is a read-only dry run.
 
 ### `qp pilot set-cutover`
@@ -2890,6 +2892,8 @@ qp pilot set-admit
 
 - `--owner-witness-config <VALUE>`: Owner witness configuration file.
 
+- `--compact-vectors`: Refuse an owner file without the mirror that [quipu.search] compact_vectors = true needs.
+
 - `--execute`: Write; without it the verb is a read-only dry run.
 
 ### `qp pilot set-move`
@@ -2923,6 +2927,8 @@ qp pilot set-move
 - `--legacy-witness-config <VALUE>`: Legacy witness configuration file.
 
 - `--owner-witness-config <VALUE>`: Owner witness configuration file.
+
+- `--compact-vectors`: Refuse an owner file without the mirror that [quipu.search] compact_vectors = true needs.
 
 - `--execute`: Write; without it the verb is a read-only dry run.
 
