@@ -1437,7 +1437,7 @@ transaction-visible counting basis, see [mini bases](../sharing/mini.md#select-m
 File-level operator verbs for the per-graph ingest pilot: `fence`,
 `export-slice`, `import-slice`, `cutover`, `catalog`, `set-prepare`,
 `set-reverse`, `set-retire`, `set-activate`, `set-write`, `set-status`, `set-recover`, `set-cutover`,
-`set-cutover-status`, `set-admit`, `read-policy`, `enroll`, `reverse` and
+`set-cutover-status`, `set-admit`, `set-move`, `read-policy`, `enroll`, `reverse` and
 `retire`. They are **feature-gated**: compiled only on Unix with the
 `ownership-witness-s3` cargo feature, which the default and `full` feature
 sets include. A build without it lists every `pilot` path in help, the man
@@ -1453,6 +1453,14 @@ argv refuses before any file opens. `set-status` takes an optional
 command, without reading configuration or opening a file. See
 [graph-set preparation](../recipes/graph-set-preparation.md) for an operator
 walk-through.
+
+`set-move` runs `set-admit` and `set-cutover` in one process under both writer
+leases. It takes the flags of `set-admit` plus `--publish-catalog`, reads each
+file in full once, and proves with SQLite's change counters that the file did
+not change afterwards; if it did, it reads the file again. The two separate
+commands stay available, and each way can finish an interrupted run of the
+other. See [move the set in one
+stop](../recipes/graph-set-preparation.md#move-the-set-in-one-stop).
 
 ### `quipu fork`
 

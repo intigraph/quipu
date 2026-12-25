@@ -580,6 +580,9 @@ _quipu() {
             quipu__subcmd__pilot,set-cutover-status)
                 cmd="quipu__subcmd__pilot__subcmd__set__subcmd__cutover__subcmd__status"
                 ;;
+            quipu__subcmd__pilot,set-move)
+                cmd="quipu__subcmd__pilot__subcmd__set__subcmd__move"
+                ;;
             quipu__subcmd__pilot,set-prepare)
                 cmd="quipu__subcmd__pilot__subcmd__set__subcmd__prepare"
                 ;;
@@ -4290,7 +4293,7 @@ _quipu() {
             return 0
             ;;
         quipu__subcmd__pilot)
-            opts="-h --help fence export-slice import-slice cutover catalog set-prepare set-reverse set-retire set-status set-recover set-cutover set-cutover-status set-admit read-policy enroll reverse set-activate set-write retire"
+            opts="-h --help fence export-slice import-slice cutover catalog set-prepare set-reverse set-retire set-status set-recover set-cutover set-cutover-status set-admit set-move read-policy enroll reverse set-activate set-write retire"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -4799,6 +4802,64 @@ _quipu() {
                     return 0
                     ;;
                 --graph-set)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --journal)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --publish-catalog)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --legacy-inventory)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --owner-inventory)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --legacy-witness-config)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --owner-witness-config)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        quipu__subcmd__pilot__subcmd__set__subcmd__move)
+            opts="-h --db --owner-file --graph-set --graph --members --journal --publish-catalog --legacy-inventory --owner-inventory --legacy-witness-config --owner-witness-config --execute --help"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                --db)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --owner-file)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --graph-set)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --graph)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --members)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;

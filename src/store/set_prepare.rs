@@ -17,6 +17,8 @@ mod chunks;
 mod io;
 #[path = "set_prepare_size.rs"]
 mod size;
+#[path = "set_prepare_stream.rs"]
+mod stream;
 #[cfg(test)]
 #[path = "set_prepare_tests.rs"]
 mod tests;
@@ -169,58 +171,63 @@ impl Plan {
     }
 
     fn verify(&self) -> Result<()> {
-        if self.status.catalog_sha256 != hex::encode(Sha256::digest(&self.catalog)) {
-            return Err(refused("sealed catalog digest mismatch"));
-        }
-        let catalog = GraphSetCatalog::from_json(&self.catalog)?;
-        let owner = catalog
-            .physical()
-            .routes()
-            .find(|r| {
-                r.store_id == self.status.destination.store_id
-                    && r.log_epoch == self.status.destination.log_epoch
-            })
-            .ok_or_else(|| refused("sealed catalog does not pin destination"))?;
-        let legacy = catalog
-            .physical()
-            .legacy_participant()
-            .ok_or_else(|| refused("sealed catalog lacks legacy pin"))?;
-        if catalog.owner_graphs(&owner.graph)?
-            != self
-                .status
-                .members
-                .iter()
-                .map(|m| m.graph.as_str())
-                .collect::<Vec<_>>()
-            || catalog.physical().revision() != self.status.catalog_revision
-            || owner.generation != self.status.route_generation
-            || legacy.store_id != self.status.source.store_id
-            || legacy.log_epoch != self.status.source.log_epoch
-        {
-            return Err(refused("journal does not contain the complete pinned set"));
-        }
-        if self.status.version != 1
-            || self.status.members.is_empty()
-            || self.status.members.len() != self.facts.len()
-        {
+        verify_set(&self.status, &self.catalog)?;
+        if self.status.members.len() != self.facts.len() {
             return Err(refused("invalid sealed set membership"));
         }
-        let mut previous: Option<&str> = None;
         for (member, rows) in self.status.members.iter().zip(&self.facts) {
-            if previous.is_some_and(|p| p >= member.graph.as_str()) {
-                return Err(refused("sealed membership is not exact and sorted"));
-            }
-            previous = Some(&member.graph);
             let facts = rows.iter().map(Fact::unseal).collect::<Result<Vec<_>>>()?;
-            if (member.state == MemberState::Empty && member.count != 0)
-                || rows.len() != member.count
-                || graph_multiset_sha256(&member.graph, &facts) != member.multiset_sha256
-            {
-                return Err(refused("sealed member digest mismatch"));
-            }
+            let digest = graph_multiset_sha256(&member.graph, &facts);
+            verify_member(member, rows.len(), &digest)?;
         }
         Ok(())
     }
+}
+
+/// Everything about a sealed plan that does not depend on its facts.
+fn verify_set(status: &Status, catalog: &[u8]) -> Result<()> {
+    if status.catalog_sha256 != hex::encode(Sha256::digest(catalog)) {
+        return Err(refused("sealed catalog digest mismatch"));
+    }
+    let catalog = GraphSetCatalog::from_json(catalog)?;
+    let owner = catalog
+        .physical()
+        .routes()
+        .find(|r| {
+            r.store_id == status.destination.store_id && r.log_epoch == status.destination.log_epoch
+        })
+        .ok_or_else(|| refused("sealed catalog does not pin destination"))?;
+    let legacy = catalog
+        .physical()
+        .legacy_participant()
+        .ok_or_else(|| refused("sealed catalog lacks legacy pin"))?;
+    let members: Vec<_> = status.members.iter().map(|m| m.graph.as_str()).collect();
+    if catalog.owner_graphs(&owner.graph)? != members
+        || catalog.physical().revision() != status.catalog_revision
+        || owner.generation != status.route_generation
+        || legacy.store_id != status.source.store_id
+        || legacy.log_epoch != status.source.log_epoch
+    {
+        return Err(refused("journal does not contain the complete pinned set"));
+    }
+    if status.version != 1 || members.is_empty() {
+        return Err(refused("invalid sealed set membership"));
+    }
+    if members.windows(2).any(|pair| pair[0] >= pair[1]) {
+        return Err(refused("sealed membership is not exact and sorted"));
+    }
+    Ok(())
+}
+
+/// The stored facts of one member are the ones its status names.
+fn verify_member(member: &Member, count: usize, multiset_sha256: &str) -> Result<()> {
+    if (member.state == MemberState::Empty && member.count != 0)
+        || count != member.count
+        || multiset_sha256 != member.multiset_sha256
+    {
+        return Err(refused("sealed member digest mismatch"));
+    }
+    Ok(())
 }
 
 impl Store {

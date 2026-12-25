@@ -2545,7 +2545,7 @@ _arguments "${_arguments_options[@]}" : \
 ;;
 (set-recover)
 _arguments "${_arguments_options[@]}" : \
-'*--resume=[First flag, followed by set-admit, set-cutover, set-reverse or set-retire and its flags]:VALUE:_default' \
+'*--resume=[First flag, followed by set-admit, set-cutover, set-move, set-reverse or set-retire and its flags]:VALUE:_default' \
 '*--owner-file=[Owner store file]:VALUE:_default' \
 '*--graph-set=[Graph-set planning catalog]:VALUE:_default' \
 '*--db=[Legacy store file]:VALUE:_default' \
@@ -2609,6 +2609,24 @@ _arguments "${_arguments_options[@]}" : \
 '*--graph=[Exact member graph IRI]:VALUE:_default' \
 '*--members=[Member list file]:VALUE:_default' \
 '*--journal=[Journal file]:VALUE:_default' \
+'*--legacy-inventory=[Legacy inventory file]:VALUE:_default' \
+'*--owner-inventory=[Owner inventory file]:VALUE:_default' \
+'*--legacy-witness-config=[Legacy witness configuration file]:VALUE:_default' \
+'*--owner-witness-config=[Owner witness configuration file]:VALUE:_default' \
+'--execute[Write; without it the verb is a read-only dry run]' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+(set-move)
+_arguments "${_arguments_options[@]}" : \
+'*--db=[Legacy store file]:VALUE:_default' \
+'*--owner-file=[Owner store file]:VALUE:_default' \
+'*--graph-set=[Graph-set planning catalog]:VALUE:_default' \
+'*--graph=[Exact member graph IRI]:VALUE:_default' \
+'*--members=[Member list file]:VALUE:_default' \
+'*--journal=[Journal file]:VALUE:_default' \
+'*--publish-catalog=[Catalog file published at cutover]:VALUE:_default' \
 '*--legacy-inventory=[Legacy inventory file]:VALUE:_default' \
 '*--owner-inventory=[Owner inventory file]:VALUE:_default' \
 '*--legacy-witness-config=[Legacy witness configuration file]:VALUE:_default' \
@@ -3685,6 +3703,7 @@ _qp__subcmd__pilot_commands() {
 'set-cutover:Cut a prepared graph set over with authenticated witness receipts' \
 'set-cutover-status:Read graph-set cutover state with the set-cutover flags; never writes' \
 'set-admit:Admit and fence the complete graph set with witness receipts' \
+'set-move:Admit, fence and cut over the complete graph set in one stop' \
 'read-policy:Build a local owner read policy from a protected grant file' \
 'enroll:Enroll a full store under a witness-backed owner principal' \
 'reverse:Reverse a cut-over graph back to the legacy store' \
@@ -3758,6 +3777,11 @@ _qp__subcmd__pilot__subcmd__set-cutover_commands() {
 _qp__subcmd__pilot__subcmd__set-cutover-status_commands() {
     local commands; commands=()
     _describe -t commands 'qp pilot set-cutover-status commands' commands "$@"
+}
+(( $+functions[_qp__subcmd__pilot__subcmd__set-move_commands] )) ||
+_qp__subcmd__pilot__subcmd__set-move_commands() {
+    local commands; commands=()
+    _describe -t commands 'qp pilot set-move commands' commands "$@"
 }
 (( $+functions[_qp__subcmd__pilot__subcmd__set-prepare_commands] )) ||
 _qp__subcmd__pilot__subcmd__set-prepare_commands() {
