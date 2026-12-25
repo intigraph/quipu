@@ -545,6 +545,15 @@ difference is applied as ordinary retraction and assertion transactions, includi
 both operations for modified literals. Unchanged claims retain their original
 transactions. No history is physically deleted, and neither file epoch rotates.
 
+Every member is read in full from both files before the first one changes. The
+two files are read at the same time, and one read gives the digests of both
+sides and their exact difference. A later check of the same member does not
+repeat the read if SQLite's change counters prove that nothing was written to
+the file since, apart from the counted bookkeeping rows of the reverse itself.
+If that proof fails, the member is read again; the check is never skipped. The
+import of one member moves the counters, so a member is read again after its own
+import and each later member is read again before its import.
+
 Each member progresses through the existing durable reconciliation, proof and
 fence-lift steps. A failed import rolls back its changes and remains fenced.
 Rerun the identical command after interruption: SQLite's member journal prevents
@@ -554,6 +563,27 @@ Only after all members equal the owner does reverse atomically replace and fsync
 the live catalog with revision R+1. ROOT, unrelated routes, facts and graph-local
 cursors remain unchanged. Member cursors crossing the reverse boundary require
 member rebootstrap; witness retirement remains a separate subsequent step.
+
+### Budget the reverse
+
+Measure on copies of the real files before you schedule the reverse. The time is
+mostly the first full read, so the disk and other load on it decide. Right
+before it reads a member, the reverse lets eight read-only connections for each
+file fetch the pages of that member at the same time, because the read itself
+waits for one page after the other. They only fill the page cache of the
+system; every check still reads the files itself.
+
+On one busy shared disk, a synthetic pair with 1,000,000 set facts in three
+members and 5,000 later writes at the owner took 62 seconds with memory mapping,
+and 134 seconds with cold files and without mapping, as for the part of a file
+beyond two gigabytes. These are fixture timings, not a promise for another disk.
+
+The memory of the reverse does not grow with the store, except for the facts
+that differ between the two files: the differences of one member are in memory
+while that member is imported. The rows of a member are sorted in runs of at
+most 512 MiB for each file. A larger member continues in unnamed temporary files
+in the directory of its database, which therefore needs free space for about the
+size of that member. Each connection adds a page cache of 256 MiB.
 
 ## Retire the reversed owner
 
