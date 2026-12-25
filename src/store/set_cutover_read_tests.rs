@@ -20,9 +20,9 @@ impl EmbeddingProvider for Broken {
     }
 }
 
-fn moved<T: std::fmt::Debug>(result: Result<T>) {
+fn moved<T: std::fmt::Debug>(result: &Result<T>) {
     assert!(
-        matches!(&result, Err(Error::GraphMoved { graph, .. }) if graph == MOVED),
+        matches!(result, Err(Error::GraphMoved { graph, .. }) if graph == MOVED),
         "expected a refusal of {MOVED}, got {result:?}"
     );
 }
@@ -47,9 +47,9 @@ fn a_whole_graph_download_refuses_a_moved_graph() {
         crate::export_rdf_subset(m.store(), NTriples, None).unwrap(),
     );
     m.tell();
-    moved(plain(&m, MOVED));
-    moved(compact(&m, MOVED).map(|c| c.triples));
-    moved(m.store().refuse_moved_graph(MOVED));
+    moved(&plain(&m, MOVED));
+    moved(&compact(&m, MOVED).map(|c| c.triples));
+    moved(&m.store().refuse_moved_graph(MOVED));
     // Graphs that stayed, ROOT included, answer the same bytes.
     let after = (
         plain(&m, OTHER).unwrap(),
@@ -185,9 +185,9 @@ fn a_local_query_refuses_a_moved_graph_unless_it_is_pinned() {
     );
     m.store().refuse_moved_query(&plain).unwrap();
     m.tell();
-    moved(m.store().refuse_moved_query(&plain));
+    moved(&m.store().refuse_moved_query(&plain));
     moved(
-        m.store()
+        &m.store()
             .refuse_moved_query(&json!({"query":"ASK { ?s ?p ?o }","graph":MOVED})),
     );
     for allowed in [
@@ -209,8 +209,8 @@ fn a_diff_against_the_present_refuses_a_moved_graph() {
     let start = DiffSide::Tx(0);
     assert_eq!(run(&m, &start, &DiffSide::Main, MOVED).unwrap(), 2);
     m.tell();
-    moved(run(&m, &start, &DiffSide::Main, MOVED));
-    moved(run(&m, &DiffSide::Main, &head, MOVED));
+    moved(&run(&m, &start, &DiffSide::Main, MOVED));
+    moved(&run(&m, &DiffSide::Main, &head, MOVED));
     // Two pinned sides ask for this file's history, which only it has.
     assert_eq!(run(&m, &start, &head, MOVED).unwrap(), 2);
     assert_eq!(run(&m, &start, &DiffSide::Main, OTHER).unwrap(), 1);
@@ -227,7 +227,7 @@ fn a_patch_is_not_already_applied_because_the_frozen_copy_holds_it() {
         crate::changeset_store::PatchState::AlreadyApplied
     );
     m.tell();
-    moved(classify(m.store(), &cs));
+    moved(&classify(m.store(), &cs));
 }
 
 #[test]
@@ -253,8 +253,8 @@ fn an_unpinned_cut_refuses_a_moved_graph() {
     };
     cut(&m, MOVED, None, None).unwrap();
     m.tell();
-    moved(cut(&m, MOVED, None, None));
-    moved(cut(&m, OTHER, Some(MOVED), None));
+    moved(&cut(&m, MOVED, None, None));
+    moved(&cut(&m, OTHER, Some(MOVED), None));
     cut(&m, MOVED, None, Some(head)).unwrap();
     cut(&m, OTHER, None, None).unwrap();
 }
