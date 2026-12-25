@@ -31,8 +31,10 @@ quipu store recover --backup DIR --config quipu.toml --journal-dir DIR \
 # 2. A named human reads the plan and signs a decision, on another machine.
 # 3. Execute exactly this plan. The same command resumes it.
 quipu store recover --execute --plan plan.json --decision decision.json
-# Before the set decision exists, the other possible outcome:
-quipu store recover --abandon OPERATION --decision decision.json
+# Before the set decision exists, the other possible outcome. It needs no file of
+# the lost host: the first form reads the operation from the witness for signing.
+quipu store recover --abandon OPERATION --config quipu.toml --request-out abandon.json
+quipu store recover --abandon OPERATION --config quipu.toml --decision decision.json
 ```
 
 The dry run is the default and can serve as a regular drill. It downloads nothing
@@ -46,11 +48,12 @@ and reports what would happen.
 1. `[quipu.recovery] enabled = true` in a configuration file that only root can
    write. The default is `false`.
 2. `approvers_file` names the humans who may decide, each with an Ed25519 public
-   key. Root owns it. Its digest is in the backup receipt, and a different digest
-   refuses, so nobody can add an approver during the emergency.
+   key. Root owns it. Its digest is in the backup receipt and in the plan, and a
+   different digest refuses, so nobody can add an approver during the emergency.
 3. `decision.json` is signed by one of these keys. It names the human, the
    action (`recover` or `abandon`), the operation ID, the plan digest, the reason
-   and an expiry of at most 24 hours. `--operator NAME` alone is not a decision.
+   and an [expiry](#expiry) of at most 24 hours. `--operator NAME` alone is not a
+   decision. For `abandon` the plan digest is the one that the witness holds.
 
 **No agent or service may start a takeover.** No agent, service or job key may be in
 `approvers_file`, and no timer, job or remote endpoint calls the command. A
@@ -61,11 +64,11 @@ the humans, on no host where agents or services run.
 
 The plan is one JSON document. The signature covers its digest:
 
-- operation ID, receipt digest and the SHA-256 of every file in the backup;
+- a new operation ID, receipt digest, `approvers_file` digest and the SHA-256 of every file in the backup;
 - the cut: time, last transaction and epoch of each store;
 - the complete member set, the catalog digest, and revision R to R+1;
-- for each store the witness head as read: generation, attempt, and the version of
-  the last record;
+- for each store the witness head as read: the `Active` record and its version. The
+  attempt number is reported but not bound, see [late reservations](#c-graph-sets-both-or-none);
 - for each store the new placement: machine ID, path, device and inode of the
   unpacked file, principal and new epoch;
 - the physical proof and the proof of the key revocation.
@@ -77,6 +80,22 @@ plan** and refuses. The way on is a new dry run and a new decision.
 **Proof of the old host:** it is powered off or its storage is removed, *and* its
 witness key is revoked. `proof.json` says who confirmed each of the two, how and
 when. The command cannot check that it is true. A revoked key alone is not proof.
+
+### Expiry
+
+Expiry limits how long a signature can **start** something. It never stops something
+that is already decided.
+
+| Moment | An expired signature |
+| --- | --- |
+| Before the first reservation | Stale plan. Nothing happened: new dry run, new decision |
+| Reserved, no set decision | `Recover` is blocked for this operation, for good. No extension and no second signature for the same plan. A **fresh** signed `Abandon` is allowed at any time |
+| `Recover` is recorded | Does not matter. Every later step must be completed, on any host, at any time |
+| `Abandon` is recorded | Does not matter. The missing abandoned outcomes are written |
+
+The command checks the expiry right before it creates the anchor reservation, and
+again right before it creates the set decision. It uses the time in the witness's
+answer, not the clock of the host. No time in the answer means refuse.
 
 **Checks.** Any doubt refuses:
 
@@ -117,8 +136,10 @@ record types. The *anchor* is the store with the lowest store ID of the set.
 
 | Key | Record | Content |
 | --- | --- | --- |
-| `reserved/<g>/<k>`, each store | `RecoveryReserved` | Operation, plan digest, anchor, all members, new placement and epoch |
-| `decision/<g>/<k>`, **anchor only** | `SetDecision`: `Recover` or `Abandon` | Plan, signed human decision, both proofs, digest of **every** reservation |
+| `reserved/<g>/<k>`, **anchor** | `RecoveryReserved`, complete | The **full bytes** of the plan, the signed `recover` decision and both proofs |
+| `reserved/<g>/<k>`, other stores | `RecoveryReserved`, reference | Operation, plan digest, key and digest of the anchor reservation |
+| `decision/<g>/<k>`, **anchor only** | `SetDecision`: `Recover` | Digest of the anchor reservation and of the reservation of **every** other member |
+| same key | `SetDecision`: `Abandon` | Digest of the anchor reservation, operation, full member list, fresh signed `abandon` decision. No other reservation is named |
 | `outcome/<g>/<k>`, each store | `Recovered` or `RecoveryAbandoned` | Digest of the set decision, restored cut |
 | `active/<g+1>`, each store | The existing record | New owner and epoch; its predecessor is the digest of `Recovered` |
 
@@ -128,8 +149,7 @@ Nobody sealed anything here. The ordinary `retire` and `abandon` refuse a
 **during** a retirement stays refused: a sealed cut may exist.
 
 - **The old host restarts:** the witness is ahead of its journal, so it refuses.
-  An older release knows none of the new
-  records and refuses too.
+  An older release knows none of the new records and refuses too.
 - **The old server still runs: it is not fenced.** It asks the witness only at
   startup; each commit checks only the local journal. A revoked key stops only a
   restart. That is why the physical proof is required. As a second line, a
@@ -150,12 +170,17 @@ There is no transaction across two witness chains, and one winner per chain is n
 enough: store A could be recovered and store B abandoned. So the set has **one**
 decision, and it is durable before any store has an outcome.
 
-1. Reserve every store in store ID order, the anchor first. Two rival recoveries
-   meet at the anchor, and one wins.
-2. Create `SetDecision` at the anchor. This is the single point of no return.
+1. Reserve the anchor. This one create stores everything that anybody needs later:
+   it either exists complete or not at all. The dry run builds the exact record and
+   refuses if it is above the limit of one record (64 KiB today). It holds no secret.
+   Two rival recoveries meet here, and one wins.
+2. Reserve the other stores, in store ID order. Without the matching anchor
+   reservation a member reservation is not valid.
+3. Create `SetDecision` at the anchor. This is the single point of no return.
    `Recover` needs the reservations of **all** members and carries their digests.
-   `Recover` and `Abandon` compete for the same create-only key, so one wins.
-3. Every outcome follows it. A store's outcome is created only after the decision was
+   `Abandon` needs only the anchor reservation. Both compete for the same
+   create-only key, so one wins.
+4. Every outcome follows it. A store's outcome is created only after the decision was
    read back, and it carries its digest. An outcome that contradicts the decision, or
    has none, makes the chain unreadable: everything refuses.
 
@@ -167,8 +192,19 @@ The proof is different here: the reservation is a `RecoveryReserved`, for which 
 source ever seals. A `SetDecision` with `Abandon`, signed by a human for this
 operation, is the authority. It returns each chain to the old owner at generation g.
 The files on the new host can then never start, because they name generation g+1.
-If a slow process reserves another store after that, the recorded decision already
-says what to do with it: abandon.
+The lost new host needs no physical proof for this: if it still runs, it finds the
+decision and cannot recover any more.
+
+**Late reservations.** A slow process of the abandoned operation may still reserve a
+member afterwards. `Abandon` covers the operation in **every** member of the list,
+whenever the reservation appears. So anybody who finds it writes `RecoveryAbandoned`
+for it, with no new signature. Its bytes are fixed by the decision.
+
+This moves the attempt number of that store, perhaps in the middle of the next
+operation. Therefore a plan binds the `Active` record and not the attempt number.
+Between the head in the plan and the reservation, only attempts that a recorded
+`Abandon` ended may lie. Any other record in between is a stale plan. An operation
+reserves each store once at most, so this cannot repeat.
 
 - **No partial writable set.** The server starts a set only if every member is
   `active/<g+1>` under the same decision and the catalog is published.
@@ -186,9 +222,9 @@ says what to do with it: abandon.
 | Step | Durable change | If it stops here |
 | --- | --- | --- |
 | 1 | Dry run: unpack both files into a private directory on the target file system, hashing them | Delete, or continue |
-| 2 | Signed decision | It expires |
-| 3 | One transaction per file: epoch, enrollment binding, fence rows, and a `recovery` row | Resume, or delete and plan again |
-| 4 | Reserve every store | The old host cannot restart. Resume, or `--abandon` |
+| 2 | Signed decision | It [expires](#expiry) |
+| 3 | One transaction per file: epoch, enrollment binding, fence rows, and a `recovery` row | Resume. If the host is lost: start over, the witness knows nothing yet |
+| 4 | Reserve the anchor with the complete plan, then the other stores | A reserved store cannot restart on the old host. Resume, or `--abandon` from any host |
 | 5 | **Set decision** | `Recover`: no way back, only forward. `Abandon`: only back |
 | 6 | Outcome for every store | Resume; the decision fixes each record |
 | 7 | `active/<g+1>` for every store | Resume; each record is read back |
@@ -204,15 +240,17 @@ A lost reply is resolved by reading the exact key back.
 A resume does not ask "is everything as at the start?". The heads have moved, and the
 files are changed. It asks "is this a state that this operation produces?".
 
-**The witness is the memory.** It holds the plan, the signed decision and every new
-record's content. A local intent file only saves work; losing it loses nothing.
+**The witness is the memory, from the first reservation on.** The anchor reservation
+holds the plan, the signed decision and the proofs. Every later record follows from
+them. A local intent file only saves work; losing it loses nothing.
 
 | Witness state of the set | Allowed next step |
 | --- | --- |
 | No reservation, heads as in the plan | Reserve |
-| Reservations of this operation, no decision | Reserve the rest and decide, or abandon |
+| Anchor reserved, no decision, any number of other reservations | Same placement and not expired: reserve the rest and decide. Any host, any time: a fresh signed `Abandon` |
 | `Recover` | Write missing outcomes, then missing `active/<g+1>`. Never abandon |
-| `Abandon` | Write missing abandoned outcomes. Then a new plan |
+| `Abandon` | Write the abandoned outcome of every reservation of this operation, also of late ones. Then a new plan |
+| A reservation without its anchor reservation | Refuse |
 | All `active/<g+1>` for **this** placement | Local steps 8 to 11 |
 | `active/<g+1>` for another placement | This host is not the owner. Recover again, see below |
 | Anything else, or unknown | Refuse |
@@ -229,16 +267,31 @@ authority. A file is therefore one of three:
 
 **The new host is lost too.** The next host needs no local file of it.
 
-- *Before the set decision:* a human signs `Abandon`. Then a new plan names the third
-  host.
+- *Before the first reservation:* start over with a new plan.
+- *Before the set decision:* the third host reads the anchor reservation. It shows
+  the operation, the members and the plan digest, also if no other store is reserved
+  yet and nobody has kept the plan. A human signs `Abandon` for them. Then a **new**
+  operation, with its own plan and decision, names the third host.
 - *After `Recover`:* the third host first writes the missing outcomes and
   `active/<g+1>` for the lost placement. Their bytes are fixed by the decision, so any
   host writes the same ones. This makes nobody a writer, since that host is off.
   Then a **new** operation recovers from generation g+1. It needs new physical proof
   for the lost host, a revoked key, and a new human decision.
 
-A resume on the same placement checks the recorded decision again and needs no new
-signature. Another placement always needs a new one.
+A resume on the same placement needs no new signature: it reads the recorded one
+again, and [expiry](#expiry) says until when it counts. Another placement always needs
+a new operation and a new signature.
+
+**Checked with a small model:** two stores, a first host that can stop for ever at every
+point with its check and its create as separate steps, a third host that knows only
+the witness, a late member reservation, and expiry at any time. In all 420 reachable
+states no two outcomes contradict each other. From each of them the third host alone
+reaches an end in at most 16 steps: operation 1 completed, or operation 2 decided. The
+model finds the faults it
+should find: with only the plan digest in the anchor the third host gets stuck, with the
+attempt number in the plan the next operation gets stuck, and with one decision per
+store the outcomes contradict each other. It is no proof for the real code. PR 3
+brings the model into the repository as a test.
 
 ## E. Time and memory
 
@@ -292,7 +345,9 @@ admission fix). The refused start was seen on `7cc1aaa97`:
 Two things follow. The recovery configuration must leave out the replication
 registries until the check has passed. And followers get no copy before that. PR 6
 would let replication-only credentials read in this state. The follower would then be
-back after 25 to 56 minutes. Without PR 6 the design still works, with the times above.
+back after 25 to 56 minutes. Without that part the design still works, with the times
+above. The refusal to write to an `unchecked` file is mandatory in every case, also if
+the replication part ships separately.
 
 Leaving out the import alone still projects to 50 minutes or more. To stay below 8 GiB, recovery and check must also
 avoid four existing calls: `VACUUM INTO` in `store restore` (rewrites the file),
@@ -314,7 +369,7 @@ member digest (a whole graph in memory). The check needs a streaming digest.
 | --- | --- | --- |
 | 1 | Running server watches the witness head | Resumed old host stops within one interval; an outage stops nothing |
 | 2 | Receipt fields, read-only backup check | File from another set, missing file, changed byte, pending batch |
-| 3 | New records, set decision and walk | Recover against abandon: one wins for the **whole** set. Outcome without or against the decision refuses. Old reader refuses. Ordinary retire and abandon refuse a recovery reservation |
+| 3 | New records, set decision and walk | Recover against abandon: one wins for the **whole** set. Outcome without or against the decision refuses. Old reader refuses. Ordinary retire and abandon refuse a recovery reservation. Record above the size limit refuses in the dry run. The model from section D |
 | 4 | Dry run, plan, approvers and signature check | Off by default; no, foreign, changed, expired or agent-signed decision; decision for another plan or action; approvers file changed after the backup; each stale plan field; nothing written |
 | 5 | Execute, abandon and resume, for one store and for sets | See below |
 | 6 | Read-only until checked; replication reads in that state | `unchecked` refuses a writable start; failed, stopped and missing check stay read-only and page; report of another file refuses; every write endpoint 403 |
@@ -328,6 +383,24 @@ the intent file; another host without any local file. Every case must end in one
 states: all stores active under one decision, or all back at generation g. The test
 fails if a server ever starts writable with fewer than all members. Two processes
 with opposed decisions, and two rival recoveries, run at every point.
+
+**Loss before the decision, with an expired signature**, is one named test:
+
+1. Reserve only the anchor. Then remove the new host completely: files, plan,
+   decision and intent file. No copy of the plan is left anywhere else.
+2. Move the witness time past the expiry.
+3. A third host tries `Recover` with the recorded signature, and with a fresh one for
+   the same plan: both refuse, and the witness is unchanged.
+4. The third host reads the operation from the witness, and a fresh signed `Abandon`
+   is recorded. An expired `Abandon` refuses.
+5. The old process wakes up and reserves the second store. Run this before the
+   abandoned outcomes, after them, and between the two reservations of the next
+   operation. It is ended as abandoned with no new signature.
+6. A new operation on the third host runs to the end, with all stores at g+1.
+
+Its counterpart: the expiry passes directly after `Recover` is recorded, and the new host
+is lost. A third host completes every outcome and `active/<g+1>` without any new
+signature, and then recovers from g+1.
 
 PR 1 must run on the old host before the loss, so it comes first. Support needs one
 measured run at real size on two physical hosts.
