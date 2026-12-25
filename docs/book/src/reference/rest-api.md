@@ -712,6 +712,10 @@ separately at `/mcp` ([MCP tools](mcp-tools.md)).
 | [`/update/seal`](#routed-update-status-and-seal) | POST | write |
 | [`/update/status`](#routed-update-status-and-seal) | POST | credential |
 | [`/validate`](#post-validate) | POST | read |
+| [`/vendor/codemirror.css`](#ui-assets-not-documented-individually) | GET | read |
+| [`/vendor/codemirror.js`](#ui-assets-not-documented-individually) | GET | read |
+| [`/vendor/theme/0.16.0-0f96e5647cad/theme.css`](#ui-assets-not-documented-individually) | GET | read |
+| [`/vendor/theme/0.16.0-0f96e5647cad/tokens.css`](#ui-assets-not-documented-individually) | GET | read |
 | [`/vendor/three.module.min.js`](#ui-assets-not-documented-individually) | GET | read |
 | [`/verdict/verify`](#post-verdictverify) | POST | read |
 | [`/verifier/authorized`](#post-verifierauthorized) | POST | read |
@@ -1130,7 +1134,8 @@ described in [Rule answers](../concepts/rule-answers.md#request-and-interfaces).
 
 Use [conditional additions](scoped-writers.md#conditional-additions) to fill an
 empty child subject and advance its parent's revision atomically. This JSON
-endpoint requires a scoped writer and an explicit owner policy.
+endpoint requires a scoped writer and an explicit owner policy. The request body
+may be at most 65,536 bytes.
 
 ### `POST /update`
 
@@ -4790,7 +4795,7 @@ those of the `quipu_merge_decisions`, `quipu_merge_resolve` and
 | Route | Body | Effect |
 |---|---|---|
 | `POST /merge/decisions` | `incoming` and `base` shares inline, or `fork`; optional `propose`, `present`, `slot_scoped`, `profile`, `choices`, `ledger`, `resume` | Read. Returns the rows to decide. |
-| `POST /merge/resolve` | `decisions`, `row` with `choose` (`continue`, `ours`, `theirs`, `base`, `both`, `value`, `defer`), or `slot` with `decision`; optional `values`, `by` | Read. Touches no store. Returns the updated decisions. |
+| `POST /merge/resolve` | `decisions`, `row` with `choose` (`continue`, `ours`, `theirs`, `base`, `both`, `value`, `defer`), and `by`, or `slot` with `decision`; optional `values` | Read. Touches no store. Returns the updated decisions. |
 | `POST /merge/apply` | `decisions`, `reviewer` (both required), the same `incoming` and `base` or `fork`; optional `ledger`, `actor`, `dry_run` | **Write.** Applies every row or nothing. Repeating the same decisions writes nothing. |
 
 ## Registries
