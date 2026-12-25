@@ -450,12 +450,10 @@ fn export_scope(store: &Store, scope: &ShareScope, format: oxrdfio::RdfFormat) -
     match scope {
         ShareScope::Root => crate::rdf::export_rdf_subset(store, format, None).map(|v| v.0),
         ShareScope::Graph(iri) => {
-            crate::moved_graphs::refuse_named(store, iri)?;
             crate::rdf::export_rdf_subset(store, format, Some(iri)).map(|v| v.0)
         }
         ShareScope::Group(group) => crate::export_rdf_group(store, format, group).map(|v| v.0),
         ShareScope::Construct(query) => {
-            crate::moved_graphs::refuse_query(store, query)?;
             crate::export_rdf_construct(store, format, query).map(|v| v.0)
         }
     }

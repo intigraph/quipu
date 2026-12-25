@@ -208,6 +208,8 @@ impl Store {
         let mut matches_nothing = false;
         let mut graph_iris = BTreeMap::new();
         for iri in named {
+            // The triggers that keep the rows fire on this file's facts only.
+            crate::moved_graphs::refuse_named(self, iri)?;
             let g = if iri.trim().is_empty() || iri == crate::schema::ROOT_GRAPH_IRI {
                 Some(crate::schema::ROOT_GRAPH)
             } else {

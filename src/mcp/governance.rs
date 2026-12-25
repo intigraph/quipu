@@ -47,7 +47,11 @@ pub(super) fn guard_iri(iri: &str) -> Result<()> {
 }
 
 /// Run a SPARQL ASK over the committed graph at `ctx`, returning its boolean.
+/// Without a transaction pin it refuses to judge a frozen copy.
 pub(super) fn run_ask(store: &Store, ask: &str, ctx: &TemporalContext) -> Result<bool> {
+    if ctx.as_of_tx.is_none() {
+        crate::moved_graphs::refuse_query(store, ask)?;
+    }
     match sparql::query_temporal(store, ask, ctx)? {
         QueryResult::Ask(b) => Ok(b),
         _ => Err(Error::InvalidValue(

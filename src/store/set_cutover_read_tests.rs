@@ -295,3 +295,104 @@ fn graph_registry_and_admission_answers_say_that_a_graph_moved() {
     assert_eq!(graphs[OTHER]["status"], "eligible");
     assert_refused(crate::mcp::align::tool_align_propose(m.store(), &pair));
 }
+
+#[test]
+fn a_construct_export_refuses_a_moved_graph() {
+    let mut m = Moved::new();
+    let export = |m: &Moved, dataset: &str, pattern: &str| {
+        let query = format!("CONSTRUCT {{ ?s ?p ?o }} {dataset} WHERE {{ {pattern} }}");
+        crate::export_rdf_construct(m.store(), NTriples, &query).map(|(bytes, _)| bytes)
+    };
+    let from = format!("FROM <{MOVED}>");
+    let inside = |g: &str| format!("GRAPH <{g}> {{ ?s ?p ?o }}");
+    let everywhere = "GRAPH ?g { ?s ?p ?o }";
+    frozen(&export(&m, "", &inside(MOVED)).unwrap());
+    frozen(&export(&m, &from, "?s ?p ?o").unwrap());
+    frozen(&export(&m, "", everywhere).unwrap());
+    let kept = |m: &Moved| {
+        [
+            export(m, "", &inside(OTHER)).unwrap(),
+            export(m, "", "?s ?p ?o").unwrap(),
+        ]
+    };
+    let before = kept(&m);
+    m.tell();
+    moved(&export(&m, "", &inside(MOVED)));
+    moved(&export(&m, &from, "?s ?p ?o"));
+    moved(&export(&m, "", everywhere));
+    assert_eq!(before, kept(&m));
+}
+
+#[test]
+fn projection_rows_come_from_the_frozen_copy_and_are_refused() {
+    let mut m = Moved::new();
+    let def = crate::config::ProjectionConfig {
+        name: "labels".into(),
+        key: LABEL.into(),
+        columns: Vec::new(),
+        validity: true,
+    };
+    m.0.legacy
+        .install_projections(std::slice::from_ref(&def))
+        .unwrap();
+    let rows = |m: &Moved, graph: &str| {
+        let q = crate::ProjectionRows {
+            graph,
+            ..Default::default()
+        };
+        m.store().projection_rows(&def, &q)
+    };
+    let validity = |m: &Moved, graphs: &[&str]| m.store().projection_validity(&def, "", graphs);
+    frozen(rows(&m, MOVED).unwrap().to_string().as_bytes());
+    validity(&m, &[OTHER, MOVED]).unwrap();
+    let kept = (rows(&m, OTHER).unwrap(), rows(&m, "").unwrap());
+    m.tell();
+    moved(&rows(&m, MOVED));
+    moved(&validity(&m, &[OTHER, MOVED]));
+    assert_eq!(kept, (rows(&m, OTHER).unwrap(), rows(&m, "").unwrap()));
+}
+
+#[test]
+fn a_verdict_a_history_and_a_repair_plan_refuse_a_moved_graph() {
+    let mut m = Moved::new();
+    // Written by the owner after the move, so the copy says "unsatisfied".
+    let claim = format!("ASK {{ GRAPH <{MOVED}> {{ $target ?p ?o }} }}");
+    let check = json!({"claim":claim,"target":"urn:item:after"});
+    let verdict = |m: &Moved, input: &Json| crate::tool_policy_check(m.store(), input);
+    assert_eq!(verdict(&m, &check).unwrap()["outcome"], "unsatisfied");
+    let history = json!({"iri":"urn:item:a","graph":MOVED,
+        "source_store_id":m.store().store_id().unwrap()});
+    let read = |m: &Moved| crate::tool_entity_history(m.store(), &history);
+    frozen(read(&m).unwrap().to_string().as_bytes());
+    let plan = json!({"source":"producer","repair":"test","graph":MOVED});
+    let planned = crate::tool_retract_source(&mut m.0.legacy, &plan).unwrap();
+    assert_ne!(planned["planned"], 0, "{planned}");
+    m.tell();
+    moved(&verdict(&m, &check));
+    moved(&read(&m));
+    moved(&crate::tool_retract_source(&mut m.0.legacy, &plan));
+    let mut pinned = check;
+    pinned["tx"] = json!(m.store().latest_tx_id().unwrap());
+    assert_eq!(verdict(&m, &pinned).unwrap()["outcome"], "unsatisfied");
+}
+
+#[test]
+fn a_proposal_plan_names_the_graphs_it_could_not_scan() {
+    let mut m = Moved::new();
+    let input = json!({"kind":"shape","target":"labels","proposer":"agent/test",
+        "diff":"@prefix sh: <http://www.w3.org/ns/shacl#> . \
+                <urn:shape> a sh:NodeShape ; sh:targetClass <urn:T> ."});
+    crate::tool_propose_schema_change(m.store(), &input).unwrap();
+    let plan = |m: &Moved| {
+        crate::tool_list_proposals(m.store(), &json!({"plan":true})).unwrap()["proposals"][0]["plan"]
+            .clone()
+    };
+    let before = plan(&m);
+    assert!(before["named_graphs"].is_array(), "{before}");
+    assert!(before.get("moved_graphs").is_none(), "{before}");
+    m.tell();
+    let mut after = plan(&m);
+    let named = after.as_object_mut().unwrap().remove("moved_graphs");
+    assert_eq!(named, Some(json!(GRAPHS)));
+    assert_eq!(after, before);
+}

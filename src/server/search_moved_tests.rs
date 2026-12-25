@@ -11,8 +11,12 @@ use std::os::unix::fs::PermissionsExt;
 use std::sync::Arc;
 use tower::ServiceExt as _;
 
+#[path = "moved_post_tests.rs"]
+mod posts;
+
 const MOVED: &str = "https://example.test/project/p";
 const STAYED: &str = "https://example.test/project/q";
+const LABEL: &str = "http://www.w3.org/2000/01/rdf-schema#label";
 const AT: &str = "2026-11-01T00:00:00Z";
 
 fn config(root: &std::path::Path, enabled: bool) -> QuipuConfig {
@@ -37,6 +41,12 @@ fn config(root: &std::path::Path, enabled: bool) -> QuipuConfig {
             central_reads: false,
             episodes: false,
         }),
+        current_projections: vec![quipu::config::ProjectionConfig {
+            name: "labels".into(),
+            key: LABEL.into(),
+            columns: Vec::new(),
+            validity: true,
+        }],
         ..Default::default()
     }
 }
@@ -44,9 +54,11 @@ fn config(root: &std::path::Path, enabled: bool) -> QuipuConfig {
 struct Fx {
     dir: tempfile::TempDir,
     app: axum::Router,
+    shared: crate::SharedStore,
     returned_catalog: bool,
 }
 
+/// Without `enabled` this is the same file before anything was told to it.
 fn fx(enabled: bool) -> Fx {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
@@ -94,6 +106,7 @@ fn fx(enabled: bool) -> Fx {
     crate::base::apply_server_search(&mut store, &config);
     while !store.backfill_lexical_batch(100).unwrap().complete {}
     let returned_catalog = note_moved(&mut store, &config, None).is_some();
+    crate::projections::install_at_startup(&mut store, &config, false);
     let readers = ReadPool::open(path, &store, 1);
     let shared = Arc::new(StoreHandle::serving(
         store,
@@ -103,7 +116,8 @@ fn fx(enabled: bool) -> Fx {
     ));
     Fx {
         dir,
-        app: crate::api_routes().with_state(shared),
+        app: crate::api_routes().with_state(shared.clone()),
+        shared,
         returned_catalog,
     }
 }

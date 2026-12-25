@@ -94,6 +94,14 @@ the frozen copy. `HEAD` gets the same status without a body.
 | `/export`, `/share`, `/project`, `/render`, `/overlay/compose`, `/align/propose` | refused |
 | `/acquire`, `/acquire/composed`, `/share/asof` | refused without `tx`; a pinned read answers from history |
 | `/acquire/eligibility` | the graph has status `refused` |
+| `/entity_history` with `graph` | refused without `until_tx`; `observation_only` answers, because it returns no history |
+| `/policy/check` whose `claim`, stored claim or `evidence_probe` reads it | refused without `tx`; a pinned check judges history |
+| `/projections` that names it in `graph` or `graphs` | HTTP 503 `incomplete-read`, as [above](#local-readers-on-a-split-server); without a graph the rows are ROOT's |
+| `/entity_ref` with `graph`, actions `verify` and `mint` | refused, also when the frozen copy already holds the key |
+| `/reason` with `graph` | refused, so nothing is derived from old premises |
+| `/retract/source` with `graph` | refused, the plan too |
+| `/embed_backfill_graph` | refused |
+| `/proposals` with `plan`, `/proposal/accept` with `dry_run` | the plan lists it in `moved_graphs`: `named_graphs` and `snapshots` were read without its current data |
 | `/patch` | refused, also when the frozen copy already holds the change |
 
 History is what the central file recorded before the move. It never shows what
