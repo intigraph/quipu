@@ -223,9 +223,7 @@ impl Store {
             [],
             |r| r.get::<_, bool>(0),
         )?;
-        let current = exists && self.conn.query_row(
-            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('lexical_progress') WHERE name='scope_version')", [], |r| r.get::<_,bool>(0))?;
-        if current {
+        if self.lexical_index_installed()? {
             return Ok(());
         }
         if exists {
@@ -255,6 +253,17 @@ impl Store {
         }
         outcome?;
         Ok(())
+    }
+
+    /// Whether [`Self::initialize_lexical_index`] has nothing left to create.
+    /// Says nothing about the backfill.
+    pub fn lexical_index_installed(&self) -> Result<bool> {
+        Ok(self.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('lexical_progress')
+                WHERE name='scope_version')",
+            [],
+            |r| r.get(0),
+        )?)
     }
 
     /// Whether the graph-aware assertion index is backfilled and maintained.

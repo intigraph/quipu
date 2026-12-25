@@ -160,6 +160,12 @@ table much larger than the rows it scores.
 - **Trusted only when complete.** Search reads the mirror only if the table
   and all three triggers exist; otherwise it reads `vectors`. The next startup
   with the flag on rebuilds a partial mirror.
+- **Enrolled files.** A file that is enrolled for a
+  [graph-set move](../recipes/graph-set-preparation.md) refuses the install.
+  `quipu pilot set-prepare` therefore puts the mirror in the owner file before
+  enrollment. If an enrolled file has no complete mirror, the server starts
+  without it, warns once and reports the file in
+  `quipu_search_index_missing_files{index="compact_vectors"}`.
 - **Keys.** Rows are keyed by `(entity_id, valid_from)`, the natural key of
   `vectors`. No rowid is stored, so `VACUUM` renumbering rowids cannot detach
   the mirror. An entity can hold more than one current row, so `entity_id`

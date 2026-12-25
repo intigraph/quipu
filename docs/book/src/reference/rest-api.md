@@ -4094,6 +4094,11 @@ users, not only HTTP `/resolve` calls; clears count invalidation paths, not all
 commits or cache misses. Correlate their increases with request latency and
 traffic volume before attributing slow requests to cache invalidation.
 
+`quipu_prefix_warm_total{outcome}` counts how the startup replay of the shape
+history ended: `ready`, `late` (the server started before it finished) or
+`failed`. Each server start adds one. See
+[Prefix bindings before serving](read-concurrency.md#prefix-bindings-before-serving).
+
 `quipu_root_live_assertion_rows` counts physical assertion rows in ROOT with
 `op=1 AND valid_to IS NULL`. It includes repeated assertions, excludes closed
 or retracted rows and all named graphs, and does not deduplicate equivalent

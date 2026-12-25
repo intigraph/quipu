@@ -360,9 +360,10 @@ fn pilot_option(path: &str, name: &str) -> Option<&'static str> {
         ("pilot enroll", "db") => "Store file to enroll",
         (_, "db") => "Legacy store file",
         ("pilot fence", "verify") => "Verify the existing fence read-only instead of writing one",
-        ("pilot set-prepare" | "pilot set-reverse" | "pilot set-admit", "graph") => {
-            "Exact member graph IRI"
-        }
+        (
+            "pilot set-prepare" | "pilot set-reverse" | "pilot set-admit" | "pilot set-move",
+            "graph",
+        ) => "Exact member graph IRI",
         (_, "graph") => "Exact routed graph IRI",
         (_, "revision") => "Catalog revision the fence or reversal is bound to",
         (_, "generation") => "Owner generation the fence or reversal is bound to",
@@ -401,7 +402,7 @@ fn pilot_option(path: &str, name: &str) -> Option<&'static str> {
         (_, "catalog") => "Live graph catalog file",
         (_, "next-catalog") => "Next graph catalog file",
         ("pilot set-recover", "resume") => {
-            "First flag, followed by set-admit, set-cutover, set-reverse or set-retire and its flags"
+            "First flag, followed by set-admit, set-cutover, set-move, set-reverse or set-retire and its flags"
         }
         (_, "set-journal") => "Graph-set journal file",
         (_, "journal") => "Journal file",
@@ -409,6 +410,9 @@ fn pilot_option(path: &str, name: &str) -> Option<&'static str> {
         (_, "legacy-inventory") => "Legacy inventory file",
         (_, "owner-inventory") => "Owner inventory file",
         (_, "members") => "Member list file",
+        (_, "compact-vectors") => {
+            "Refuse an owner file without the mirror that [quipu.search] compact_vectors = true needs"
+        }
         (_, "witness-config") => "Witness configuration file; credentials live in its 0600 file",
         (_, "legacy-witness-config") => "Legacy witness configuration file",
         (_, "owner-witness-config") => "Owner witness configuration file",

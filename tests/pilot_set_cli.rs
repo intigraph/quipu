@@ -177,7 +177,13 @@ fn exact_flags_and_protected_catalog_refuse_before_import() {
 #[test]
 fn coordinator_uses_explicit_phase_and_preserves_each_verbs_flag_checks() {
     let l = fixture();
-    for phase in ["set-admit", "set-cutover", "set-reverse", "set-retire"] {
+    for phase in [
+        "set-admit",
+        "set-cutover",
+        "set-move",
+        "set-reverse",
+        "set-retire",
+    ] {
         l.refuses(
             "owner.db",
             &["set-recover", "--resume", phase, "--execute"],
@@ -225,6 +231,8 @@ fn coordinator_uses_explicit_phase_and_preserves_each_verbs_flag_checks() {
 
 #[path = "../src/server/owner_pilot_s3_fixture.rs"]
 mod s3;
+#[path = "support/pilot_set_stop.rs"]
+mod stop;
 #[path = "../src/ownership_handoff_model/witness/s3_tls_bridge.rs"]
 mod tls;
 #[path = "support/set_witness.rs"]
@@ -323,7 +331,24 @@ fn resume_reverse_publishes_only_the_missing_successor() {
         &forward,
     ]
     .concat());
+    // The one-stop operation finishes the admitted set; the separate command
+    // then finds nothing left to do.
+    let whole = [
+        "set-move",
+        "--publish-catalog",
+        &live,
+        "--graph",
+        GRAPHS[0],
+        "--members",
+        &members,
+    ];
+    let moved = run(&[&whole[..], &forward].concat());
+    assert_eq!(moved["move"]["cutover"]["published"], true);
+    assert_eq!(moved["move"]["legacy_full_reads"], 1);
+    assert_eq!(moved["move"]["owner_full_reads"], 1);
+    let journaled = fs::read(&journal).unwrap();
     run(&[&["set-cutover", "--publish-catalog", &live][..], &forward].concat());
+    assert_eq!(fs::read(&journal).unwrap(), journaled);
     let reverse = [
         "set-reverse",
         "--set-journal",

@@ -162,6 +162,12 @@ impl Store {
                 ),
                 params![name, timestamp],
             )?;
+            // Before the delete below: the replaced version may be the newest
+            // row, whose rowid SQLite would hand out again. Readers tell shape
+            // histories apart by it (see `compact::shared`).
+            let rowid = (table == "shapes")
+                .then(|| crate::compact::shared::next_rowid(self))
+                .transpose()?;
             // A reload at the same instant REPLACES that instant's version —
             // there is no meaningful ordering within one timestamp.
             self.conn.execute(
@@ -170,10 +176,11 @@ impl Store {
             )?;
             self.conn.execute(
                 &format!(
-                    "INSERT INTO {table} (name, turtle, loaded_at, valid_from, valid_to, tx, digest) \
-                     VALUES (?1, ?2, ?3, ?3, NULL, ?4, ?5)"
+                    "INSERT INTO {table} \
+                     (rowid, name, turtle, loaded_at, valid_from, valid_to, tx, digest) \
+                     VALUES (?6, ?1, ?2, ?3, ?3, NULL, ?4, ?5)"
                 ),
-                params![name, turtle, timestamp, tx, digest],
+                params![name, turtle, timestamp, tx, digest, rowid],
             )?;
             Ok(())
         })();

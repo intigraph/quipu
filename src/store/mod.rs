@@ -45,6 +45,8 @@ pub use routed_fence::{FenceClass, FencedColumn};
 /// Canonical producer slice copy between files (per-graph pilot parity).
 mod routed_slice;
 pub use routed_slice::{SliceFact, slice_multiset};
+#[cfg(unix)]
+mod bounded_sort;
 /// Fenced reverse reconciliation of a routed graph back to legacy (pilot).
 mod routed_reverse;
 #[cfg(all(unix, feature = "ownership-witness-s3"))]
@@ -296,9 +298,9 @@ pub struct Store {
     /// memoized against `PRAGMA schema_version` (aegis-ek4): a correlated
     /// named-graph leaf asks once per outer row.
     pub(crate) current_g_index: std::cell::Cell<Option<(i64, bool)>>,
-    /// Stable prefix bindings memoized against the append-only `shapes`
-    /// history; see [`crate::compact::PrefixMap::from_store`].
-    pub(crate) prefix_cache: std::cell::RefCell<Option<crate::compact::PrefixCache>>,
+    /// Prefix bindings shared with this process's other connections to the
+    /// same database; see [`crate::compact::PrefixMap::from_store`].
+    pub(crate) prefix_memo: crate::compact::shared::Handle,
     /// Optional transaction-time page projection for this connection.
     pub(crate) page_index:
         std::cell::RefCell<Option<crate::sparql::historical_page::maintained::Index>>,
