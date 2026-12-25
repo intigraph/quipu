@@ -278,7 +278,7 @@ fn a_sound_witness_passes_the_checks_and_keeps_one_probe_key_for_every_start() {
     let keys = || -> Vec<String> { e.state.lock().unwrap().objects.keys().cloned().collect() };
     for _ in 0..3 {
         assert_eq!(second_create_is_refused(&b), Ok(()));
-        assert_eq!(keys(), [format!("{BUCKET}/{PREFIX}-probe/first")]);
+        assert_eq!(keys(), [format!("{PREFIX}-probe/first")]);
     }
     assert_eq!(before_enrollment(&b), Ok(()));
     assert_eq!(keys().len(), 5, "one fixed key and one for each race");
