@@ -105,8 +105,11 @@ mod read_snapshot_tests;
 mod sql_in;
 pub mod triple;
 mod triple_bind;
+pub(crate) mod unbound_text_scan;
 mod union_eval;
 pub mod values;
+#[cfg(test)]
+mod values_subject_tests;
 
 use std::collections::HashMap;
 

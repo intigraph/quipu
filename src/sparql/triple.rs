@@ -48,6 +48,9 @@ pub fn eval_bgp(
     if patterns.is_empty() {
         return Ok((vec![seed.clone()], vec![]));
     }
+    if let Some(nothing) = super::pattern_util::unmatchable_bgp(patterns, seed) {
+        return Ok(nothing);
+    }
     if let Some(result) = super::sparse_bgp::try_eval(store, patterns, ctx, seed)? {
         super::profile::choice("bgp_sparse_bgp", 1, Some(result.0.len()));
         return Ok(result);
@@ -221,7 +224,9 @@ fn visit_triple_pattern_limited(
     mut emit: Option<&mut dyn FnMut(Bindings) -> Result<()>>,
 ) -> Result<usize> {
     let streaming = matches!(mode, ScanMode::Streamed);
-    if limit == Some(0) {
+    // Not every caller comes through `eval_bgp`, and an earlier pattern can
+    // bind a literal where this one needs a node.
+    if limit == Some(0) || super::pattern_util::binds_no_node(tp, bindings) {
         return Ok(0);
     }
     // GraphPattern::Graph uses -1 only for an absent or dataset-excluded
