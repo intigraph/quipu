@@ -89,6 +89,9 @@ mod group;
 pub(crate) mod historical_page;
 pub use historical_page::HistoricalPageIndex;
 mod join;
+mod join_key;
+#[cfg(test)]
+mod join_key_tests;
 #[cfg(test)]
 mod left_bind_join_tests;
 mod limited_scan;

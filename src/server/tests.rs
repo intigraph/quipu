@@ -1081,6 +1081,30 @@ fn three_js_is_vendored_and_never_fetched() {
     }
 }
 
+/// The Workbench editor is vendored too, and the page loads nothing from
+/// another host: no stylesheet, script or font URL with a scheme or `//`.
+#[test]
+fn codemirror_is_vendored_and_ui_makes_no_remote_request() {
+    assert!(
+        super::assets::CODEMIRROR_JS.contains("CodeMirror, copyright (c) by Marijn Haverbeke")
+            && super::assets::CODEMIRROR_JS.contains("defineMode(\"sparql\""),
+        "/vendor/codemirror.js must be CodeMirror 5 with the SPARQL mode appended"
+    );
+    assert!(super::assets::CODEMIRROR_CSS.contains(".CodeMirror"));
+    let html = super::assets::UI_HTML;
+    for attr in ["href=\"", "src=\""] {
+        for (idx, _) in html.match_indices(attr) {
+            let url = &html[idx + attr.len()..];
+            let url = &url[..url.find('"').unwrap_or(url.len())];
+            assert!(
+                !(url.starts_with("http:") || url.starts_with("https:") || url.starts_with("//")),
+                "ui/index.html loads {url} from another host; vendor it under ui/vendor"
+            );
+        }
+    }
+    assert!(!html.contains("cdnjs") && !html.contains("@import"));
+}
+
 // ---------------------------------------------------------------------------
 // Read-connection pool
 //

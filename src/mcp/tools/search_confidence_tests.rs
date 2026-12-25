@@ -526,3 +526,17 @@ fn hyphenated_prose_is_not_a_required_identifier() {
     );
     assert_eq!(admitted["context"]["outcome"], "CONTEXT");
 }
+
+#[test]
+fn a_row_first_by_name_cannot_withdraw_context_that_ranking_earned() {
+    let mut named = candidate("alpha", 0.31);
+    named["exact_name"] = json!("query");
+    let near = candidate("alpha backup schedule", 0.8);
+    let out = response("alpha", &[named.clone(), near.clone()]);
+    assert_eq!(out["context"]["outcome"], "CONTEXT");
+    assert_eq!(out["context_results"], json!([near]));
+    // The same low score without a name match still decides.
+    named.as_object_mut().unwrap().remove("exact_name");
+    let out = response("alpha", &[named, near]);
+    assert_eq!(out["context"]["reason"], "top_result_below_floor");
+}

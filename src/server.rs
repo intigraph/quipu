@@ -134,6 +134,9 @@ mod tools;
 #[cfg(test)]
 #[path = "server/ui_example_tests.rs"]
 mod ui_example_tests;
+#[cfg(test)]
+#[path = "server/ui_theme_tests.rs"]
+mod ui_theme_tests;
 #[path = "server/update.rs"]
 mod update;
 #[path = "server/update_eval.rs"]

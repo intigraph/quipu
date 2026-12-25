@@ -2840,7 +2840,7 @@ Hybrid is enabled by default: `[quipu.search] hybrid = true`, `mode = "auto"`,
 `alpha = 0.5`, `fusion = "rrf"` and `rrf_k = 60`. Intermediate weights need a ready
 keyword index and a query vector or provider. Request `mode: "hybrid"`, `alpha` in `[0,1]`,
 `fusion: "weighted" | "rrf"`, and positive `rrf_k`, or let `auto` choose it.
-Alpha is the semantic contribution: `alpha: 1` returns the existing semantic
+Alpha is the semantic contribution: `alpha: 1` returns the semantic
 response exactly, without accessing the lexical index; `alpha: 0` returns the
 keyword response exactly, without embedding. Omitted mode and parameters use
 the server search configuration; the default mode is `auto`.
@@ -2897,6 +2897,49 @@ This outer RRF applies even when local candidate selection uses weighted fusion.
 Ties favor the better semantic rank, then keyword rank, then entity IRI and graph.
 One responding graph retains its local order. The shard's original score stays
 in `evidence_score` and `provenance`.
+
+#### Exact names
+
+A query that is the exact name of a node returns that node first. Ranking alone
+does not ensure this: BM25 and cosine favor text that repeats the word, so a
+long document about a host can outrank the host.
+
+A query names a node when one of these is equal to the node's `rdfs:label` or
+`skos:prefLabel`, or to the last part of its IRI (after the last `/`, `#` or `:`):
+
+- the whole query;
+- the query without one type word at its start or end. The type words are
+  `host`, `service`, `server` and `repository`, so `alpha host` finds `alpha`.
+
+Upper and lower case and extra spaces do not matter. The type word is not
+compared with the node's type. Nodes named by the whole query come before nodes
+named without the type word. Several nodes with the same name keep their usual
+order among themselves, and all other rows keep theirs.
+
+A row placed by this rule has `exact_name`: `"query"` or
+`"query_without_type_word"`. If ranking did not return the node, its row is
+added and the last row can fall outside `limit`. Its `similarity` is the real
+cosine, or `null` when the node has no vector. A pure semantic response does not
+add a node that has no vector. Its `score` is raised to at least
+the best score below it, so rows stay in score order. A response to a query that
+names no node is the same as without the rule.
+
+The rule applies to `semantic`, `keyword`, `hybrid` and automatic text searches
+in every selected graph. It reads only names in the selected graphs, after
+exclusions, and obeys `valid_at`, `entity_type` and `group_ids`. It does not
+apply to anchored, structured or neighborhood search, or to requests with
+`fields` or `require_complete: true`.
+
+Names are found through the fact and keyword indexes, never by a scan. The fact
+index answers a plain label as typed and in lower, upper and capitalized form.
+The keyword index answers any other case, language-tagged labels and IRIs
+outside the base namespace. Semantic requests do not read the keyword index, so
+those forms are not found there. Each probe reads at most 1024 index entries.
+If more names than that start with the query, a match that only the keyword
+index can answer can be missed.
+
+Context admission still judges each row by its own evidence. A named row that
+is not sufficient does not withdraw context that the ranked rows earned.
 
 #### Keyword index
 
@@ -4489,11 +4532,15 @@ evidence for individual slow requests, not proof of a historical cause.
 ### UI assets (not documented individually)
 
 `GET /` and `GET /ui` serve the built-in web UI; `GET /quipu-components.js`,
-`GET /graph-canvas.js`, `GET /datalinks.js` and
-`GET /vendor/three.module.min.js` serve its static assets, vendored so the
-graph views render on an air-gapped deploy. The SPARQL Workbench's CodeMirror
-editor is the exception: it loads from cdnjs, and without it the Workbench falls
-back to a plain text box. These routes are part of the UI, not the API surface.
+`GET /graph-canvas.js`, `GET /datalinks.js`, `GET /vendor/three.module.min.js`,
+`GET /vendor/codemirror.js`, `GET /vendor/codemirror.css`,
+`GET /vendor/theme/0.16.0-0f96e5647cad/tokens.css` and
+`GET /vendor/theme/0.16.0-0f96e5647cad/theme.css` serve its static assets,
+vendored so the graph views, the SPARQL Workbench editor and the shared
+control-page theme render on an air-gapped deploy. The theme folder is the
+release pinned by `ui/theme.pin.json`, copied unchanged; a new pin is a new
+folder name. The page makes no request to another host. These routes are part
+of the UI, not the API surface.
 
 ## Export
 

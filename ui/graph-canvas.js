@@ -56,6 +56,13 @@ export class GraphCanvas {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
     this.onSelect = opts.onSelect || (() => {});
+    // Surface and text inks. A page with a theme passes its own; without
+    // opts.inks the graph draws exactly as before.
+    this.ink = {
+      surface: SURFACE, edge: EDGE_COLOR, edgeHl: EDGE_COLOR_HL,
+      text: TEXT, textMuted: TEXT_MUTED, other: OTHER_COLOR,
+      ...(opts.inks || {}),
+    };
     this.nodes = [];
     this.edges = [];
     this.slotOf = new Map();     // type IRI -> palette slot (or -1 = Other)
@@ -121,7 +128,7 @@ export class GraphCanvas {
       const slot = this.slotOf.has(t.iri) ? this.slotOf.get(t.iri) : -1;
       return {
         label: t.label, count: t.count,
-        color: slot >= 0 ? SLOT_COLORS[slot] : OTHER_COLOR,
+        color: slot >= 0 ? SLOT_COLORS[slot] : this.ink.other,
         shape: slot >= 0 ? SLOT_SHAPES[slot] : OTHER_SHAPE,
         folded: slot < 0,
       };
@@ -295,7 +302,7 @@ export class GraphCanvas {
     const ctx = this.ctx;
     if (!ctx || !this.w) return;
     ctx.save();
-    ctx.fillStyle = SURFACE;
+    ctx.fillStyle = this.ink.surface;
     ctx.fillRect(0, 0, this.w, this.h);
     ctx.translate(this.view.x, this.view.y);
     ctx.scale(this.view.k, this.view.k);
@@ -305,7 +312,7 @@ export class GraphCanvas {
 
     // Edges first, so nodes sit on top of their own connections.
     ctx.lineWidth = 1 / this.view.k;
-    ctx.strokeStyle = EDGE_COLOR;
+    ctx.strokeStyle = this.ink.edge;
     ctx.beginPath();
     for (const e of this.edges) {
       if (focus !== null && (e.s === focus || e.t === focus)) continue;
@@ -318,7 +325,7 @@ export class GraphCanvas {
 
     // Focused edges drawn separately and brighter — the hover affordance.
     if (focus !== null) {
-      ctx.strokeStyle = EDGE_COLOR_HL;
+      ctx.strokeStyle = this.ink.edgeHl;
       ctx.lineWidth = 1.6 / this.view.k;
       ctx.beginPath();
       for (const e of this.edges) {
@@ -337,8 +344,8 @@ export class GraphCanvas {
       const dim = focus !== null && i !== focus && !(near && near.has(i));
       // Isolated nodes recede so the connected structure reads first.
       ctx.globalAlpha = dim ? 0.22 : (nd.deg ? 1 : 0.5);
-      ctx.fillStyle = nd.slot >= 0 ? SLOT_COLORS[nd.slot] : OTHER_COLOR;
-      ctx.strokeStyle = SURFACE;
+      ctx.fillStyle = nd.slot >= 0 ? SLOT_COLORS[nd.slot] : this.ink.other;
+      ctx.strokeStyle = this.ink.surface;
       ctx.lineWidth = 2 / this.view.k;
       drawShape(ctx, nd.slot >= 0 ? SLOT_SHAPES[nd.slot] : OTHER_SHAPE, nd.x, nd.y, nd.r);
       if (i === this.selected) {
@@ -381,9 +388,9 @@ export class GraphCanvas {
       if (placed.some(b => !(box.x1 < b.x0 || box.x0 > b.x1 || box.y1 < b.y0 || box.y0 > b.y1))) continue;
       placed.push(box);
       ctx.lineWidth = 3 / this.view.k;
-      ctx.strokeStyle = SURFACE;          // halo keeps text legible over edges
+      ctx.strokeStyle = this.ink.surface;  // halo keeps text legible over edges
       ctx.strokeText(label, nd.x, y);
-      ctx.fillStyle = focused ? TEXT : TEXT_MUTED;
+      ctx.fillStyle = focused ? this.ink.text : this.ink.textMuted;
       ctx.fillText(label, nd.x, y);
     }
     ctx.restore();
