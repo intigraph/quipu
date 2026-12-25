@@ -285,8 +285,6 @@ jobs:
         run: |
           cargo test --locked --no-default-features --features shacl,onnx,server,ownership-witness-s3 --test pilot_cli -- --test-threads=2 --color never | tee "$RUNNER_TEMP/pilot-cli-tests.txt"
           grep -Fx 'test lab_sequence_export_import_fence_cutover_keeps_bindings ... ok' "$RUNNER_TEMP/pilot-cli-tests.txt"
-          cargo test --locked --no-default-features --features shacl,onnx,server,ownership-witness-s3 --test pilot_cli_enroll mini_adapter -- --test-threads=1 --color never | tee "$RUNNER_TEMP/mini-cli-enrolled-tests.txt"
-          grep -Fx 'test mini_cli_enrolled::mini_adapter_uses_enrolled_owner_and_preserves_credentials ... ok' "$RUNNER_TEMP/mini-cli-enrolled-tests.txt"
           grep -Fx 'test each_guard_refuses_and_leaves_the_target_byte_identical ... ok' "$RUNNER_TEMP/pilot-cli-tests.txt"
           grep -Fx 'test catalog_write_validates_and_refuses_group_writable ... ok' "$RUNNER_TEMP/pilot-cli-tests.txt"
           grep -Fx 'test read_policy_cli_preflights_applies_and_revokes_native_authority ... ok' "$RUNNER_TEMP/pilot-cli-tests.txt"
@@ -296,8 +294,9 @@ jobs:
           grep -Fx 'test import_slice_into_retargets_a_root_slice_only_to_the_fenced_graph ... ok' "$RUNNER_TEMP/pilot-cli-into-tests.txt"
       # These targets are empty or not built without all four features, so no other
       # PR job runs them. Each must pass its named tests with none ignored or filtered.
-      # scripts/check-feature-test-jobs.py refuses a new such target that no job names.
-      - name: Pilot set reverse, reverse probes, episode and recovery rehearsals
+      # scripts/check-feature-test-jobs.py refuses a new such target that no job names,
+      # and a name filter that leaves tests of such a target unrun.
+      - name: Pilot set reverse, reverse probes, episode, enrollment and recovery rehearsals
         if: runner.os == 'Linux'
         timeout-minutes: 15
         env:
@@ -317,6 +316,7 @@ jobs:
           pilot pilot_set_reverse reverse_and_retire_enrolled_wal_set
           pilot pilot_reverse_probes refuses_a_partial_last_journal_record matches_members_by_whole_iri
           pilot pilot_episode pilot_episode_round_trip
+          pilot pilot_cli_enroll mini_cli_enrolled::mini_adapter_uses_enrolled_owner_and_preserves_credentials
           # Required as soon as the target is in the tree; reported, not hidden, until then.
           if [[ -e tests/pilot_recovery.rs ]]; then
             pilot pilot_recovery killed_handoff_and_reverse_recover_exactly
