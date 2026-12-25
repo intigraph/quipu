@@ -226,7 +226,7 @@ fn ownership_stage_b_adopt_and_restore_rebootstrap_then_tail_without_splicing() 
 
         let destination = if restore {
             let target = dir.path().join("restored.db");
-            Store::restore(path.to_str().unwrap(), target.to_str().unwrap()).unwrap();
+            Store::restore_independent(path.to_str().unwrap(), target.to_str().unwrap()).unwrap();
             assert_eq!(src.log_epoch().unwrap(), old_epoch);
             assert!(old_session.poll(&src, 100, None).unwrap().0.is_empty());
             assert!(!old_session.ended());

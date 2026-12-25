@@ -5,10 +5,10 @@ use quipu::read_authorization::{OwnerReadPolicy, ReadGrant, ReadOperation};
 use ring::signature::Ed25519KeyPair;
 use serde_json::Value;
 
-const STREAM: &str = "/replicate/stream";
+pub(super) const STREAM: &str = "/replicate/stream";
 const CHALLENGE: &str = "/replicate/challenge";
 
-fn setup() -> (Fx, Router, Value) {
+pub(super) fn setup() -> (Fx, Router, Value) {
     let f = fx(false);
     let doc = Ed25519KeyPair::generate_pkcs8(&ring::rand::SystemRandom::new()).unwrap();
     f.state
@@ -26,7 +26,7 @@ fn setup() -> (Fx, Router, Value) {
     (f, app, body)
 }
 
-async fn send_request(app: &Router, path: &str, body: &Value) -> Response {
+pub(super) async fn send_request(app: &Router, path: &str, body: &Value) -> Response {
     app.clone()
         .oneshot(
             Request::post(path)
@@ -189,13 +189,12 @@ async fn owner_stream_ends_on_restore_or_reassignment_even_with_buffered_frames(
     }
 }
 
-#[tokio::test]
-async fn owner_stream_grant_never_opens_sibling_and_revocation_ends_delivery() {
-    let (f, _, body) = setup();
+/// The routes behind the scoped-replication guard, with one grant for `GRAPH`.
+pub(super) fn scoped(f: &Fx) -> (Router, OwnerReadPolicy, ReadGrant) {
     let path = f._dir.path().join("policy.db");
     let owner = "urn:authority";
     let mut authority = OwnerReadPolicy::open(path.to_str().unwrap(), owner).unwrap();
-    let mut grant = ReadGrant {
+    let grant = ReadGrant {
         version: 1,
         id: "urn:grant".into(),
         principal: "urn:reader".into(),
@@ -234,6 +233,13 @@ async fn owner_stream_grant_never_opens_sibling_and_revocation_ends_delivery() {
             scoped_enabled: false,
         },
     );
+    (app, authority, grant)
+}
+
+#[tokio::test]
+async fn owner_stream_grant_never_opens_sibling_and_revocation_ends_delivery() {
+    let (f, _, body) = setup();
+    let (app, mut authority, mut grant) = scoped(&f);
     for field in ["graphs", "context_graphs"] {
         let mut bad = body.clone();
         bad[field] = json!([ITEMS]);

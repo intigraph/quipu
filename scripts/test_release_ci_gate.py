@@ -35,7 +35,7 @@ assert set(_rc["needs"]) == _mapped | {"classify"}, (
 assert len(_rc["needs"]) == len(set(_rc["needs"])), "duplicate Release correctness need"
 assert any("change-class.py gate --workflow ci" in s.get("run", "") for s in _rc["steps"]), \
     "Release correctness must judge its needs through the change-class gate"
-for excluded in ("build-full", "shapes", "extended-features", "load-test", "query-perf"):
+for excluded in ("build-full", "shapes", "extended-features", "load-test", "query-perf", "kani"):
     assert excluded not in _rc["needs"], f"extended job {excluded} must not gate release"
 _push_deferred = set(_classes["events"]["push"]["deferred"])
 assert {"ci:wasm", "ci:wasm-explorer", "ci:lint-markdown"} <= _push_deferred, \
@@ -51,6 +51,7 @@ for required in (
     "wasm",
     "source-size",
     "load-test",
+    "kani",
     "lint-markdown",
 ):
     assert required in extended_header, f"extended surface {required} must remain covered"

@@ -205,6 +205,9 @@ fn spawn_vector_retention(store: &SharedStore, cfg: &quipu::EmbeddingConfig) {
     });
 }
 
+#[path = "vector_warm.rs"]
+pub(crate) mod vector_warm;
+
 #[path = "registry_digests.rs"]
 mod registry_digests;
 

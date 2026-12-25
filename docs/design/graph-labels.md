@@ -306,6 +306,9 @@ counterexamples as the `lattice-proptest-evidence` artifact and the
 assertion only when both sides are declared: about 68% and 82% of cases at
 10,000. The artifact reports that fraction rather than the raw case count.
 
+Those tests sample the freshness axis. [Kani proves the same laws](kani-lattice-proofs.md)
+for every value of all five axes, and found two defects outside that sample.
+
 ### 4.1 Surfacing
 
 `QueryResult`'s three variants stay untouched — many internal callers match on

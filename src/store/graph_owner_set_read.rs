@@ -218,6 +218,15 @@ impl GraphSetDataset {
         Some(self.routed.get(canonical)?.owner.publications.subscribe())
     }
 
+    /// The one routed owner that holds every graph of `graphs`.
+    fn routed_owner(&self, graphs: &[&str]) -> Result<&Route> {
+        let plans = self.catalog.plan_read(graphs)?;
+        match plans.as_slice() {
+            [plan] if plan.owner.graph != crate::schema::ROOT_GRAPH_IRI => Ok(plan.owner),
+            _ => Err(refused("expected one routed owner")),
+        }
+    }
+
     /// A single routed owner's publication cut without an attached view.
     /// The caller must limit all history reads to the published transaction.
     pub fn read_published<T>(
@@ -226,10 +235,19 @@ impl GraphSetDataset {
         deadline: Instant,
         query: impl FnOnce(&CapturedRead<'_>) -> Result<T>,
     ) -> Result<T> {
-        let plans = self.catalog.plan_read(graphs)?;
-        if plans.len() != 1 || plans[0].owner.graph == crate::schema::ROOT_GRAPH_IRI {
-            return Err(refused("expected one routed owner"));
-        }
+        self.read_published_with(graphs, deadline, |_| Ok(()), query)
+    }
+
+    /// [`Self::read_published`], with `under_fence` run on every capture
+    /// attempt while the owner's commits are fenced.
+    fn read_published_with<T>(
+        &self,
+        graphs: &[&str],
+        deadline: Instant,
+        mut under_fence: impl FnMut(&CapturedRead<'_>) -> Result<()>,
+        query: impl FnOnce(&CapturedRead<'_>) -> Result<T>,
+    ) -> Result<T> {
+        self.routed_owner(graphs)?;
         // A publication can coincide with a challenge. Retry only a busy
         // capture, never a callback which may already have advanced a session.
         let mut query = Some(query);
@@ -238,7 +256,7 @@ impl GraphSetDataset {
                 graphs,
                 deadline,
                 true,
-                |_| Ok(()),
+                |reads| under_fence(&reads[0]),
                 |reads| {
                     let run = query
                         .take()
@@ -257,6 +275,36 @@ impl GraphSetDataset {
             }
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
+    }
+
+    /// A private snapshot of the one routed owner that holds `graphs`, for a
+    /// read too long to keep one of that owner's pooled readers. It is opened
+    /// on its own read-only connection and begins while the owner's commits are
+    /// fenced, so it is exactly the captured publication cut. The caller counts
+    /// the connection against the service allocation it passes, and limits all
+    /// reads to [`OwnerSnapshot::published_tx`].
+    pub fn snapshot_published(
+        &self,
+        graphs: &[&str],
+        deadline: Instant,
+        allocation: crate::memory_budget::MemoryAllocation,
+    ) -> Result<OwnerSnapshot> {
+        let route = self.routed_owner(graphs)?;
+        let path = self.root.join(format!("{}.db", route.file_id));
+        let path = path
+            .to_str()
+            .ok_or_else(|| refused("owner path is not UTF-8"))?;
+        let mut snapshot = None;
+        self.read_published_with(
+            graphs,
+            deadline,
+            |read| {
+                snapshot = Some(OwnerSnapshot::begin(path, read, allocation)?);
+                Ok(())
+            },
+            |_| Ok(()),
+        )?;
+        snapshot.ok_or_else(|| refused("owner snapshot was not captured"))
     }
 
     fn read_inner<T>(

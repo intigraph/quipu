@@ -326,6 +326,7 @@ impl Store {
         Self::ensure_store_identity(&conn)?;
         Self::ensure_log_epoch(&conn)?;
         conn.execute_batch(VECTORS_SQL)?;
+        crate::vector::migrate_cache_trigger(&conn)?;
         // Frozen packs re-attach on every open (deep freeze): read the
         // registry BEFORE attach_all so the caller's attachments and the
         // frozen ones verify as one composition. The table is read via a
@@ -590,6 +591,7 @@ impl Store {
             resolution_cache: Default::default(),
             search_config: SearchConfig::default(),
             rank_batch: Default::default(),
+            vector_ranking: Default::default(),
             #[cfg(not(target_arch = "wasm32"))]
             attest_gateway_max_lifetime_secs: crate::attest_gateway::DEFAULT_MAX_LIFETIME_SECS,
             #[cfg(not(target_arch = "wasm32"))]

@@ -1,21 +1,35 @@
 name: Publish release conformance
 
-# Privileged publication never runs in the reusable PR/merge-group gate.
+# Measure a published release, attach the report to it, and rebuild the docs.
+#
+# This is one run on purpose. release.yml starts it with GITHUB_TOKEN, and
+# GitHub starts no workflow_run workflow from a run that token created. While
+# publication waited on workflow_run it never ran, no release got a report, and
+# docs.yml held every public deployment.
+#
+# Write permissions stay here, outside the reusable workflow the PR and
+# merge-group gates call.
 on:
-  workflow_run:
-    workflows: [Conformance]
-    types: [completed]
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing release tag to measure and publish
+        required: true
+        type: string
 
 permissions:
   contents: read
 
 jobs:
+  measure:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/conformance.yml
+    with:
+      rederive: true
+      release_tag: ${{ inputs.release_tag }}
+
   publish:
-    if: >-
-      ${{ github.event.workflow_run.conclusion == 'success' &&
-          github.event.workflow_run.event == 'workflow_dispatch' &&
-          github.event.workflow_run.head_branch == github.event.repository.default_branch &&
-          github.event.workflow_run.head_repository.full_name == github.repository }}
+    needs: measure
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -26,16 +40,16 @@ jobs:
         with:
           name: release-conformance-report
           path: report
-          run-id: ${{ github.event.workflow_run.id }}
-          github-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Verify release/source binding, publish report, and rebuild docs
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
+          REQUESTED_TAG: ${{ inputs.release_tag }}
         run: |
           set -euo pipefail
           (cd report && sha256sum -c conformance-report.tar.gz.sha256)
           TAG=$(python3 -c 'import tarfile,json; t=tarfile.open("report/conformance-report.tar.gz"); print(json.load(t.extractfile("./provenance.json"))["release_tag"])')
+          test "$TAG" = "$REQUESTED_TAG"
           python3 scripts/stage-conformance-release.py report/conformance-report.tar.gz /tmp/verified-report --tag "$TAG"
           EXPECTED_REVISION=$(python3 -c 'import json; print(json.load(open("/tmp/verified-report/provenance.json"))["revision"])')
           REF=$(python3 -c 'import sys,urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=""))' "$TAG")

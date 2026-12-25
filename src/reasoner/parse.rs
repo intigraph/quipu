@@ -63,6 +63,31 @@ impl RuleSet {
 /// Without a non-empty prefix, only fully qualified predicates and IRI terms
 /// are accepted. The parser never selects a namespace for its caller.
 pub fn parse_rules(turtle: &str, fallback_prefix: Option<&str>) -> Result<RuleSet> {
+    let (default_prefix, parsed) = parse_each_rule(turtle, fallback_prefix)?;
+    let rules = parsed
+        .into_iter()
+        .map(|parsed| parsed.rule)
+        .collect::<Result<Vec<_>>>()?;
+    Ok(RuleSet {
+        rules,
+        default_prefix,
+    })
+}
+
+/// One `rule:Rule` resource, parsed or not.
+pub(super) struct ParsedRule {
+    pub(super) id: String,
+    /// The head predicate, when at least the head could be read.
+    pub(super) head: Option<String>,
+    pub(super) rule: Result<Rule>,
+}
+
+/// Parse every rule on its own, in subject order, and the default prefix.
+/// Fails as a whole only when the document is not Turtle.
+pub(super) fn parse_each_rule(
+    turtle: &str,
+    fallback_prefix: Option<&str>,
+) -> Result<(String, Vec<ParsedRule>)> {
     // Collect all triples into a subject-indexed property map so we can
     // assemble each rule without assuming a specific triple order.
     let mut by_subject: BTreeMap<String, Properties> = BTreeMap::new();
@@ -93,67 +118,67 @@ pub fn parse_rules(turtle: &str, fallback_prefix: Option<&str>) -> Result<RuleSe
         .unwrap_or_default();
 
     // Second pass: materialise rule resources.
-    let mut rules = Vec::new();
-    for (subject_iri, props) in &by_subject {
-        if !props.has_type(RULE_TYPE) {
-            continue;
-        }
-
-        let id = props
-            .first_str(RULE_ID)
-            .map_or_else(|| subject_iri.clone(), str::to_string);
-
-        let head_src =
-            props
+    let rules = by_subject
+        .iter()
+        .filter(|(_, props)| props.has_type(RULE_TYPE))
+        .map(|(subject_iri, props)| {
+            let id = props
+                .first_str(RULE_ID)
+                .map_or_else(|| subject_iri.clone(), str::to_string);
+            let prefix = props.first_str(RULE_PREFIX).unwrap_or(&default_prefix);
+            let head = props
                 .first_str(RULE_HEAD)
-                .ok_or_else(|| ReasonerError::MissingProperty {
-                    id: id.clone(),
-                    property: "rule:head",
-                })?;
-        let body_src =
-            props
-                .first_str(RULE_BODY)
-                .ok_or_else(|| ReasonerError::MissingProperty {
-                    id: id.clone(),
-                    property: "rule:body",
-                })?;
-        let rule_prefix = props
-            .first_str(RULE_PREFIX)
-            .map_or_else(|| default_prefix.clone(), str::to_string);
-
-        let head = parse_atom(head_src, &rule_prefix).map_err(|m| ReasonerError::BadSyntax {
-            id: id.clone(),
-            location: "rule:head",
-            message: m,
-        })?;
-        let body = parse_body(body_src, &rule_prefix).map_err(|m| ReasonerError::BadSyntax {
-            id: id.clone(),
-            location: "rule:body",
-            message: m,
-        })?;
-
-        let rule = Rule { id, head, body };
-
-        // Range-restriction check: every head variable must appear in a
-        // positive body atom. This is the classic safety condition for
-        // Datalog and rules out free variables in the head.
-        let body_vars = rule.body_vars();
-        for v in rule.head_vars() {
-            if !body_vars.contains(&v) {
-                return Err(ReasonerError::UnboundHeadVariable {
-                    id: rule.id.clone(),
-                    variable: v.to_string(),
-                });
+                .and_then(|src| parse_atom(src, prefix).ok())
+                .map(|atom| atom.predicate);
+            ParsedRule {
+                rule: parse_rule(&id, props, prefix),
+                id,
+                head,
             }
+        })
+        .collect();
+    Ok((default_prefix, rules))
+}
+
+fn parse_rule(id: &str, props: &Properties, prefix: &str) -> Result<Rule> {
+    let source = |iri: &str, property: &'static str| {
+        props
+            .first_str(iri)
+            .ok_or_else(|| ReasonerError::MissingProperty {
+                id: id.to_string(),
+                property,
+            })
+    };
+    let bad_syntax = |location: &'static str| {
+        move |message: String| ReasonerError::BadSyntax {
+            id: id.to_string(),
+            location,
+            message,
         }
+    };
+    let head_src = source(RULE_HEAD, "rule:head")?;
+    let body_src = source(RULE_BODY, "rule:body")?;
+    let rule = Rule {
+        id: id.to_string(),
+        head: parse_atom(head_src, prefix).map_err(bad_syntax("rule:head"))?,
+        body: parse_body(body_src, prefix).map_err(bad_syntax("rule:body"))?,
+    };
 
-        rules.push(rule);
+    // Range-restriction check: every head variable must appear in a
+    // positive body atom. This is the classic safety condition for
+    // Datalog and rules out free variables in the head.
+    let body_vars = rule.body_vars();
+    if let Some(v) = rule
+        .head_vars()
+        .into_iter()
+        .find(|v| !body_vars.contains(v))
+    {
+        return Err(ReasonerError::UnboundHeadVariable {
+            id: rule.id.clone(),
+            variable: v.to_string(),
+        });
     }
-
-    Ok(RuleSet {
-        rules,
-        default_prefix,
-    })
+    Ok(rule)
 }
 
 // ── Turtle subject/property bookkeeping ────────────────────────
@@ -272,6 +297,9 @@ pub(crate) fn parse_term(token: &str, prefix: &str) -> std::result::Result<Term,
         if name.is_empty() {
             return Err("variable name missing after `?`".into());
         }
+        if !is_plain(name) {
+            return Err(format!("{token:?} is not a valid variable"));
+        }
         return Ok(Term::Var(name.to_string()));
     }
     if token.starts_with('<') && token.ends_with('>') && token.len() >= 2 {
@@ -280,11 +308,27 @@ pub(crate) fn parse_term(token: &str, prefix: &str) -> std::result::Result<Term,
     if token.starts_with('"') && token.ends_with('"') && token.len() >= 2 {
         return Ok(Term::Str(token[1..token.len() - 1].to_string()));
     }
+    if token.contains('(') {
+        return Err(format!(
+            "{token:?} is a function call; functions and aggregates are not supported in a rule"
+        ));
+    }
+    if !is_plain(token) {
+        return Err(format!(
+            "{token:?} is not a ?variable, an <IRI> or a bare name"
+        ));
+    }
     // Bare identifiers need an explicitly selected namespace, like predicates.
     if prefix.is_empty() {
         return Err("unqualified IRI term requires an explicit prefix".into());
     }
     Ok(Term::Iri(format!("{prefix}{token}")))
+}
+
+/// May this be a variable or bare name? Anything else that got here is a
+/// missing comma, bracket or quote, and would name a term nobody wrote.
+fn is_plain(name: &str) -> bool {
+    !name.contains(|c: char| c.is_whitespace() || "()<>\"?,".contains(c))
 }
 
 /// Expand a bare predicate name against a prefix, or leave an explicit IRI
@@ -293,6 +337,8 @@ fn resolve_iri(name: &str, prefix: &str) -> std::result::Result<String, String> 
     let name = name.trim();
     if name.starts_with('<') && name.ends_with('>') && name.len() >= 2 {
         Ok(name[1..name.len() - 1].to_string())
+    } else if !is_plain(name) {
+        Err(format!("{name:?} is not a predicate name or an <IRI>"))
     } else if prefix.is_empty() {
         Err("unqualified predicate requires an explicit prefix".into())
     } else {

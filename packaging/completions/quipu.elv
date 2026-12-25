@@ -153,6 +153,7 @@ set edit:completion:arg-completer[quipu] = {|@words|
         }
         &'quipu;store;restore'= {
             cand --db 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)'
+            cand --independent-recovery 'Accept a non-exclusive copy of an enforced store'
             cand -h 'Print help'
             cand --help 'Print help'
         }

@@ -133,6 +133,7 @@ stops being read.
 | `search.max_search_shards` | `16` | Maximum concurrent graph readers per search handle, in 1..64. Slots refill as searches finish within the shared deadline. |
 | `search.compact_vectors` | `false` | Scan a compact `vectors_current` mirror of the current embeddings for current-only semantic search. SQLite only. When on, startup installs the mirror and its triggers in one backfill transaction; about 2 KiB more per current vector and a second blob write per embedding. Turn it off to read `vectors` again at once. See [Vector Search](../architecture/vector-search.md#compact-current-vector-mirror). |
 | `search.shared_vector_copy` | `true` | Share current vector data in process memory; `false` restores SQLite scans, including the compact mirror when enabled. About 730 MB of vector data at 477k rows × 384 dimensions, plus identities and norms, per database per process. |
+| `search.startup_warm_wait_ms` | `5000` | Longest the server delays its listener, in milliseconds, while the shared vector copy loads. The load continues if the wait runs out; `0` loads it without waiting. See [Loading before serving](../architecture/vector-search.md#loading-before-serving). |
 | `search.max_limit` | `1000` | Hard cap on requested result limits |
 | `search.max_sparql_rows` | `10000` | Cap on SPARQL result rows |
 | `search.query_timeout_ms` | `30000` | SPARQL evaluation deadline |
@@ -739,8 +740,10 @@ Some settings depend on build features or other options. For example,
 build. It does not flag `server.enabled` or check spelling.
 
 The server ignores many unknown keys, but rejects misplaced or misspelled
-scoped-read settings that resemble the protected profile. Put that profile
-under [`[quipu.server.scoped_reads]`](../reference/scoped-reads.md).
+scoped settings that resemble a protected profile. Put the read profile
+under [`[quipu.server.scoped_reads]`](../reference/scoped-reads.md) and the
+replication profile under
+[`[quipu.server.scoped_replication]`](../reference/rest-api.md#graph-scoped-replication).
 
 ## Priority Order
 
@@ -903,6 +906,8 @@ upstream_store_id = "<the source's store_id>"
 upstream_key = "<the source's stream key, ed25519 public key in hex>"
 graphs = ["urn:graph:board"]
 context_graphs = []
+# Default true. Set false to copy facts without the source's shape history:
+# request_shapes = false
 ```
 
 To follow in the foreground without serving HTTP, use the configured relay
@@ -952,6 +957,11 @@ signed challenge response yields a nonzero exit. The local store is retained.
   `upstream_credential_file`. Keep writer credentials off the relay host.
   Revoke grants on the source to stop delivery on an open stream. Provisioning
   and activation still require operator approval.
+- A graph-scoped source refuses the relay's default request for its store-wide
+  shape history with HTTP 403. Set `request_shapes = false` to copy only the
+  granted facts. The relay then reports its shapes revision as `unknown`, and
+  [reads that require a revision](../reference/rest-api.md#scoped-relay-reads)
+  are refused.
 
 - It accepts writes only from its upstream stream. Every write endpoint except
   `/replicate/*` answers 503 with `reason: relay`. Like a replica, it runs no

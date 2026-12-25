@@ -141,6 +141,55 @@ fn member_scan_still_applies_keep_and_falls_back_for_a_large_scope() {
     assert_eq!(rows, 40, "a whole-store scope is one sequential scan");
 }
 
+/// A plane reads its own rows until the request has a ranking of every vector,
+/// then walks that ranking. Both give the full scan's answer.
+#[test]
+fn members_walk_a_finished_ranking_instead_of_reading_their_rows() {
+    use crate::snapshot_pin::SnapshotPin;
+    use crate::vector::shared_ranking::SharedRanking;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("members.db");
+    let path = path.to_str().unwrap();
+    let mut all = Vec::new();
+    let writer = Store::open(path).unwrap();
+    for n in 0..200 {
+        let id = writer.intern(&format!("urn:member:{n}")).unwrap();
+        // Ties: only every fifth vector is distinct.
+        writer
+            .embed_entity(id, "m", &vector(n % 5), "2026-01-01")
+            .unwrap();
+        all.push(id);
+    }
+    writer.ensure_compact_vectors().unwrap();
+    let members: HashSet<i64> = all.iter().step_by(9).copied().collect();
+    let query = vector(2);
+    for compact in [false, true] {
+        let mut reader = Store::open_read_only(path).unwrap();
+        reader.search_config_mut().compact_vectors = compact;
+        let _snapshot = reader.conn.unchecked_transaction().unwrap();
+        reader.vector_count().unwrap();
+        let search = || {
+            scored(|| {
+                reader
+                    .vector_search_among(&query, 12, None, &members, &mut |id| Ok(id % 2 == 0))
+                    .unwrap()
+            })
+        };
+        let want = reader
+            .vector_search_where(&query, 12, None, &mut |id| {
+                Ok(members.contains(&id) && id % 2 == 0)
+            })
+            .unwrap();
+        let shared = SharedRanking::new(SnapshotPin::start(path).unwrap());
+        let _attached = shared.attach(&reader).unwrap();
+        let (own, rows) = search();
+        assert_eq!((ids(&own), rows), (ids(&want), members.len()));
+        reader.vector_ranking(&query, None).unwrap();
+        let (walked, rows) = search();
+        assert_eq!((ids(&walked), rows), (ids(&want), 0));
+    }
+}
+
 #[test]
 fn owner_planning_uses_the_current_index_even_without_statistics() {
     let (store, _) = store(40);

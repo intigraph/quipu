@@ -9,7 +9,7 @@ Not yet on PyPI. Build and install a wheel from this directory:
 
 ```bash
 python3 ../../scripts/sync-python-binding.py   # after a core version bump
-pip install maturin && maturin build --release && pip install target/wheels/quipu_kg-*.whl
+pip install maturin==1.17.0 && maturin build --release && pip install target/wheels/quipu_kg-*.whl
 ```
 
 The wheel's version is the core crate's. release-plz bumps only the root

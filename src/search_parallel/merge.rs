@@ -1,5 +1,6 @@
 //! Rank fusion across graph shards; raw scores remain evidence, not cosines.
 use super::*;
+use crate::mcp::tools::search_fusion::exact_name;
 
 mod pool;
 
@@ -139,17 +140,24 @@ pub(super) fn responses(
         };
         pool::fuse(&mut hits, input, k, alpha, shared_index);
     }
+    // Each shard marked the rows for nodes that the query names. Keep those in
+    // front of every graph's other rows, in the usual order among themselves.
     hits.sort_by(|(ai, a), (bi, b)| {
-        b.rrf
-            .total_cmp(&a.rrf)
+        exact_name::tier(&a.row)
+            .cmp(&exact_name::tier(&b.row))
+            .then_with(|| b.rrf.total_cmp(&a.rrf))
             .then_with(|| a.ranks.cmp(&b.ranks))
             .then_with(|| ai.cmp(bi))
     });
+    exact_name::lift(hits.iter_mut().map(|(_, hit)| &mut hit.rrf));
     let truncated =
         shard_truncated || hits.len() > store.search_config().clamp_limit(input["limit"].as_u64());
     hits.truncate(store.search_config().clamp_limit(input["limit"].as_u64()));
     let prefixes = (input["verbose"] != true)
-        .then(|| crate::compact::PrefixMap::from_store(store))
+        .then(|| {
+            let _load = crate::search_trace::phase(crate::search_trace::Phase::PrefixLoad);
+            crate::compact::PrefixMap::from_store(store)
+        })
         .transpose()?;
     let rows: Vec<_> = hits
         .into_iter()

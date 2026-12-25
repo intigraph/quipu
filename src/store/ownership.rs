@@ -1,4 +1,6 @@
 //! Explicit disk-store ownership. A copy is inspectable, never silently adopted.
+#[path = "ownership_restore.rs"]
+mod restore;
 #[cfg(unix)]
 #[path = "ownership_transfer.rs"]
 pub(super) mod transfer;
@@ -457,26 +459,5 @@ impl Store {
         store.conn.execute("UPDATE ownership_enforcement SET phase='ready' WHERE id=1 AND phase='pending' AND adopted_epoch=?1", [&epoch])?;
         store.require_ownership()?;
         Ok(epoch)
-    }
-
-    /// Restore a consistent SQLite snapshot to a new destination, then adopt it.
-    /// Existing destinations are refused; the source is never modified.
-    pub fn restore(source: &str, destination: &str) -> Result<String> {
-        let conn = rusqlite::Connection::open_with_flags(
-            source,
-            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
-        )?;
-        super::ownership_startup::require_unenrolled(&conn)?;
-        let target = Path::new(destination);
-        let reserved = fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(target)
-            .map_err(failure)?;
-        drop(reserved);
-        (|| {
-            conn.execute("VACUUM INTO ?1", [destination])?;
-            Self::bind_snapshot(destination)
-        })()
     }
 }

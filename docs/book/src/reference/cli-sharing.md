@@ -1061,6 +1061,12 @@ and adopts it without retiring the original. Restore provides no exclusive
 handoff and refuses to overwrite an existing destination. It is distinct
 from reconstruction-pack `quipu restore` above.
 
+A snapshot of an `ENFORCED` store refuses by default, before the destination
+is created, because its original owner may still be writing under the same
+`store_id`. For deliberate disaster recovery, stop that writer and pass
+`--independent-recovery`. The receipt reports `"exclusive": false` and the
+shared `store_id`. The flag does not lift any other refusal.
+
 These are operator actions, never automatic server startup repairs. Source
 installation does not authorize production adoption. See the
 ownership and failure contract in `docs/design/store-ownership.md` for partial

@@ -302,6 +302,11 @@ not limit which graphs an otherwise authorized read can see. Use a distinct
 token and keep `auth_token` configured to prevent anonymous writes.
 Use `read_auth = "bearer"` to protect ordinary reads from anonymous access.
 
+Upgrade the server before adding `read_only` entries. Release 0.19.27 rejects a
+registry that contains one. With `read_auth = "bearer"` it refuses to start.
+With `read_auth` unset it starts with a warning and activates no named
+credential from the file, including ordinary writers.
+
 To revoke a reader, atomically replace the registry without its entry.
 Central composed queries check the current registry before execution and
 again before releasing results. Restart the server to replace the startup
@@ -570,15 +575,26 @@ unknown or expired bound, incomplete bootstrap or a stopped applier returns
 503 with a reason. Rebuild a relay whose stored subscription is missing or
 differs from the configured source, key or graphs before restarting it.
 
-Relays request `X-Quipu-Shapes: v1` on the stream and have no opt-out: a
-relay that cannot verify shapes never answers as current. For graph-scoped
+By default a relay requests `X-Quipu-Shapes: v1` on the stream, and one that
+cannot verify shapes never answers as current. For graph-scoped
 credentials the source refuses this request unless
 the server starts with `QUIPU_SCOPED_REPLICATION_ALLOW_SHAPES=true`. Enable this
 only if **every** admitted follower may read the entire store's shape history,
 including closed versions. Graph grants still apply to all fact data.
 
+To follow a graph-scoped source without that grant, set `request_shapes = false`
+under `[quipu.server.relay]`. The relay then omits the header and copies facts
+only, both when serving and in a finite run. It never claims shape coverage:
+`X-Quipu-Shapes-Revision` is `unknown`, `shapes_revision` on readiness is `null`,
+and any read with `X-Quipu-Require-Shapes-Revision` returns 409
+`shapes_revision_mismatch`. A follower that requests shapes from this relay gets
+no coverage. Reads need signed coverage of every applied fact, otherwise they
+return 503 `coverage_unknown`. The setting widens no grant: the source still
+refuses every graph outside it.
+
 Upgrade the source before every pinned relay, including relays using
-full-store credentials. Only scoped credentials need the grant. To revoke
+full-store credentials, unless the relay sets `request_shapes = false`. Only
+scoped credentials that request shapes need the grant. To revoke
 it, unset the variable, restart the source and verify that a scoped stream
 request with `X-Quipu-Shapes: v1` returns 403.
 A `[quipu.server.replica]` hot standby fed by
@@ -748,7 +764,8 @@ plain curl without a signed envelope cannot produce the authenticated result.
 
 ### `GET /stats`
 
-Store statistics, and the store id that signed writes bind to (quipu-write-v2).
+Store statistics, and the store id that signed writes bind to
+([`quipu-write-v2`](../concepts/security-and-access.md#what-a-signed-write-contains)).
 
 ```bash
 curl localhost:3030/stats
@@ -2110,15 +2127,50 @@ curl -s localhost:3030/shapes -X POST \
   -d '{"action": "remove", "name": "person"}'
 ```
 
-Rule Turtle (`a rule:Rule` subjects) may be stored alongside SHACL shapes. In a
-server built with the `reactive-reasoner` feature (part of `full`) and running a
-reactive reasoner, a successful load or remove also **hot-reloads the reasoner's
-ruleset** — rules take effect on the next write, no restart (before 2026-08-27
-the ruleset was a startup snapshot). The reload reparses the combined stored
-shapes; if they fail to parse, the request still succeeds (the shapes are
-committed), the reasoner keeps its previous ruleset, and the server logs
-`reactive reasoner NOT reloaded`. A 200 is therefore not proof that new rules
-are live.
+Rule Turtle (`a rule:Rule` subjects) may be stored alongside SHACL shapes.
+
+**A load is checked before it is stored.** A set with a rule the reasoner cannot
+run (a syntax error, a string constant, an atom without exactly two arguments,
+unsafe negation, or a negation cycle, alone or with the rules already stored)
+returns 400 with every fault by rule id, and the stored sets stay as they were.
+A set that was already bad does not block another one.
+
+**A load or remove takes effect at once**, in a server built with the
+`reactive-reasoner` feature (part of `full`) that is not a follower. The next
+write derives under the new rules, and the facts already stored are settled
+before the answer is sent:
+
+- a new or changed rule derives from the existing facts, in every graph that
+  holds a premise of it;
+- a removed rule's derivations are withdrawn. A fact that another rule or OWL
+  also derived stays;
+- rules that read either are evaluated again.
+
+An answer that involves rules has a `rules` object:
+
+```json
+{"action": "loaded", "name": "infra",
+ "rules": {"live": 3, "asserted": 120, "retracted": 0,
+           "rejected": [], "unfinished": []}}
+```
+
+`rejected` names each stored rule that is not live, with its error. Only a rule
+stored before loads were checked, or brought by a route that does not check, can
+be there. The server also names it in its log at startup and after each load; it
+does not stop the other rules. `unfinished` names each graph whose derivations
+are incomplete, with the reason. If the rules could not be put in force at all,
+`rules` holds only `error`.
+
+Other writers are not blocked while a large rule is settled: rules are
+evaluated on a read connection, and the result is written at most 1,000 facts
+at a time. Until a graph is complete, its companion graph carries
+`<http://quipu.local/graph#derivationPending> "<rule id>"`, and a query with
+`entailment` reports `worstLagSeconds: null` and the `pendingRules` of that
+graph. A restart finishes an interrupted settlement, and so does
+`POST /reason` for its graph.
+
+An accepted shape proposal (`POST /proposal/accept`) is checked and settled in
+the same way.
 
 ### `POST /reason`
 
@@ -2139,10 +2191,17 @@ Body fields, all optional: `rules` (inline rule Turtle; absent, the stored
 combined shapes are used), `prefix` (default IRI prefix for unqualified
 predicate names; defaults to the store's `base_ns`), `graph` (a named-graph IRI
 for premises, default ROOT, with results in its companion), `timestamp`
-(valid-from for derived facts; defaults to now). The request fails with an
-error when there are no rules (none inline and none stored), when the rules fail
-to parse or contain no `a rule:Rule` subject, or when `graph` names an unknown
-graph.
+(valid-from for derived facts; defaults to now).
+
+A rule that cannot run does not stop the others. The response lists it in
+`rejected` with its error, together with any rule that negates what it should
+have derived. The request fails with an error when no rule is left to run, when
+the rules are not valid Turtle, or when `graph` names an unknown graph.
+
+`withdraw`, sent alone, takes a list of ids of rules that are **no longer
+stored** and withdraws what they derived from every graph. Use it for rules that
+were run inline, or removed before removal did this by itself. An id that is
+still stored is refused.
 
 ```bash
 # Evaluate the rules already loaded via /shapes, against ROOT
@@ -2159,7 +2218,12 @@ curl -s localhost:3030/reason -X POST \
   }'
 # With one matching premise and no prior derivation
 # {"rules":1,"strata_run":1,"asserted":1,"retracted":0,
-#  "per_rule":[{"rule":"R1","asserted":1}]}
+#  "per_rule":[{"rule":"R1","asserted":1}],"rejected":[]}
+
+# Withdraw what that inline rule derived
+curl -s localhost:3030/reason -X POST \
+  -H "Content-Type: application/json" -d '{"withdraw": ["R1"]}'
+# {"asserted":0,"retracted":1,"unfinished":[]}
 ```
 
 The Turtle declaration binds `rule:` for the rule document. The JSON `prefix`
@@ -2517,6 +2581,8 @@ partial response containing only failed shards. Automatic keyword fallback
 retains `search_mode` and `mode_reason = "no_embedding_provider"` when shared by
 all responding shards. Lexical-only responses retain their lexical retrieval
 contract and degraded status; unindexed literal fallback uses `ranking = "lexical"`.
+When a graph is skipped, `retrieval.status` is `partial` instead. Native MCP
+returns the healthy lexical rows with that status and the same shard coverage.
 Per-shard retrieval details remain in coverage and hit provenance.
 
 With `explain: true`, each coverage entry also includes `phase_ms`: completed
@@ -2569,7 +2635,7 @@ Hybrid is enabled by default: `[quipu.search] hybrid = true`, `mode = "auto"`,
 `alpha = 0.5`, `fusion = "rrf"` and `rrf_k = 60`. Intermediate weights need a ready
 keyword index and a query vector or provider. Request `mode: "hybrid"`, `alpha` in `[0,1]`,
 `fusion: "weighted" | "rrf"`, and positive `rrf_k`, or let `auto` choose it.
-Alpha is the semantic contribution: `alpha: 1` returns the existing semantic
+Alpha is the semantic contribution: `alpha: 1` returns the semantic
 response exactly, without accessing the lexical index; `alpha: 0` returns the
 keyword response exactly, without embedding. Omitted mode and parameters use
 the server search configuration; the default mode is `auto`.
@@ -2626,6 +2692,49 @@ This outer RRF applies even when local candidate selection uses weighted fusion.
 Ties favor the better semantic rank, then keyword rank, then entity IRI and graph.
 One responding graph retains its local order. The shard's original score stays
 in `evidence_score` and `provenance`.
+
+#### Exact names
+
+A query that is the exact name of a node returns that node first. Ranking alone
+does not ensure this: BM25 and cosine favor text that repeats the word, so a
+long document about a host can outrank the host.
+
+A query names a node when one of these is equal to the node's `rdfs:label` or
+`skos:prefLabel`, or to the last part of its IRI (after the last `/`, `#` or `:`):
+
+- the whole query;
+- the query without one type word at its start or end. The type words are
+  `host`, `service`, `server` and `repository`, so `alpha host` finds `alpha`.
+
+Upper and lower case and extra spaces do not matter. The type word is not
+compared with the node's type. Nodes named by the whole query come before nodes
+named without the type word. Several nodes with the same name keep their usual
+order among themselves, and all other rows keep theirs.
+
+A row placed by this rule has `exact_name`: `"query"` or
+`"query_without_type_word"`. If ranking did not return the node, its row is
+added and the last row can fall outside `limit`. Its `similarity` is the real
+cosine, or `null` when the node has no vector. A pure semantic response does not
+add a node that has no vector. Its `score` is raised to at least
+the best score below it, so rows stay in score order. A response to a query that
+names no node is the same as without the rule.
+
+The rule applies to `semantic`, `keyword`, `hybrid` and automatic text searches
+in every selected graph. It reads only names in the selected graphs, after
+exclusions, and obeys `valid_at`, `entity_type` and `group_ids`. It does not
+apply to anchored, structured or neighborhood search, or to requests with
+`fields` or `require_complete: true`.
+
+Names are found through the fact and keyword indexes, never by a scan. The fact
+index answers a plain label as typed and in lower, upper and capitalized form.
+The keyword index answers any other case, language-tagged labels and IRIs
+outside the base namespace. Semantic requests do not read the keyword index, so
+those forms are not found there. Each probe reads at most 1024 index entries.
+If more names than that start with the query, a match that only the keyword
+index can answer can be missed.
+
+Context admission still judges each row by its own evidence. A named row that
+is not sufficient does not withdraw context that the ranked rows earned.
 
 #### Keyword index
 
@@ -3129,6 +3238,11 @@ validates and escapes parameters by type. Omitting `graph` or sending
 To replace that default, supply one registered graph IRI, dataset IRI or
 `urn:quipu:graph:root` in `graph`. An invalid or unknown graph or a non-null
 `graphs`, `fork` or `include_kinds` selector returns HTTP 400 without fallback.
+
+On a [split server](central-composed-reads.md#named-queries-on-a-split-server),
+ROOT and local queries remain available. Queries that select routed graphs
+require central reads and a full reader credential. An unbounded `GRAPH ?g`
+returns HTTP 400 naming the affected query.
 
 The result includes `query`, resolved `sparql`, `columns`, `rows`, `count` and
 `truncated: false`. The response includes all evaluated rows, even when
@@ -3877,6 +3991,41 @@ holds are counted by `quipu_writer_lock_held_seconds_total` and
 `quipu_writer_lock_acquisitions_total{endpoint,client}`, which exclude
 acquisition wait, pooled reads and post-unlock work.
 
+Servers with the reactive reasoner time their post-commit observers on every
+write route, `/episode` included:
+
+- `quipu_reactive_reasoner_seconds` is a histogram of Datalog reasoner time;
+- `quipu_reactive_owl_seconds` is the same for reactive OWL materialization;
+- `quipu_reactive_rule_wakes_total{rule}` counts how often a write selected a
+  rule for re-evaluation;
+- `quipu_reactive_rule_skips_total{rule}` counts wakes that could derive
+  nothing: the head names an IRI the store has never seen, the rule has an
+  unsupported shape, or an earlier rule failed first;
+- `quipu_reactive_rule_failures_total{rule}` counts wakes that returned an error.
+
+Each observation covers one committed transaction, and a request can commit
+several. An observer's own writes notify the observers again; that time counts
+for the nested observer only, so the two histograms can be added. The histograms
+have no labels. The counters have `rule` only, with at most 64 values: a rule id
+that is not 1 to 64 letters, digits, `.`, `_` or `-` (for example an IRI, which
+is the default when `rule:id` is absent), and every id past the limit, count as
+`other`. Loaded rules export zeros before their first wake.
+
+This query is the number of writes in ten minutes whose reasoner time was above
+100 ms, and alerts when compared with `> 0`:
+
+```promql
+sum(increase(quipu_reactive_reasoner_seconds_count[10m]))
+  - sum(increase(quipu_reactive_reasoner_seconds_bucket{le="0.1"}[10m]))
+```
+
+The `write_observation_end`, `write_observation` and `update_observation` log
+lines carry the same split for their request in an `observers` object, keyed by
+`datalog` and `owl`: `elapsed_ms`, `asserted`, `retracted`, `rules_woken`,
+`rules_skipped` and `rules_failed`. A graph-routed update has no observers and
+no such field. `scripts/reactive-observer-log.py` reads a server log on stdin
+and prints percentiles for the `hooks` stage and for each observer.
+
 For write-side traffic, `quipu_http_agent_write_requests_total{client,agent,endpoint}`
 counts each completed or cancelled request to `/episode`, `/knot` or `/update`
 once, including failed requests. It counts requests, not committed mutations.
@@ -4186,11 +4335,15 @@ evidence for individual slow requests, not proof of a historical cause.
 ### UI assets (not documented individually)
 
 `GET /` and `GET /ui` serve the built-in web UI; `GET /quipu-components.js`,
-`GET /graph-canvas.js`, `GET /datalinks.js` and
-`GET /vendor/three.module.min.js` serve its static assets, vendored so the
-graph views render on an air-gapped deploy. The SPARQL Workbench's CodeMirror
-editor is the exception: it loads from cdnjs, and without it the Workbench falls
-back to a plain text box. These routes are part of the UI, not the API surface.
+`GET /graph-canvas.js`, `GET /datalinks.js`, `GET /vendor/three.module.min.js`,
+`GET /vendor/codemirror.js`, `GET /vendor/codemirror.css`,
+`GET /vendor/theme/0.16.0-0f96e5647cad/tokens.css` and
+`GET /vendor/theme/0.16.0-0f96e5647cad/theme.css` serve its static assets,
+vendored so the graph views, the SPARQL Workbench editor and the shared
+control-page theme render on an air-gapped deploy. The theme folder is the
+release pinned by `ui/theme.pin.json`, copied unchanged; a new pin is a new
+folder name. The page makes no request to another host. These routes are part
+of the UI, not the API surface.
 
 ## Export
 
@@ -4996,6 +5149,53 @@ then tails `/changes?since=<watermark_tx>` (design: `docs/design/as-of-share.md`
   never the last 1 GiB of free disk. These ceilings are fixed; no
   configuration key changes them.
 
+#### First copy from a graph-set owner
+
+With graph sets and central reads enabled, the same endpoint can cut one
+routed owner instead of the server's own store. Both features are off by
+default, and without them the request answers 503.
+
+```json
+{"graphs":["https://example.org/graph/hosts"],"context_graphs":[],
+ "owner_cut":true}
+```
+
+The response has the frames described above. All its facts come from one
+published cut of that owner. A change that the owner has applied but not
+published is not in the copy. The manifest names the cut, and the source always
+signs it. Build the `owner_cursor` for
+[`POST /replicate/stream`](#resuming-from-a-graph-set-owner) from it:
+
+| `owner_cursor` | Manifest field |
+|---|---|
+| `store_id` | `source.store_id` |
+| `log_epoch` | `source.log_epoch` |
+| `local_tx` | `watermark_tx` |
+
+Resume with the same `graphs` and `context_graphs`. The stream then starts at
+the first transaction after the copy.
+
+- `destination` works as above. `tx` and `expected_store_id` are refused with
+  422: the published head is the only cut, and the owner follows from the
+  graphs.
+- The access rules are those of the owner stream. Every scope and context graph
+  must belong to one routed owner and be authorized. A grant for one graph does
+  not open a sibling graph in the same file. Mixed owners, ROOT and frozen
+  graphs are refused with 400, relays with 403.
+- The source checks the grant, route, generation and log epoch again after the
+  read phase, before it sends anything. It checks the grant before each frame,
+  and all four again before the frame that completes the copy (`quipu.asof` or
+  `quipu.asof.commit`). After a restore, a changed assignment or a lost grant
+  the response is refused, or it ends without its commit frame. Discard an
+  incomplete copy and request a new one.
+- The ceilings, the spool quota and the single read phase are those of the
+  store cut. The time and WAL ceilings count from the moment the source pins
+  the owner's snapshot. The read phase also holds one of the configured concurrent central
+  reads, because it uses that read's reserved connection. With a concurrency of
+  1, other central reads wait or time out until it ends. The owner's own
+  readers and its writer stay free. 429 with `Retry-After` means that no
+  central read was free.
+
 ### `POST /replicate/stream`
 
 The scoped replication stream (design: `docs/design/local-sync-mode.md` §5). It carries, for one stream session, every change in its scope after the follower's cursor. The shared applier (`quipu::applier`) consumes it.
@@ -5039,10 +5239,10 @@ scope. Challenge the session as usual. A restore, changed assignment or lost
 grant closes the stream. Treat an unanswered challenge as unknown freshness.
 
 Use a consistent copy of this exact scope and context at one published
-owner transaction to start. This endpoint cannot create that first copy.
-Sending `"owner_cursor": null` returns 400 with that explanation. The legacy
-share and scalar cursor cannot establish an owner cut. Do not mix the two
-request forms. Stale epochs, negative or future transactions, mixed owners,
+owner transaction to start. [`POST /share/asof` with `owner_cut`](#first-copy-from-a-graph-set-owner)
+creates it. This endpoint does not: sending `"owner_cursor": null` returns 400
+with that explanation. A share of the server's own store and a scalar cursor
+cannot establish an owner cut. Do not mix the two request forms. Stale epochs, negative or future transactions, mixed owners,
 relays and shape history are refused.
 
 ### `POST /replicate/challenge`

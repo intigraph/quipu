@@ -12,6 +12,7 @@ use sha2::{Digest, Sha256};
 
 use super::{Operation, Outcome, Summary, classify};
 
+pub(crate) mod keyword;
 mod shards;
 pub use shards::{record_neighborhood, record_planned_shards};
 
@@ -81,6 +82,7 @@ pub struct Call {
     finished: AtomicBool,
     evidence: Mutex<Evidence>,
     terminal: OnceLock<Event>,
+    keyword_paths: std::sync::atomic::AtomicU8,
     /// Shard plan of the first parallel search in this call; 0 is unknown.
     neighborhood: std::sync::atomic::AtomicBool,
     planned_shards: std::sync::atomic::AtomicUsize,
@@ -179,6 +181,7 @@ impl Call {
             evidence: Mutex::new(Evidence::default()),
             terminal: OnceLock::new(),
             neighborhood: false.into(),
+            keyword_paths: 0.into(),
             planned_shards: std::sync::atomic::AtomicUsize::new(0),
         })
     }
@@ -283,6 +286,11 @@ impl Call {
         let _ = self.terminal.set(event.clone());
         Some(event)
     }
+}
+
+/// Identity of the logical call that owns this thread, if any.
+pub(crate) fn active_call_id() -> Option<String> {
+    ACTIVE.with(|slot| slot.borrow().as_ref().and_then(|(call, _)| call.id.clone()))
 }
 
 fn error_summary(error: &crate::Error) -> Summary {

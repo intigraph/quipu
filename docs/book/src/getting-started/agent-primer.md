@@ -18,4 +18,6 @@ This replaces the earlier `{primer: string, store: object}` output.
 unreadable or partial store degrades overall status while prime still exits 0;
 `ok` and `skipped` yield overall `ok`. Bad flags or sections exit 2.
 
-To register Quipu with a client, see [Agent Setup](agent-setup.md).
+To register Quipu with a client, see [Agent Setup](agent-setup.md). For who can
+read and write, and how writes are signed, see the
+[Security and access model](../concepts/security-and-access.md).

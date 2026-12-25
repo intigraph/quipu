@@ -1,5 +1,9 @@
 # Required session keys
 
+New to signed requests? Start with the
+[Security and access model](../concepts/security-and-access.md). This page is the
+operator detail for making signatures mandatory.
+
 The optional `[quipu.server]` setting below uses the existing protected session
 registry and request-attestation format. It is disabled by default for staged
 migration; adding this source does not enroll users or change a running server.

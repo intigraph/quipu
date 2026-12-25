@@ -144,6 +144,55 @@ shipping-project resamples. Keep this single project separate from
 development. Gather fresh projects and validate reader coverage before
 making any rollout decision.
 
+## Fixed-set paired trial
+
+`scripts/fixed_set_trial.py` checks a trial plan and scores paired outcomes
+offline. It accepts synthetic plans only. Scoring real outcomes needs a
+separately reviewed change. No trial has been run with it.
+
+This design answers a smaller question than the project-level trial. It says
+whether the candidate beat the baseline on one fixed query set. It cannot
+support a claim about other projects, the −2 percentage point gates or a
+decision to send traffic.
+
+```bash
+just search-eval test
+just search-eval fixed-set check plan.json
+just search-eval fixed-set score plan.json results.json --plan-sha256 <digest>
+```
+
+The decision rule is fixed in the code, and a plan that states another rule is
+refused:
+
+- The test is a one-sided exact McNemar test at alpha .05 over every
+  discordant pair. A discordant pair is a task where only one arm succeeded.
+- Fewer than 40 discordant pairs is `inconclusive`, whatever the split.
+- The power plan assumes the candidate wins 75% of discordant pairs. At 40
+  pairs it needs 26 wins, and the conditional power is 94.56%. That figure
+  does not predict how many discordant pairs will occur.
+- Ties are reported separately as both succeeded or both failed. They do not
+  enter the test.
+- There is one pass over the whole set. Missing, extra and repeated outcomes
+  are refused, so a run cannot stop early or be extended.
+
+`check` prints the plan digest. Record it before anyone sees an outcome,
+because `score` refuses any other plan. A plan names the tasks and their
+families, the query set digest, spent families, both arms with one shared
+budget, the scoring procedure digest and the controls.
+
+| Condition | Result |
+| --- | --- |
+| Fewer than 40 distinct task families | `check` reports infeasible and `score` refuses |
+| Two tasks share a family, or independence is unknown | Counts only, no p-value |
+| Scoring is not blind | Counts only, no p-value |
+| A task class lacks a control, a control failed or none tests abstention | Counts only, no p-value |
+| A spent family is in the set, or a control shares a family with it | Refused |
+
+The script checks what the plan declares. It cannot prove that families are
+independent, that assessors were blind or that the digest was recorded first.
+It also cannot see an earlier scoring run. The custodian's records must show
+those facts.
+
 ### Supported success versus warm per-call p95
 
 Each letter marks a measured arm. Compare only within a split.
@@ -180,3 +229,5 @@ separate strict buckets from legacy before estimating quantiles. Compare
 scope resolution, seed discovery, walk, scoped ranking, evidence admission
 and serialization on strict traffic separately from legacy phase timings.
 Neither vector means nor in-memory task timings estimate HTTP p95.
+The [matched window check](search-evaluation.md#matched-latency-windows) tests
+these matching rules on synthetic files only. The table above stays UNKNOWN.

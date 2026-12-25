@@ -50,38 +50,35 @@ class CargoConformanceTest(unittest.TestCase):
         release = (root / '.github/workflows/release.yml').read_text()
         conformance = (root / '.github/workflows/conformance.yml').read_text()
         publisher = (root / '.github/workflows/publish-conformance-release.yml').read_text()
-        self.assertIn('gh workflow run conformance.yml --ref main -f "release_tag=$TAG"', release)
+        self.assertIn('gh workflow run publish-conformance-release.yml --ref main -f "release_tag=$TAG"', release)
         self.assertIn('TAG: ${{ needs.artifacts.outputs.tag }}', release)
         self.assertNotRegex(conformance, r'(?m)^  release:')
         self.assertIn('ref: ${{ inputs.release_tag || github.sha }}', conformance)
         self.assertNotIn('contents: write', conformance)
-        self.assertIn('run-id: ${{ github.event.workflow_run.id }}', publisher)
-        self.assertIn("github.event.workflow_run.event == 'workflow_dispatch'", publisher)
+        # The report comes from this same run, never from another run's artifact.
+        self.assertNotIn('run-id:', publisher)
+        self.assertNotRegex(publisher, r'(?m)^  workflow_run:')
+        self.assertIn('test "$TAG" = "$REQUESTED_TAG"', publisher)
         self.assertIn('gh api "repos/$GH_REPO/commits/$REF"', publisher)
 
     def test_publisher_actual_condition_refuses_nondefault_branches(self):
         root = pathlib.Path(__file__).resolve().parents[2]
         source = (root / '.github/workflows/publish-conformance-release.yml').read_text()
-        folded = ' '.join(source.split('    if: >-\n', 1)[1].split('    runs-on:', 1)[0].split())
-        condition = folded.removeprefix('${{').removesuffix('}}').replace('&&', ' and ')
-        trusted = {'github.event.workflow_run.conclusion': 'success',
-                   'github.event.workflow_run.event': 'workflow_dispatch',
-                   'github.event.workflow_run.head_repository.full_name': 'intigraph/quipu',
-                   'github.event.workflow_run.head_branch': 'main',
-                   'github.event.repository.default_branch': 'main',
-                   'github.repository': 'intigraph/quipu'}
-        cases = [({}, True), ({'github.event.workflow_run.head_branch': 'feature-unreviewed'}, False),
-                 ({'github.event.workflow_run.head_repository.full_name': 'foreign/quipu'}, False),
-                 ({'github.event.workflow_run.event': 'pull_request'}, False),
-                 ({'github.event.workflow_run.conclusion': 'failure'}, False)]
-        for changes, expected in cases:
-            with self.subTest(changes=changes):
-                expression = condition
-                values = dict(trusted, **changes)
-                for key in sorted(values, key=len, reverse=True):
-                    expression = expression.replace(key, repr(values[key]))
-                # Evaluate the checked-in boolean condition, with fixture values
-                # quoted as literals and no builtins, rather than a second policy.
+        jobs = dict(re.findall(r'^  ([a-z_-]+):\n(.*?)(?=^  [a-z_-]+:\n|\Z)',
+                               source.split('\njobs:\n', 1)[1], re.M | re.S))
+        self.assertEqual(set(jobs), {'measure', 'publish'})
+        # Publication has no condition of its own: it needs the measurement, so
+        # a refused or failed measurement publishes nothing.
+        self.assertRegex(jobs['publish'], r'(?m)^    needs: measure$')
+        self.assertNotRegex(jobs['publish'], r'(?m)^    if:')
+        self.assertNotIn('write', jobs['measure'])
+        condition = re.search(r'(?m)^    if: (.+)$', jobs['measure']).group(1)
+        for ref, expected in (('refs/heads/main', True), ('refs/heads/feature-unreviewed', False),
+                              ('refs/heads/main-2', False), ('refs/tags/main', False)):
+            with self.subTest(ref=ref):
+                # Evaluate the checked-in boolean condition, with the fixture value
+                # quoted as a literal and no builtins, rather than a second policy.
+                expression = condition.replace('github.ref', repr(ref))
                 self.assertIs(eval(expression, {'__builtins__': {}}), expected)
 
 

@@ -70,7 +70,7 @@ cases.append(("safe reordered step", ci.replace(step, f"      - run: {command}\n
 needle = "  source-size:\n"
 assert needle in ci
 cases.append(("conditional combined job", ci.replace(needle, needle + "    if: false\n", 1), False))
-needle = "needs: [extended-features, build-full, wasm, source-size, load-test, query-perf, lint-markdown]"
+needle = "needs: [extended-features, build-full, wasm, source-size, load-test, query-perf, kani, lint-markdown]"
 assert needle in ci
 cases.append(("missing aggregate dependency", ci.replace(needle, needle.replace("source-size, ", ""), 1), False))
 for job in ("source-size", "extended-correctness"):

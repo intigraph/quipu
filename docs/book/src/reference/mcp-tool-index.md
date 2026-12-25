@@ -736,7 +736,7 @@ Execute a SPARQL SELECT query against the knowledge graph (supports time-travel 
 
 ## `quipu_reason`
 
-Run stored or inline Datalog rules to fixpoint and persist derivations. Omitted graph means ROOT; pass graph to scope premises. Derivations persist in that graph's reserved companion inferred graph, not alongside asserted facts.
+Run stored or inline Datalog rules to fixpoint and persist derivations. Omitted graph means ROOT; pass graph to scope premises. Derivations persist in that graph's reserved companion inferred graph, not alongside asserted facts. A rule that cannot run is listed in rejected and does not stop the others. To withdraw what a rule that is no longer stored derived, pass withdraw alone.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -744,6 +744,7 @@ Run stored or inline Datalog rules to fixpoint and persist derivations. Omitted 
 | `prefix` | string | no |  |
 | `rules` | string | no |  |
 | `timestamp` | string | no |  |
+| `withdraw` | array | no | Ids of rules that are no longer stored. Withdraws their derived facts from every graph; evaluates nothing else. |
 
 ## `quipu_reconcile`
 

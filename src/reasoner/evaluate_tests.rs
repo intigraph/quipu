@@ -813,11 +813,6 @@ ex:r a rule:Rule ; rule:id "UNSAFE" ;
 /// Narrowing is only safe if an unbound object still widens, so both arms are
 /// asserted here; testing the narrow arm alone would pass on a change that
 /// silently dropped facts a variable-object rule depends on.
-// Gated to the feature its subject lives behind: `World::load_graphs_rule_indices`
-// is `#[cfg(feature = "reactive-reasoner")]`, so without this the DEFAULT feature
-// set fails to compile the test module — which a feature-scoped `cargo test --lib`
-// run never reveals, because it only ever compiles the features it was given.
-#[cfg(feature = "reactive-reasoner")]
 #[test]
 fn a_bound_object_narrows_the_premise_load_and_a_variable_one_does_not() {
     use super::evaluate::World;
@@ -846,8 +841,7 @@ ex:r a rule:Rule ; rule:id "R" ;
         );
         let rs = parse_rules(&ttl, Some(PFX)).expect("rules parse");
         let world =
-            World::load_graphs_rule_indices(&store, &rs, &[crate::schema::ROOT_GRAPH], &[0])
-                .expect("world loads");
+            World::load(&store, &rs, &[crate::schema::ROOT_GRAPH], &[0]).expect("world loads");
         world
             .tuples
             .get(&format!("{PFX}type"))
@@ -1216,4 +1210,50 @@ ex:copy a rule:Rule ;
         "TODAY: a demotion source label does not stop another rule from \
          treating an unsupported companion triple as a premise"
     );
+}
+
+/// Two rules can derive one tuple. When the first loses its support, only its
+/// own claim closes: the second rule's derivation still stands.
+#[test]
+fn a_tuple_derived_by_two_rules_survives_until_both_lose_it() {
+    let ttl = format!(
+        r#"
+@prefix rule: <{RULE_NS}> .
+@prefix ex: <http://example.org/rules/> .
+
+ex:r1 a rule:Rule ; rule:id "R1" ;
+    rule:head "h(?x, ?y)" ; rule:body "p(?x, ?y)" .
+ex:r2 a rule:Rule ; rule:id "R2" ;
+    rule:head "h(?x, ?y)" ; rule:body "q(?x, ?y)" .
+"#
+    );
+    let rs = parse_rules(&ttl, Some(PFX)).unwrap();
+    let h = format!("{PFX}h");
+    // Rules write in id order, so lose each one's support in turn.
+    for (lost, kept) in [("p", "q"), ("q", "p")] {
+        let mut store = Store::open_in_memory().unwrap();
+        assert_triple(&mut store, "ex:a", &format!("{PFX}p"), "ex:b");
+        assert_triple(&mut store, "ex:a", &format!("{PFX}q"), "ex:b");
+        evaluate(&mut store, &rs, TS).unwrap();
+
+        let current = |store: &Store| {
+            count_derived(store, &h, "reasoner:R1") + count_derived(store, &h, "reasoner:R2")
+        };
+        assert_eq!(current(&store), 2);
+        for (predicate, remaining) in [(lost, 1), (kept, 0)] {
+            let datum = Datum {
+                entity: store.lookup("ex:a").unwrap().unwrap(),
+                attribute: store.lookup(&format!("{PFX}{predicate}")).unwrap().unwrap(),
+                value: Value::Ref(store.lookup("ex:b").unwrap().unwrap()),
+                valid_from: TS.to_string(),
+                valid_to: None,
+                op: Op::Retract,
+            };
+            store
+                .transact(&[datum], TS, Some("test"), Some("base"))
+                .unwrap();
+            evaluate(&mut store, &rs, TS).unwrap();
+            assert_eq!(current(&store), remaining, "after losing {predicate}");
+        }
+    }
 }

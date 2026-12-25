@@ -6472,7 +6472,7 @@ _qp() {
             return 0
             ;;
         qp__subcmd__store__subcmd__restore)
-            opts="-h --db --help"
+            opts="-h --db --independent-recovery --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0

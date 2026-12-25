@@ -109,6 +109,8 @@ mod numeric_value;
 pub mod onnx_embedder;
 #[cfg(feature = "onnx")]
 pub mod onnx_runtime;
+#[cfg(any(kani, test))]
+mod proof_set;
 /// Portable bootstrap manifest and signature verification, including WASM.
 #[path = "asof_share/manifest.rs"]
 pub mod replica_manifest;
@@ -268,6 +270,7 @@ pub mod share_review;
 pub mod share_scrub;
 pub mod share_transport;
 pub mod signing;
+mod snapshot_pin;
 pub mod sparql;
 pub mod sparql_structure;
 #[cfg(not(target_arch = "wasm32"))]

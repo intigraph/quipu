@@ -26,11 +26,12 @@ use tokio::sync::Semaphore;
 const KEY: &str = "QUIPU_READ_WORKER_KEY";
 const PARENT: &str = "QUIPU_READ_WORKER_PARENT";
 const HEADER: &str = "x-quipu-read-worker-key";
+const KEYWORD: &str = "x-quipu-read-worker-keyword";
 const SHARDS: &str = "x-quipu-read-worker-shards";
 const PID: &str = "x-quipu-read-worker-pid";
 const PEER: &str = "x-quipu-read-worker-peer";
 
-fn is_worker() -> bool {
+pub(crate) fn is_worker() -> bool {
     std::env::var_os(KEY).is_some()
 }
 
@@ -241,7 +242,12 @@ async fn proxy(State(routing): State<Arc<Routing>>, req: Request, next: Next) ->
         );
         return response;
     }
-    if !routed(req.uri().path(), req.method().as_str()) {
+    if req
+        .extensions()
+        .get::<super::protection::SplitAsk>()
+        .is_some()
+        || !routed(req.uri().path(), req.method().as_str())
+    {
         return next.run(req).await;
     }
     use crate::resolve_profile::{self, Phase};
@@ -334,6 +340,11 @@ async fn proxy(State(routing): State<Arc<Routing>>, req: Request, next: Next) ->
         }
         if let Some(snapshot) = response.header(crate::handle::resolution_cache::HEADER) {
             crate::handle::resolution_cache::receive(worker_pid, snapshot);
+        }
+        if let Some(call) = &search
+            && let Some(path) = response.header(KEYWORD)
+        {
+            call.receive_keyword_path(path);
         }
         // Only the selected worker can supply a plan. Keep the primary's
         // original start time and single terminal observation, even on errors.

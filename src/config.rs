@@ -183,6 +183,9 @@ pub struct SearchConfig {
     pub compact_vectors: bool,
     /// Keep a shared in-process copy of current vectors. Disable to scan SQLite.
     pub shared_vector_copy: bool,
+    /// Longest the server delays its listener, in milliseconds, for the shared
+    /// vector copy to load (default 5000). 0 loads it without waiting.
+    pub startup_warm_wait_ms: u64,
     /// Hybrid lexical/vector fusion. On by default; `auto` selects it for text
     /// queries with embeddings and a complete, enabled lexical index.
     pub hybrid: bool,
@@ -264,6 +267,7 @@ impl<'de> serde::Deserialize<'de> for SearchConfig {
             structured,
             compact_vectors,
             shared_vector_copy,
+            startup_warm_wait_ms,
             hybrid,
             mode,
             alpha,
@@ -770,6 +774,14 @@ pub struct RelayConfig {
     /// Context graphs the scope needs.
     #[serde(default)]
     pub context_graphs: Vec<String>,
+    /// Request the source's store-wide shape history (default: true). When
+    /// false the relay copies facts only and reports no shapes revision.
+    #[serde(default = "relay_request_shapes")]
+    pub request_shapes: bool,
+}
+
+fn relay_request_shapes() -> bool {
+    true
 }
 
 /// REST API server configuration.

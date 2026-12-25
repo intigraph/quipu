@@ -216,6 +216,9 @@ impl Store {
             hash: Sha256::new(),
             finished: false,
         };
+        // The decoder asks for one byte at a time; the checks stay in `reader`,
+        // and `end` below still drives it to its aggregate checksum.
+        let reader = std::io::BufReader::with_capacity(1024 * 1024, reader);
         let mut decoder = serde_json::Deserializer::from_reader(reader);
         let plan = Plan::deserialize(&mut decoder).map_err(refused)?;
         decoder.end().map_err(refused)?;

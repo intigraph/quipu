@@ -309,13 +309,18 @@ pub(super) fn source_boundary(
 
 pub(super) fn forward_member(
     store: &mut Store,
+    legacy: &Store,
     graph: &str,
     generation: i64,
-    at: &str,
-    facts: &[GraphFact],
+    record: &journal::Record,
+    prepared_tx: i64,
 ) -> Result<i64> {
+    let at = &record.ts;
+    let sealed = record.legacy_current_digest.as_deref().unwrap_or_default();
+    // Both checks compare the owner's whole member with the admission seal
+    // that the caller proved equal to the fenced legacy member.
     if let Some(tx) = boundary(store, graph, generation)? {
-        if current_digest(store, graph)? != facts_digest(store, graph, facts)? {
+        if current_digest(store, graph)? != sealed {
             return Err(refused(
                 "committed member crossing no longer equals the fenced cut",
             ));
@@ -324,8 +329,17 @@ pub(super) fn forward_member(
     }
     let (_, boundary) = store.ownership_transaction(|s| {
         s.with_member_migration(graph, generation, "set_forward", at, |s| {
-            replace_member(s, graph, at, facts)?;
-            if current_digest(s, graph)? != facts_digest(s, graph, facts)? {
+            let (old, new) = super::catchup::later_claims(legacy, s, graph, prepared_tx)?;
+            rewrite_changed(s, graph, at, &old, &new)?;
+            if current_digest(s, graph)? == sealed {
+                return Ok(());
+            }
+            // A legacy change without transaction coordinates (deleted rows):
+            // compare the complete members before refusing.
+            let old = s.export_routed_graph(graph)?;
+            let new = legacy.export_declared_set_member(graph)?;
+            rewrite_changed(s, graph, at, &old, &new)?;
+            if current_digest(s, graph)? != sealed {
                 return Err(refused("member catch-up equality failed"));
             }
             Ok(())
@@ -367,24 +381,32 @@ fn datum(store: &Store, f: &GraphFact, op: crate::Op) -> Result<crate::Datum> {
     })
 }
 
-fn replace_member(store: &mut Store, graph: &str, at: &str, facts: &[GraphFact]) -> Result<()> {
-    let old = store.export_routed_graph(graph)?;
-    if graph_multiset_sha256(graph, &old) == graph_multiset_sha256(graph, facts) {
+/// Copy only the changed claims. The caller still proves the whole member
+/// equal to the fenced cut, so a wrongly skipped claim refuses the crossing.
+fn rewrite_changed(
+    store: &mut Store,
+    graph: &str,
+    at: &str,
+    old: &[GraphFact],
+    new: &[GraphFact],
+) -> Result<()> {
+    let (retract, assert) = super::catchup::changed_claims(old, new);
+    if retract.is_empty() && assert.is_empty() {
         return Ok(());
     }
     let g = store
         .committed_graph_id(graph)?
         .ok_or_else(|| refused("missing prepared member"))?;
-    // Close current claims with normal retractions; retain every historical row.
-    let retracts = old
-        .iter()
+    // Close changed claims with normal retractions; keep every historical row.
+    let retracts = retract
+        .into_iter()
         .map(|f| datum(store, f, crate::Op::Retract))
         .collect::<Result<Vec<_>>>()?;
     if !retracts.is_empty() {
         store.transact_to_graph(&retracts, at, None, Some("set-forward"), g)?;
     }
     let mut groups: BTreeMap<Option<&str>, Vec<crate::Datum>> = BTreeMap::new();
-    for f in facts {
+    for f in assert {
         groups
             .entry(f.source.as_deref())
             .or_default()

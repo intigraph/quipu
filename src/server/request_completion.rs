@@ -212,6 +212,13 @@ impl Completion<'_> {
                 log[if hybrid { "hybrid_search" } else { "resolve" }] = serde_json::json!(report);
             }
         }
+        if self.endpoint == "/search" {
+            log["keyword_path"] = self
+                .search
+                .as_ref()
+                .map_or("unobserved", |c| c.keyword_path())
+                .into();
+        }
         log["response_bytes"] = self.response_bytes.into();
         log["completion_outcome"] = if cancelled { "cancelled" } else { "response" }.into();
         if let Some(snapshot) = timeline {

@@ -130,6 +130,11 @@ impl Relay {
             let position = applier.relay_position(store, &self.upstream_store_id);
             let bound = applier.freshness(self.now_ms()).staleness_bound_ms;
             let revision = applier.relay_shapes_revision(store)?;
+            let unproven = if self.upstream.requests_shapes() {
+                revision.is_none().then_some("shapes_revision_unknown")
+            } else {
+                (!applier.relay_facts_covered()).then_some("coverage_unknown")
+            };
             drop(applier);
             if self.failed.load(std::sync::atomic::Ordering::Acquire) || position.is_err() {
                 return Ok(Evidence::default().attach(unavailable("rebuild")));
@@ -138,8 +143,10 @@ impl Relay {
                 .ok()
                 .flatten()
                 .map_or((None, None), |(tx, t)| (Some(tx), t));
-            if cursor.is_some() && revision.is_none() {
-                return Ok(Evidence::default().attach(unavailable("shapes_revision_unknown")));
+            if cursor.is_some()
+                && let Some(reason) = unproven
+            {
+                return Ok(Evidence::default().attach(unavailable(reason)));
             }
             let evidence = Evidence {
                 revision,

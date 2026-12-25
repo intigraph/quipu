@@ -40,6 +40,8 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
   PYTHONS: "3.11 3.12 3.13 3.14"
+  # Same version as bindings/python/pyproject.toml (scripts/check-python-sdist.py).
+  MATURIN_VERSION: v1.17.0
 
 # Portable core-only PRs keep both Linux build/test paths. Packaging changes,
 # platform-sensitive code (including deleted cfgs), and uncertain diff evidence
@@ -112,6 +114,7 @@ jobs:
       # the result (maturin's platform audit).
       - uses: PyO3/maturin-action@v1
         with:
+          maturin-version: ${{ env.MATURIN_VERSION }}
           working-directory: bindings/python
           command: build
           args: --release --locked --out dist -i ${{ env.PYTHONS }}
@@ -142,6 +145,7 @@ jobs:
         run: python3 scripts/sync-python-binding.py
       - uses: PyO3/maturin-action@v1
         with:
+          maturin-version: ${{ env.MATURIN_VERSION }}
           working-directory: bindings/python
           command: sdist
           args: --out dist

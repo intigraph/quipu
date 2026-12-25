@@ -45,9 +45,11 @@ pub(super) fn apply_update_observed(
     } else {
         Default::default()
     };
-    let (result, profile) = store.observe_poststate(|store| {
-        store.with_legacy_update(&targets, |store| {
-            apply_locked(store, &plan, update, attribution, &mut times, None)
+    let ((result, profile), observers) = quipu::write_observation::observers::collect(|| {
+        store.observe_poststate(|store| {
+            store.with_legacy_update(&targets, |store| {
+                apply_locked(store, &plan, update, attribution, &mut times, None)
+            })
         })
     });
     // While the guard is still alive, as /query does, so `held` is the
@@ -97,6 +99,7 @@ pub(super) fn apply_update_observed(
             "conditional_prepare_ms": ms(profile.conditional_prepare.as_secs_f64()),
             "conditional_reject_ms": ms(profile.conditional_reject.as_secs_f64()),
             "conditional_emit_ms": ms(profile.conditional_emit.as_secs_f64()),
+            "observers": observers.to_json(),
         })
     );
     result

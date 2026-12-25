@@ -1,5 +1,8 @@
 [build-system]
-requires = ["maturin>=1.9,<2"]
+# Exact: a new maturin can change which files the source package carries. Bump it
+# with MATURIN_VERSION in .github/workflows/python-bindings.yml and the
+# python-sdist-inputs hook; scripts/check-python-sdist.py refuses a mismatch.
+requires = ["maturin==1.17.0"]
 build-backend = "maturin"
 
 [project]

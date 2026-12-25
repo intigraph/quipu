@@ -1,0 +1,53 @@
+{
+  "schema_version": "breaking-change/v1",
+  "id": "enforced-restore-explicit-recovery",
+  "title": "Restoring an enforced store needs an explicit recovery choice",
+  "status": "draft",
+  "source_ref": "https://github.com/intigraph/quipu/blob/main/docs/design/store-ownership.md",
+  "symptom": "`quipu store restore` and the library call `Store::restore` now refuse a snapshot of a store with enforced ownership. The command exits nonzero with a message naming --independent-recovery, and no destination is created. Before this change the restore succeeded and could leave two enforced writers sharing one store_id. Never-enforced (INACTIVE) snapshots still restore without the flag. `quipu restore` for full and text packs is unchanged. A successful `store restore` also prints a warning to stderr and adds `exclusive` (always false) and `store_id` to its JSON receipt.",
+  "affected": [
+    {
+      "tool": "quipu",
+      "versions": []
+    }
+  ],
+  "targets": [],
+  "detection": {
+    "operation": "enforced-snapshot-restore-refusal/v1",
+    "description": "Search backup, recovery and test automation for `store restore` and `Store::restore`. For each source snapshot, open a read-only copy and check whether its schema contains the ownership_enforcement table. `quipu store status` is not enough: a copied snapshot of an enforced store reports an ownership error, not ENFORCED. A caller is affected if the table exists. Also find callers that treat any stderr output as failure or reject unknown receipt fields. An unreadable snapshot or an uninspected caller is UNKNOWN."
+  },
+  "prerequisites": [
+    "The exact affected and target releases are unknown until a release ships this change; this draft cannot ship.",
+    "Callers outside the Quipu source tree have not been fully inventoried.",
+    "Identify the original owner of each snapshot and every later successor. A snapshot carries no record of a retirement that happened after it was taken."
+  ],
+  "correction": {
+    "operation": "explicit-independent-recovery/v1",
+    "steps": [
+      "Do not add --independent-recovery to automation as a fallback after a refusal. Each use is an operator decision about one snapshot.",
+      "If the original owner or a successor is healthy, keep using it and do not restore. To move a healthy enforced store on the same host, use the local transfer operation, which fences the source.",
+      "For disaster recovery, first confirm that the original owner and every successor of that store_id are stopped and will not restart as writers.",
+      "Then run `quipu store restore --independent-recovery <snapshot.db> --db <new-path>`, or call `Store::restore_independent`. The destination must not exist.",
+      "If the refusal reports an enrolled, retired, incomplete or malformed source, stop. The flag does not lift those refusals. Preserve the files for reconciliation.",
+      "Bootstrap followers again: the restored store has a new log epoch."
+    ],
+    "packet_ref": null,
+    "packet_sha256": null
+  },
+  "validation": [
+    "Without the flag, restoring an enforced snapshot exits nonzero and creates no destination or sidecar file.",
+    "With the flag, the receipt reports `exclusive: false` and the source store_id, and the log epoch is new.",
+    "Exactly one intended writer of that store_id is running. Quipu does not check this; the receipt is not evidence of exclusivity.",
+    "Restoring a never-enforced snapshot still succeeds without the flag."
+  ],
+  "rollback": {
+    "before_new_writes": "Return to the prior release. Restores of enforced snapshots then succeed without a warning again, so keep the manual check that no other writer is active. No stored data or schema changes in either direction.",
+    "after_new_writes": "Rolling back Quipu does not undo a restore, stop a second writer or merge diverged histories. Stop both writers, preserve both databases and their ownership files, and reconcile before choosing one owner.",
+    "data_loss_limit": "The refusal loses no data. An independent recovery omits every write made after the snapshot. If two writers ran under one store_id, choosing one discards the other's later writes unless they are reconciled separately.",
+    "packet_ref": null,
+    "packet_sha256": null
+  },
+  "required_approver": "Stiwi",
+  "review_ref": null,
+  "approval_ref": null
+}

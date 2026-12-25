@@ -6,6 +6,7 @@ job exercises it without a workflow edit.
 """
 import importlib.util
 import io
+import itertools
 import json
 import os
 from pathlib import Path
@@ -21,7 +22,7 @@ _spec.loader.exec_module(cc)
 
 # Every ci.yml job is classified exactly once: in the map, nightly-only, or an
 # aggregate/selector. A new job that is none of these fails here.
-NIGHTLY = {'bundled-runtime', 'extended-features', 'build-full', 'load-test', 'query-perf',
+NIGHTLY = {'bundled-runtime', 'extended-features', 'build-full', 'load-test', 'query-perf', 'kani',
            'extended-correctness', 'nightly-wheels', 'nightly-merge-load', 'nightly-gate',
            'nightly-publish', 'nightly-failure'}
 AGGREGATES = {'pr-paths', 'release-correctness', 'quipu-required', 'classify'}
@@ -30,6 +31,15 @@ AGGREGATES = {'pr-paths', 'release-correctness', 'quipu-required', 'classify'}
 TWINS = {'fmt': 'Format', 'clippy': 'Clippy (${{ matrix.name }})',
          'test': 'Test (${{ matrix.name }})', 'build': 'Build'}
 AGGREGATES |= {job + '-bypass' for job in TWINS}
+# Owns the required context `Test (shacl)`: passes only when both suites did, and
+# reports the bypass itself, so that context needs no twin.
+AGGREGATES.add('test-shacl-verdict')
+SUITES = {'test-shacl': ('SHACL', ['cargo test --no-default-features --features shacl',
+              'cargo test --no-default-features --features shacl --features ha-read-profile --lib ha_read::',
+              'cargo test --no-default-features --features shacl --features ha-read-profile --lib read_authorization::',
+              'cargo build --locked --features shacl --bin quipu',
+              'python3 scripts/ci/pendant-merge-check.py']),
+          'test-owl': ('OWL', ['cargo test --features shacl,owl'])}
 CARGO_BUMP = '--- a/Cargo.toml\n+++ b/Cargo.toml\n@@ -3 +3 @@\n-version = "0.19.5"\n+version = "0.19.6"\n'
 
 
@@ -188,7 +198,7 @@ class Evidence(unittest.TestCase):
             result = json.loads(out)
             self.assertEqual(result['classes'], expected)
             if expected == ['release']:
-                self.assertEqual(set(result['required']), {'ci:build', 'ci:test', 'ci:check'})
+                self.assertEqual(set(result['required']), {'ci:build', 'ci:test', 'ci:test-shacl', 'ci:test-owl', 'ci:check'})
 
     def test_git_errors_are_full(self):
         for error in [OSError('missing git'), subprocess.TimeoutExpired('git', 30),
@@ -359,6 +369,73 @@ class Wiring(unittest.TestCase):
         self.assertNotIn('--within-needs', run)
         self.assertIn('needs.classify.outputs.required', run)
         self.assertIn('always()', spec['if'])  # runs to refuse when a need skipped or failed
+
+
+class ShaclContext(unittest.TestCase):
+    """`Test (shacl)` is required by name for merges and deployments, and some
+    consumers accept a skipped check. It must refuse unless both suites passed."""
+
+    def setUp(self):
+        self.cmap = cc.load_map()
+        self.ci = workflow_jobs('ci')
+        self.verdict = self.ci['test-shacl-verdict']
+
+    def test_verdict_truth_table(self):
+        """Execute the workflow's own script over every result it can be handed."""
+        passing = {('true', 'success'), ('false', 'skipped')}
+        results = ['success', 'failure', 'cancelled', 'skipped', '']
+        suite = list(itertools.product(['true', 'false', ''], results))
+        cases = list(itertools.product(results, suite, suite))
+        step, = self.verdict['steps']
+        names = ['CLASSIFY', 'SHACL_REQUIRED', 'SHACL_RESULT', 'OWL_REQUIRED', 'OWL_RESULT']
+        self.assertEqual(set(step['env']), set(names))
+        # One shell, a subshell per case: a process per case takes too long.
+        loop = ("while IFS=, read -r %s end; do\n(\n%s\n) >/dev/null 2>&1\necho $?\ndone"
+                % (' '.join(names), step['run']))
+        rows = ''.join(','.join([c, *sh, *owl, 'end']) + '\n' for c, sh, owl in cases)
+        out = subprocess.run(['bash', '-c', loop], input=rows, env={'PATH': os.environ['PATH']},
+                             capture_output=True, text=True, check=True).stdout.split()
+        self.assertEqual(len(out), len(cases))
+        for case, code in zip(cases, out):
+            classify, shacl, owl = case
+            want = classify == 'success' and shacl in passing and owl in passing
+            self.assertEqual(code == '0', want, case)
+        self.assertEqual(out.count('0'), 4)
+
+    def test_verdict_reads_both_suites_and_is_never_skipped_by_a_failure(self):
+        self.assertEqual(self.verdict['name'], 'Test (shacl)')
+        self.assertEqual(self.verdict['needs'], ['classify', *SUITES])
+        self.assertEqual(self.verdict['if'], self.ci['release-correctness']['if'])
+        step, = self.verdict['steps']
+        for item in [self.verdict, step, *(self.ci[job] for job in SUITES)]:
+            self.assertNotIn('continue-on-error', item)
+        env = {'CLASSIFY': '${{ needs.classify.result }}'}
+        for job, (prefix, _) in SUITES.items():
+            env[prefix + '_REQUIRED'] = '${{ needs.classify.outputs.%s }}' % cc.output_key('ci:' + job)
+            env[prefix + '_RESULT'] = '${{ needs.%s.result }}' % job
+        self.assertEqual(step['env'], env)
+
+    def test_only_the_verdict_can_report_the_context(self):
+        owners = []
+        for job, spec in self.ci.items():
+            name = spec.get('name', job)
+            legs = spec.get('strategy', {}).get('matrix', {}).get('include', [{}])
+            owners += [job for leg in legs
+                       if name.replace('${{ matrix.name }}', str(leg.get('name'))) == 'Test (shacl)']
+        self.assertEqual(owners, ['test-shacl-verdict'])
+
+    def test_each_suite_runs_its_whole_configuration_on_its_own_runner(self):
+        for job, (_, commands) in SUITES.items():
+            steps = self.ci[job]['steps']
+            ran = [line.strip() for s in steps for line in s.get('run', '').splitlines()]
+            self.assertEqual(ran, commands, job)
+            for step in steps:
+                self.assertNotIn('if', step, job)
+            self.assertEqual(self.ci[job]['needs'], 'classify')
+            self.assertIn(job, self.ci['release-correctness']['needs'])
+        for cls in self.cmap['classes']:
+            wanted = set(cc.required_for(self.cmap, cls))
+            self.assertEqual(len({'ci:' + job in wanted for job in ['test', *SUITES]}), 1, cls)
 
 
 class Lane(unittest.TestCase):

@@ -83,10 +83,24 @@ shadow-census mode="test" *args="":
 test *args="":
     cargo test {{args}}
 
+# Needs `cargo install --locked kani-verifier --version 0.69.0 && cargo kani setup`.
+# Pass a harness name to run some of them: `just kani trust::`.
+# Prove the label-lattice and authority laws (docs/design/kani-lattice-proofs.md).
+kani harness="":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    mkdir -p target
+    filter=()
+    if [ -n {{quote(harness)}} ]; then filter=(--harness {{quote(harness)}}); fi
+    cargo kani --lib --no-default-features -Z stubbing -Z unstable-options \
+        --jobs 4 --output-format terse --harness-timeout 10m "${filter[@]}" 2>&1 | tee target/kani-report.txt
+    # A run that found no harness proved nothing.
+    grep -Eq '^Complete - [1-9][0-9]* successfully verified harnesses, 0 failures' target/kani-report.txt
+
 # Focused shard diagnostics controls and an explicit offline scale probe.
 search-phases command="test":
     @case "{{command}}" in \
-        test) cargo test --lib search_parallel::tests::phases && cargo test --lib search_trace::tests ;; \
+        test) cargo test --lib search_parallel::tests::phases && cargo test --lib search_trace:: ;; \
         bench) cargo test --lib large_records_phase_probe -- --ignored --nocapture ;; \
         *) echo 'Use: just search-phases test|bench' >&2; exit 2 ;; \
     esac
@@ -98,8 +112,11 @@ vector-scan command:
     case {{quote(command)}} in
         benchmark) cargo test --release --lib vector::scoring::benchmark::paired_sqlite_vector_scan -- --ignored --nocapture ;;
         shared) cargo test --release --no-default-features --lib vector::current_cache::benchmark::baseline_candidate_control -- --ignored --nocapture ;;
+        cold) cargo test --release --no-default-features --lib cold_start -- --ignored --nocapture ;;
         neighborhood) cargo test --release --no-default-features --features owl --lib neighborhood_vector_profile -- --ignored --nocapture ;;
-        *) echo 'Use: just vector-scan benchmark|shared|neighborhood' >&2; exit 2 ;;
+        graphs) cargo test --release --no-default-features --lib five_graph_vector_probe -- --ignored --nocapture ;;
+        split) cargo test --release --no-default-features --lib scan_phase_split -- --ignored --nocapture ;;
+        *) echo 'Use: just vector-scan benchmark|shared|cold|neighborhood|graphs|split' >&2; exit 2 ;;
     esac
 
 # Offline replay controls: restart, deduplication, corruption and private files.
@@ -440,8 +457,11 @@ mcp action="test":
 
 # Judged search evaluation; test is offline and CI-runnable.
 search-eval cmd="test" *args="":
-    @if [ "{{cmd}}" = "test" ]; then python3 scripts/test_search_eval.py; \
+    @if [ "{{cmd}}" = "test" ]; then python3 scripts/test_search_eval.py && python3 -B scripts/test_fixed_set_trial.py; \
+    elif [ "{{cmd}}" = "fixed-set" ]; then python3 scripts/fixed_set_trial.py {{args}}; \
     elif [ "{{cmd}}" = "run" ]; then python3 scripts/search-eval.py {{args}}; \
+    elif [ "{{cmd}}" = "latency" ]; then python3 -B scripts/latency_windows.py {{args}}; \
+    elif [ "{{cmd}}" = "latency-test" ]; then python3 -B scripts/test_latency_windows.py; \
     elif [ "{{cmd}}" = "agents" ]; then cargo test --lib agent_search_tests -- --include-ignored --nocapture; \
     elif [ "{{cmd}}" = "admission" ]; then \
         QUIPU_ADMISSION_REPLAY="{{args}}" cargo test --lib -q judged_admission_replay -- --ignored --nocapture; \

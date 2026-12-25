@@ -1,4 +1,5 @@
 //! SQLite vector schema, including persistent historical coverage.
+use rusqlite::{Connection, OptionalExtension};
 
 /// Schema for the vectors table, created alongside the fact log.
 pub(crate) const VECTORS_SQL: &str = r#"
@@ -39,7 +40,11 @@ CREATE TRIGGER IF NOT EXISTS vector_cache_update
 AFTER UPDATE OF entity_id, valid_from, embedding ON vectors BEGIN
     UPDATE vector_cache_state SET epoch = epoch + 1 WHERE id = 1;
 END;
-CREATE TRIGGER IF NOT EXISTS vector_cache_delete AFTER DELETE ON vectors BEGIN
+-- Closed rows are in no copy, so pruning them must not discard every copy. A
+-- later insert that reuses a pruned rowid is at or below the high-water mark,
+-- which vector_cache_insert detects.
+CREATE TRIGGER IF NOT EXISTS vector_cache_delete AFTER DELETE ON vectors
+WHEN OLD.valid_to IS NULL BEGIN
     UPDATE vector_cache_state SET epoch = epoch + 1 WHERE id = 1;
 END;
 -- A conservative boundary of complete historical embedding coverage. The
@@ -50,3 +55,24 @@ CREATE TABLE IF NOT EXISTS vector_retention_state (
     retained_from_jd REAL NOT NULL
 );
 "#;
+
+/// Replace the deletion trigger of a store created before closed rows were
+/// exempted: there, each retention batch discarded every loaded copy.
+/// Older binaries keep whichever trigger exists and stay exact with this one.
+pub(crate) fn migrate_cache_trigger(conn: &Connection) -> rusqlite::Result<()> {
+    let sql: Option<String> = conn
+        .query_row(
+            "SELECT sql FROM main.sqlite_master \
+             WHERE type = 'trigger' AND name = 'vector_cache_delete'",
+            [],
+            |row| row.get(0),
+        )
+        .optional()?;
+    if sql.is_none_or(|sql| sql.contains("WHEN OLD.valid_to IS NULL")) {
+        return Ok(());
+    }
+    let transaction = conn.unchecked_transaction()?;
+    transaction.execute_batch("DROP TRIGGER main.vector_cache_delete")?;
+    transaction.execute_batch(VECTORS_SQL)?;
+    transaction.commit()
+}

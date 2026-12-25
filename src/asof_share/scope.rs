@@ -27,6 +27,20 @@ pub fn scope_lists(
     Ok((scope, context))
 }
 
+/// The scope digest of [`super::Manifest::scope_digest`]: SHA-256 over the compact
+/// JSON `{"context_graphs": [...], "scope": [...]}` with both lists sorted.
+/// Each list is tagged, so moving an IRI from one list to the other always
+/// changes the digest.
+#[must_use]
+pub fn scope_digest(scope: &[String], context: &[String]) -> String {
+    let mut scope = scope.to_vec();
+    let mut context = context.to_vec();
+    scope.sort();
+    context.sort();
+    let text = serde_json::json!({"scope": scope, "context_graphs": context}).to_string();
+    crate::share::sha256(text.as_bytes())
+}
+
 /// Each scope and context graph with its id, or why one cannot be served:
 /// registered, committed, not a dataset, not the source-local graph-metadata
 /// graph, not contributed by an attached pack, and within the label floor.

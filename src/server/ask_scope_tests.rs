@@ -43,13 +43,17 @@ fn shared() -> super::SharedStore {
 }
 
 async fn ask(shared: &super::SharedStore, body: Value) -> Result<Vec<String>, String> {
-    let response = super::tools::ask(State(shared.clone()), axum::Json(body))
+    let response = super::tools::ask(State(shared.clone()), Default::default(), axum::Json(body))
         .await
         .map_err(|e| {
             use axum::response::IntoResponse;
             e.into_response().status().to_string()
         })?;
-    Ok(response.0["rows"]
+    let body = axum::body::to_bytes(response.into_body(), 1 << 20)
+        .await
+        .unwrap();
+    let response: Value = serde_json::from_slice(&body).unwrap();
+    Ok(response["rows"]
         .as_array()
         .unwrap()
         .iter()

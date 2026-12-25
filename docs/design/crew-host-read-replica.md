@@ -368,6 +368,7 @@ staleness headers, while `GET /replica/ready` answers `503`.
 | `403` | `outside_replica_scope` | The dataset is not provably inside the slice, or the route is not served by a relay. The error names the primary. |
 | `409` | `min_source_tx_not_covered` | The coverage cursor is below the requested minimum. The body carries the held `source_tx`. |
 | `503` | `bootstrap_incomplete` | No signed coverage has been applied yet (`/query`). |
+| `503` | `coverage_unknown` | A relay with `request_shapes = false` holds an applied fact that signed coverage does not reach yet. |
 | `503` | `rebuild` | The applier stopped, the covered lineage is another source or has ended, or the stored coverage disagrees with the applier. |
 | `503` | `index_unknown` | Keyword search before bootstrap, or without a complete scoped keyword index. |
 | `503` | `requires_primary` | Semantic, hybrid or automatic search. The body carries `"fallback": "main"`. |

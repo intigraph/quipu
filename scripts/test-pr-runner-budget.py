@@ -159,7 +159,7 @@ class RunnerBudget(unittest.TestCase):
         self.assertGreaterEqual(tested, 3)
 
     def test_aggregate_truth_table_retains_failure_and_main_verdicts(self):
-        for job in ["release-correctness", "extended-correctness"]:
+        for job in ["release-correctness", "test-shacl-verdict", "extended-correctness"]:
             expression = self.actual["ci.yml"]["jobs"][job]["if"]
             self.assertIn("always()", expression)  # No implicit success-only filter.
             for event, draft, cancelled, success in itertools.product(

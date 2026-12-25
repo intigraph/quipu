@@ -162,6 +162,11 @@ and each affected rule's derivations are written in their own transaction. A
 reader can briefly see the new edge before its closure, and a failed
 derivation does not roll back the write that triggered it.
 
+A change of the rules counts too. When a server loads a rule set, a new or
+changed rule derives from the facts already stored; when one is removed, what
+only it derived is withdrawn. See
+[`POST /shapes`](../reference/rest-api.md#post-shapes).
+
 The reactive reasoner is smart enough to skip its own output — when it sees
 a transaction with `source = "reasoner:..."`, it doesn't re-trigger. This
 prevents infinite loops.

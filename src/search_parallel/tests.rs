@@ -8,10 +8,14 @@ mod identity;
 mod parity;
 #[path = "phase_tests.rs"]
 mod phases;
+#[path = "ranking_tests.rs"]
+mod ranking;
 #[path = "scope_probe.rs"]
 mod scope_probe;
 #[path = "shard_count_tests.rs"]
 mod shard_count;
+#[path = "vector_probe.rs"]
+mod vector_probe;
 
 const AT: &str = "2026-11-30T00:00:00Z";
 const ROOT: &str = crate::schema::ROOT_GRAPH_IRI;

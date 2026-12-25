@@ -19,7 +19,7 @@ async fn observed(f: &Fx, query: &str) -> (StatusCode, JsonValue, Vec<u8>) {
         false,
         Box::new(move |r| sink.lock().unwrap().push(r)),
     );
-    let response = answer_observed(serving, headers, input, graphs, observation)
+    let response = answer_observed(serving, headers, input, graphs, observation, None)
         .await
         .unwrap_or_else(IntoResponse::into_response);
     let status = response.status();

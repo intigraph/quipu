@@ -414,6 +414,18 @@
   "/validate": [
     "post"
   ],
+  "/vendor/codemirror.css": [
+    "get"
+  ],
+  "/vendor/codemirror.js": [
+    "get"
+  ],
+  "/vendor/theme/0.16.0-0f96e5647cad/theme.css": [
+    "get"
+  ],
+  "/vendor/theme/0.16.0-0f96e5647cad/tokens.css": [
+    "get"
+  ],
   "/vendor/three.module.min.js": [
     "get"
   ],

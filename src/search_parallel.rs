@@ -77,16 +77,20 @@ pub(crate) fn run(
     let (tx, rx) = mpsc::channel();
     let mut pending = BTreeMap::new();
     let mut coverage = Vec::new();
-    let batch = if shards.len() > 1
-        && matches!(mode, "keyword" | "hybrid" | "auto")
-        && shards
-            .iter()
-            .all(|s| s.source == "main" && Some(s.path.as_str()) == store.conn.path())
-    {
-        crate::lexical::shared::Batch::start(&shards[0].path, &scope.ids)
-    } else {
-        None
-    };
+    // Readers of one file at one snapshot share the work that does not depend
+    // on their graph: keyword ranking, and the full vector ranking.
+    let pin = shards
+        .iter()
+        .all(|s| s.source == "main" && Some(s.path.as_str()) == store.conn.path())
+        .then(|| crate::snapshot_pin::SnapshotPin::start(&shards[0].path))
+        .flatten();
+    let batch = pin
+        .clone()
+        .filter(|_| matches!(mode, "keyword" | "hybrid" | "auto"))
+        .map(|pin| crate::lexical::shared::Batch::new(pin, &scope.ids));
+    let ranking = pin
+        .filter(|_| semantic)
+        .map(crate::vector::shared_ranking::SharedRanking::new);
     let traces: BTreeMap<_, _> = shards
         .iter()
         .map(|s| {
@@ -99,6 +103,7 @@ pub(crate) fn run(
     let launch = |index: usize, reader: Reader| {
         let shard = &shards[index];
         let batch = batch.clone();
+        let ranking = ranking.clone();
         let shard = shard.clone();
         let mut request = request.clone();
         let object = request.as_object_mut().expect("validated object");
@@ -147,6 +152,7 @@ pub(crate) fn run(
                     let as_of_tx = reader.latest_tx_id()?;
                     drop(acquisition);
                     let rank = batch.as_ref().and_then(|b| b.attach(reader));
+                    let _vectors = ranking.as_ref().and_then(|r| r.attach(reader));
                     let _scans = batch.as_ref().map(|_| fanout::worker(rank.is_some()));
                     #[cfg(test)]
                     fanout::observed::enter(&shard.path);

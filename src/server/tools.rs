@@ -51,7 +51,8 @@ macro_rules! ro_handler {
 
 /// Record one locked write's store time and post-state SHACL profile
 /// (aegis-wlf0): the `quipu_store_{wait,held}_seconds_total` counters and one
-/// `write_observation` log line, the write-path twin of the query observation.
+/// `write_observation` log line with its per-observer costs, the write-path
+/// twin of the query observation.
 pub(crate) fn observe_write(
     store: &quipu::Store,
     client: &str,
@@ -59,7 +60,10 @@ pub(crate) fn observe_write(
     wait: f64,
     acquired: std::time::Instant,
     ok: bool,
-    profile: quipu::store::PoststateProfile,
+    (profile, observers): (
+        quipu::store::PoststateProfile,
+        &quipu::write_observation::observers::Costs,
+    ),
 ) {
     let held = acquired.elapsed().as_secs_f64();
     quipu::metrics::metrics().observe_store_counters(client, endpoint, wait, held);
@@ -83,6 +87,7 @@ pub(crate) fn observe_write(
             "conditional_prepare_ms": ms(profile.conditional_prepare.as_secs_f64()),
             "conditional_reject_ms": ms(profile.conditional_reject.as_secs_f64()),
             "conditional_emit_ms": ms(profile.conditional_emit.as_secs_f64()),
+            "observers": observers.to_json(),
         })
     );
 }
@@ -327,24 +332,23 @@ embed_handler!(search, quipu::tool_search);
 embed_handler!(hybrid_search, quipu::tool_hybrid_search);
 embed_handler!(search_query, quipu::tool_search_query);
 ro_handler!(unified_search, quipu::tool_unified_search);
-/// `POST /ask`: a pooled read like `ro_handler!`. It reads the legacy file
-/// only, so a query over graphs kept in owner files is refused, never answered
-/// without them.
 pub(crate) async fn ask(
     State(s): State<SharedStore>,
+    _headers: axum::http::HeaderMap,
     axum::Json(i): axum::Json<JsonValue>,
-) -> Result<axum::Json<JsonValue>, AppError> {
+) -> Result<axum::response::Response, AppError> {
+    use axum::response::IntoResponse;
+    #[cfg(unix)]
+    if s.central_reads.get().is_some() || s.local_catalog.get().is_some() {
+        return crate::query_endpoint::composed::ask::answer_named_query(s, _headers, i).await;
+    }
     read_blocking(move || {
-        let store = s.read();
-        #[cfg(unix)]
-        if let Some(serving) = s.central_reads.get() {
-            crate::query_endpoint::composed::refuse_routed_ask(serving, &store, &i)?;
-        }
         Ok(axum::Json(super::input_fields::annotate(
             "quipu::tool_ask",
             &i,
-            quipu::tool_ask(&store, &i)?,
-        )))
+            quipu::tool_ask(&s.read(), &i)?,
+        ))
+        .into_response())
     })
     .await
 }

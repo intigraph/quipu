@@ -17,6 +17,7 @@ use rusqlite::params;
 use super::Result;
 use super::compile::{Plan, compile_rule};
 use super::parse::RuleSet;
+use super::project::project_rule_body;
 use super::stratify::stratify;
 use crate::store::{Datum, Store};
 use crate::types::{Op, Value};
@@ -62,11 +63,6 @@ pub fn evaluate_in_graph(
         return Ok(EvalReport::default());
     }
 
-    let strata = stratify(ruleset)?;
-    if strata.levels.is_empty() {
-        return Ok(EvalReport::default());
-    }
-
     // Placement (quipu-0b6): premises are read from the graph PLUS its
     // companion inferred graph (so closure can feed further derivation), and
     // every derivation is written to the companion — never beside its
@@ -75,31 +71,19 @@ pub fn evaluate_in_graph(
     let companion = store.ensure_companion_inferred_graph(graph, timestamp)?;
     let premise_head = store.transaction_head()?;
 
-    // Build the shared term-id cache. Constants appearing in rule heads
-    // need to be interned (so we can write them as `Value::Ref`). Predicate
-    // IRIs are interned too so they become attribute ids.
-    let mut world = World::load_graphs(store, ruleset, &[graph, companion])?;
-
-    // Per-rule accumulator: fully derived (entity, value) sets for each
-    // rule, collected across strata so we can diff + write them at the end.
-    let mut derived_by_rule: BTreeMap<usize, BTreeSet<(i64, i64)>> = BTreeMap::new();
-
-    let mut report = EvalReport::default();
-
-    for rule_indices in &strata.levels {
-        if rule_indices.is_empty() {
-            continue;
-        }
-        report.strata_run += 1;
-        run_stratum(ruleset, rule_indices, &mut world, &mut derived_by_rule)?;
-    }
+    let indices: Vec<usize> = (0..ruleset.rules.len()).collect();
+    let world = World::load(store, ruleset, &[graph, companion], &indices)?;
+    let derived = derive(ruleset, &indices, world)?;
 
     // Write the delta back through the store, per rule, into the companion.
-    for (rule_idx, new_tuples) in &derived_by_rule {
+    let mut report = EvalReport {
+        strata_run: derived.strata_run,
+        ..EvalReport::default()
+    };
+    for (rule_idx, new_tuples) in &derived.by_rule {
         let rule = &ruleset.rules[*rule_idx];
-        let (asserted, retracted) = write_rule_delta(
-            store, rule, new_tuples, timestamp, graph, companion, &mut world,
-        )?;
+        let (asserted, retracted) =
+            write_rule_delta(store, rule, new_tuples, timestamp, graph, companion)?;
         report.asserted += asserted;
         report.retracted += retracted;
         report.per_rule.push((rule.id.clone(), asserted));
@@ -107,6 +91,37 @@ pub fn evaluate_in_graph(
 
     store.note_inferred_freshness(companion, premise_head, timestamp)?;
     Ok(report)
+}
+
+/// What some rules derive from one [`World`], not yet written.
+pub(crate) struct Derived {
+    /// Every tuple each evaluated rule derives, by rule index.
+    pub(crate) by_rule: BTreeMap<usize, BTreeSet<(i64, i64)>>,
+    strata_run: usize,
+}
+
+/// Run the selected rules to a fixed point, without the store. The world must
+/// have been loaded for the same selection.
+pub(crate) fn derive(
+    ruleset: &RuleSet,
+    rule_indices: &[usize],
+    mut world: World,
+) -> Result<Derived> {
+    let mut derived = Derived {
+        by_rule: BTreeMap::new(),
+        strata_run: 0,
+    };
+    for level in stratify(ruleset)?.levels {
+        let selected: Vec<usize> = level
+            .into_iter()
+            .filter(|idx| rule_indices.contains(idx))
+            .collect();
+        if !selected.is_empty() {
+            derived.strata_run += 1;
+            run_stratum(ruleset, &selected, &mut world, &mut derived.by_rule)?;
+        }
+    }
+    Ok(derived)
 }
 
 // ── Stratum evaluation ─────────────────────────────────────────
@@ -194,144 +209,45 @@ fn run_stratum(
     Ok(())
 }
 
-/// Compute the set of tuples a rule derives from the current world state.
+/// Everything some rules of ONE stratum derive from the world, by rule.
 ///
-/// Used by the reactive reasoner to re-derive a single rule's output
-/// without running the full datafrog iteration.
+/// Used by the reactive reasoner. `world` holds none of these rules' prior
+/// output, so a rule that reads a predicate derived here needs the same
+/// fixpoint as a batch run: one projection would miss every tuple more than
+/// one step from the premises, and the caller would then retract it. Without
+/// such a dependency one projection is already complete.
+///
+/// The caller's write is durable by now, so a rule that cannot run derives
+/// nothing here instead of failing the write.
 #[cfg(feature = "reactive-reasoner")]
-pub(crate) fn project_rule_from_world(
-    rule: &super::ast::Rule,
-    world: &World,
-) -> BTreeSet<(i64, i64)> {
-    let mut out = BTreeSet::new();
-    project_rule_body(rule, world, &mut out);
-    out
-}
-
-/// Project a rule's body against the world and add the resulting head
-/// tuples to `out`. This runs one final time after fixpoint to attribute
-/// each derived tuple back to the rule that produced it, and is also the
-/// reactive path's per-rule re-derivation. General over any body length
-/// (quipu-923): positive atoms join left-deep; negated atoms then filter,
-/// mirroring the compiled pipeline's stratified antijoin.
-fn project_rule_body(rule: &super::ast::Rule, world: &World, out: &mut BTreeSet<(i64, i64)>) {
-    use super::ast::{BodyAtom, Term};
-    let mut positives: Vec<&super::ast::Atom> = Vec::new();
-    let mut negatives: Vec<&super::ast::Atom> = Vec::new();
-    for b in &rule.body {
-        match b {
-            BodyAtom::Positive(a) => positives.push(a),
-            BodyAtom::Negative(a) => negatives.push(a),
-        }
-    }
-    if positives.is_empty() {
-        return;
-    }
-    // Safety, mirroring compile: a negated atom over a variable no positive
-    // atom binds derives nothing rather than something surprising.
-    let positive_vars: BTreeSet<&str> = positives
+pub(crate) fn derive_stratum(
+    ruleset: &RuleSet,
+    rule_indices: &[usize],
+    world: &mut World,
+) -> Result<BTreeMap<usize, BTreeSet<(i64, i64)>>> {
+    let mut by_rule: BTreeMap<_, _> = rule_indices.iter().map(|&i| (i, BTreeSet::new())).collect();
+    let rule = |i: &usize| &ruleset.rules[*i];
+    let usable: Vec<usize> = rule_indices
         .iter()
-        .flat_map(|a| a.args.iter())
-        .filter_map(|t| match t {
-            Term::Var(v) => Some(v.as_str()),
-            _ => None,
-        })
+        .copied()
+        .filter(|i| !super::wake::cannot_derive(rule(i), world))
         .collect();
-    for neg in &negatives {
-        for term in &neg.args {
-            if let Term::Var(v) = term
-                && !positive_vars.contains(v.as_str())
-            {
-                return;
-            }
+    let heads: BTreeSet<&str> = usable
+        .iter()
+        .map(|i| rule(i).head.predicate.as_str())
+        .collect();
+    let recursive = usable.iter().any(|i| {
+        let mut body = rule(i).body.iter();
+        body.any(|b| heads.contains(b.atom().predicate.as_str()))
+    });
+    if recursive {
+        run_stratum(ruleset, &usable, world, &mut by_rule)?;
+    } else {
+        for i in usable {
+            project_rule_body(rule(&i), world, by_rule.entry(i).or_default());
         }
     }
-
-    let head_tuple = |row: &BTreeMap<&str, i64>| -> Option<(i64, i64)> {
-        let mut out_row = [0_i64; 2];
-        for (i, term) in rule.head.args.iter().enumerate() {
-            out_row[i] = match term {
-                Term::Var(v) => row.get(v.as_str()).copied()?,
-                Term::Iri(iri) => *world.const_ids.get(iri)?,
-                Term::Str(_) => return None,
-            };
-        }
-        Some((out_row[0], out_row[1]))
-    };
-
-    // Left-deep join over the positive atoms.
-    let mut rows: Vec<BTreeMap<&str, i64>> = vec![BTreeMap::new()];
-    for atom in &positives {
-        let Some(tuples) = world.tuples.get(&atom.predicate) else {
-            return;
-        };
-        let mut next = Vec::new();
-        for row in &rows {
-            for &(c0, c1) in tuples {
-                let mut candidate = row.clone();
-                if bind_atom(atom, &[c0, c1], world, &mut candidate) {
-                    next.push(candidate);
-                }
-            }
-        }
-        rows = next;
-        if rows.is_empty() {
-            return;
-        }
-    }
-
-    // Negation-as-failure over the world's (lower-stratum-complete) tuples.
-    'row: for row in rows {
-        for neg in &negatives {
-            // An absent predicate has no tuples: the negation holds vacuously.
-            for &(c0, c1) in world.tuples.get(&neg.predicate).into_iter().flatten() {
-                let mut probe = row.clone();
-                if bind_atom(neg, &[c0, c1], world, &mut probe) {
-                    continue 'row;
-                }
-            }
-        }
-        if let Some(t) = head_tuple(&row) {
-            out.insert(t);
-        }
-    }
-}
-
-/// Unify one body atom against one stored tuple.
-///
-/// Returns false — rejecting the tuple — when a constant column disagrees
-/// with the fact, or when an already-bound variable would have to take a
-/// second value (the shared-variable check for a two-atom join).
-///
-/// The constant arm is aegis-jgxas: this function used to bind variables and
-/// *silently skip* `Term::Iri`, so `rdf:type(?x, <Commit>)` matched every
-/// typed entity in the graph and the reactive path derived `GitCommit` for
-/// all of them. A constant column is a filter, and an unresolvable constant
-/// matches nothing rather than matching everything.
-fn bind_atom<'a>(
-    atom: &'a super::ast::Atom,
-    row: &[i64],
-    world: &World,
-    out: &mut BTreeMap<&'a str, i64>,
-) -> bool {
-    use super::ast::Term;
-    for (term, &val) in atom.args.iter().zip(row.iter()) {
-        match term {
-            Term::Var(name) => match out.get(name.as_str()) {
-                Some(existing) if *existing != val => return false,
-                _ => {
-                    out.insert(name.as_str(), val);
-                }
-            },
-            Term::Iri(iri) => match world.const_ids.get(iri) {
-                Some(&id) if id == val => {}
-                _ => return false,
-            },
-            // Facts are `Value::Ref` triples; a literal cannot match one.
-            Term::Str(_) => return false,
-        }
-    }
-    true
+    Ok(by_rule)
 }
 
 // ── World: term-id cache + per-predicate tuples ───────────────
@@ -340,8 +256,6 @@ pub(crate) struct World {
     /// Predicate IRI → set of `(entity, value_ref)` tuples currently known
     /// to hold (base facts + derivations from lower strata).
     pub(crate) tuples: BTreeMap<String, BTreeSet<(i64, i64)>>,
-    /// Predicate IRI → attribute term id. Populated lazily on first use.
-    pub(crate) attr_ids: BTreeMap<String, i64>,
     /// IRI → term id for constants referenced in rule heads.
     pub(crate) const_ids: BTreeMap<String, i64>,
 }
@@ -353,22 +267,7 @@ impl World {
     /// already isolated the affected rules. Keeping that scope through the
     /// SQL read avoids loading the entire fact table and then throwing nearly
     /// all of it away in `attr_to_pred`.
-    #[cfg(feature = "reactive-reasoner")]
-    pub(crate) fn load_graphs_rule_indices(
-        store: &Store,
-        ruleset: &RuleSet,
-        graphs: &[i64],
-        rule_indices: &[usize],
-    ) -> Result<Self> {
-        Self::load_rule_indices_impl(store, ruleset, graphs, rule_indices)
-    }
-
-    fn load_graphs(store: &Store, ruleset: &RuleSet, graphs: &[i64]) -> Result<Self> {
-        let indices: Vec<usize> = (0..ruleset.rules.len()).collect();
-        Self::load_rule_indices_impl(store, ruleset, graphs, &indices)
-    }
-
-    fn load_rule_indices_impl(
+    pub(crate) fn load(
         store: &Store,
         ruleset: &RuleSet,
         graphs: &[i64],
@@ -419,11 +318,9 @@ impl World {
 
         // Look up (don't intern) — a predicate with no existing facts is
         // fine, it just starts empty and may get written into later.
-        let mut attr_ids: BTreeMap<String, i64> = BTreeMap::new();
         let mut attr_to_pred: BTreeMap<i64, String> = BTreeMap::new();
         for pred in &preds {
             if let Some(id) = store.lookup(pred)? {
-                attr_ids.insert(pred.clone(), id);
                 attr_to_pred.insert(id, pred.clone());
             }
         }
@@ -512,28 +409,13 @@ impl World {
             }
         }
 
-        Ok(Self {
-            tuples,
-            attr_ids,
-            const_ids,
-        })
-    }
-
-    /// Ensure the head predicate's attribute id is interned. Called right
-    /// before writing derivations — predicates that had no facts in the
-    /// store still need an id for `Datum::attribute`.
-    fn ensure_attr(&mut self, store: &mut Store, pred: &str) -> Result<i64> {
-        if let Some(id) = self.attr_ids.get(pred) {
-            return Ok(*id);
-        }
-        let id = store.intern(pred)?;
-        self.attr_ids.insert(pred.to_string(), id);
-        Ok(id)
+        Ok(Self { tuples, const_ids })
     }
 }
 
 // ── Write-back: diff against stored reasoner output, transact ──
 
+/// Write all of a rule's difference: `(asserted, retracted)`.
 pub(crate) fn write_rule_delta(
     store: &mut Store,
     rule: &super::ast::Rule,
@@ -541,9 +423,39 @@ pub(crate) fn write_rule_delta(
     timestamp: &str,
     premise: i64,
     graph: i64,
-    world: &mut World,
 ) -> Result<(usize, usize)> {
-    let attr_id = world.ensure_attr(store, &rule.head.predicate)?;
+    let wrote = write_rule_batch(
+        store,
+        rule,
+        new_tuples,
+        timestamp,
+        premise,
+        graph,
+        usize::MAX,
+    )?;
+    Ok((wrote.asserted, wrote.retracted))
+}
+
+/// What one [`write_rule_batch`] did.
+pub(crate) struct Wrote {
+    pub(crate) asserted: usize,
+    pub(crate) retracted: usize,
+    /// The limit cut the difference short; call again for the rest.
+    pub(crate) more: bool,
+}
+
+/// Write at most `limit` facts of the difference between what the rule derived
+/// before and `new_tuples`.
+pub(crate) fn write_rule_batch(
+    store: &mut Store,
+    rule: &super::ast::Rule,
+    new_tuples: &BTreeSet<(i64, i64)>,
+    timestamp: &str,
+    premise: i64,
+    graph: i64,
+    limit: usize,
+) -> Result<Wrote> {
+    let attr_id = store.intern(&rule.head.predicate)?;
     let source = format!("reasoner:{}", rule.id);
     let demoted = store
         .reconcile_promoted_derivations(attr_id, &source, premise, graph, new_tuples, timestamp)?;
@@ -603,14 +515,20 @@ pub(crate) fn write_rule_delta(
         });
     }
 
-    if datums.is_empty() {
-        return Ok((0, demoted));
-    }
-
+    let more = datums.len() > limit;
+    datums.truncate(limit);
     let asserted = datums.iter().filter(|d| d.op == Op::Assert).count();
-    let retracted = datums.iter().filter(|d| d.op == Op::Retract).count();
-    store.transact_to_graph(&datums, timestamp, Some("reasoner"), Some(&source), graph)?;
-    Ok((asserted, retracted + demoted))
+    let retracted = datums.len() - asserted;
+    if !datums.is_empty() {
+        // Retract this rule's claim only. The same tuple may stand on another
+        // rule or on OWL, and an unscoped retraction would close theirs too.
+        store.transact_snapshot(&datums, timestamp, Some("reasoner"), &source, graph)?;
+    }
+    Ok(Wrote {
+        asserted,
+        retracted: retracted + demoted,
+        more,
+    })
 }
 
 /// Load the currently-asserted tuples derived by `source` (typically

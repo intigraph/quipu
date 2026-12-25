@@ -17,6 +17,8 @@ pub(super) struct GraphLag {
     pub(super) companion_newest: Option<String>,
     /// Seconds the closure trails the base. `None` is UNKNOWN, never zero.
     pub(super) lag_seconds: Option<i64>,
+    /// Rules whose derivations in the companion are incomplete right now.
+    pub(super) pending_rules: Vec<String>,
 }
 
 /// Per-graph closure freshness for the entailment marker (aegis-ab4m51).
@@ -51,7 +53,11 @@ pub(super) fn entailment_freshness(store: &Store, composed: &[i64]) -> Vec<Graph
         let comp = store.graph_newest_valid_from(companion).ok().flatten();
         // A base graph holding no facts cannot be stale; anything else whose
         // seconds we cannot read is UNKNOWN, which must not render as fresh.
+        // While a rule change is being settled the companion's newest stamp is
+        // the settlement's own, which would read as fresh: UNKNOWN as well.
+        let pending_rules = store.pending_derivations(companion).unwrap_or_default();
         let lag_seconds = match (&base, &comp) {
+            _ if !pending_rules.is_empty() => None,
             (None, _) => Some(0),
             (Some((_, Some(b))), Some((_, Some(c)))) => Some((b - c).max(0)),
             _ => None,
@@ -61,6 +67,7 @@ pub(super) fn entailment_freshness(store: &Store, composed: &[i64]) -> Vec<Graph
             base_newest: base.map(|(t, _)| t),
             companion_newest: comp.map(|(t, _)| t),
             lag_seconds,
+            pending_rules,
         });
     }
     lags
@@ -117,12 +124,16 @@ pub(super) fn add_entailment(
                 "graphs".to_string(),
                 lags.iter()
                     .map(|l| {
-                        serde_json::json!({
+                        let mut graph = serde_json::json!({
                             "graph": l.graph,
                             "baseNewest": l.base_newest,
                             "companionNewest": l.companion_newest,
                             "lagSeconds": l.lag_seconds,
-                        })
+                        });
+                        if !l.pending_rules.is_empty() {
+                            graph["pendingRules"] = l.pending_rules.clone().into();
+                        }
+                        graph
                     })
                     .collect::<Vec<_>>()
                     .into(),

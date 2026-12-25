@@ -38,8 +38,18 @@ impl Store {
         _graph: i64,
     ) -> Result<()> {
         let _phase = crate::episode_profile::phase(crate::episode_profile::Phase::IndexMaintenance);
+        // Domain/range inference adds type facts about nodes the caller did not
+        // name, such as the target of an edge. The fact triggers have already
+        // dropped those nodes' keyword documents, and vector work queued for
+        // them by an earlier write is now stale. Rebuild both here: no other
+        // write owns them, so skipping them leaves a node searchable by its
+        // bare label only.
+        let mut entity_ids = embedding::touched_entity_ids(datums);
+        entity_ids.extend(&staged.inferred_entities);
+        entity_ids.sort_unstable();
+        entity_ids.dedup();
         if self.entity_lexical_ready()? {
-            self.refresh_entities_lexical_in_graph(&embedding::touched_entity_ids(datums), _graph)?;
+            self.refresh_entities_lexical_in_graph(&entity_ids, _graph)?;
         }
         // Post-transact hook: auto-embed touched entities.
         // Skipped when a vector search delegate is set — embeddings belong in
@@ -48,7 +58,6 @@ impl Store {
             && self.vector_delegate.is_none()
             && let Some(provider) = &self.embedding_provider
         {
-            let entity_ids = embedding::touched_entity_ids(datums);
             if self.defer_auto_embed {
                 // Deferred path: do only the cheap parts here —
                 // close retired embeddings and build texts — and queue the
@@ -80,6 +89,7 @@ impl Store {
         #[cfg(feature = "reactive-reasoner")]
         {
             use crate::store::Delta;
+            use crate::write_observation::observers as cost;
 
             if !self.observers.is_empty() {
                 let delta = Delta {
@@ -97,9 +107,11 @@ impl Store {
                 // derived writes about unrelated nodes and answered 400 for a
                 // write that had landed.
                 let request_shapes = self.write_shapes.take();
+                let write = cost::write();
                 let notified = observers
                     .iter()
-                    .try_for_each(|obs| obs.after_commit(self, &delta));
+                    .try_for_each(|obs| cost::run(obs.name(), || obs.after_commit(self, &delta)));
+                drop(write);
                 self.write_shapes = request_shapes;
                 notified?;
             }
@@ -113,3 +125,7 @@ impl Store {
         Ok(())
     }
 }
+
+#[cfg(all(test, feature = "owl"))]
+#[path = "ops_post_commit_tests.rs"]
+mod tests;

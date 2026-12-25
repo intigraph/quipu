@@ -132,7 +132,7 @@ pub(crate) fn register(conn: &Connection) -> rusqlite::Result<()> {
     })
 }
 
-fn local_tokens(iri: &str) -> String {
+pub(crate) fn local_tokens(iri: &str) -> String {
     let local = iri.rsplit(['/', '#', ':']).next().unwrap_or(iri);
     // Keep the original spelling and add CamelCase word boundaries. FTS5's
     // unicode tokenizer supplies punctuation/hyphen/underscore boundaries.

@@ -130,8 +130,10 @@ impl ChangePage {
 /// order and stops at the page: <15ms with identical rows.
 ///
 /// The trade: a graph with few rows read from an old cursor now walks every
-/// row after the cursor (1.4s warm from cursor 0 on that copy). No production
-/// caller reads that way; a `(g, tx)` index is the fix if one appears.
+/// row after the cursor (1.4s warm from cursor 0 on that copy). A new follower
+/// of a graph set does read that way, so [`Store::changes_in_graphs`] and
+/// [`Store::tx_rows_in_graphs`] choose their index by cost (`changes_rows.rs`).
+/// This single-graph page does not.
 fn page_sql(graph: bool) -> &'static str {
     if graph {
         "SELECT DISTINCT tx FROM facts WHERE tx > ?1 AND +g = ?3 ORDER BY tx LIMIT ?2"
@@ -315,12 +317,14 @@ impl Store {
         graphs: &[i64],
     ) -> Result<ChangePage> {
         self.with_change_snapshot(|store| {
-            store.changes_in_graphs_snapshot(since_tx, max_txs, capture, graphs)
+            let read = store.page_read(since_tx, graphs)?;
+            store.changes_in_graphs_by(read, since_tx, max_txs, capture, graphs)
         })
     }
 
-    fn changes_in_graphs_snapshot(
+    fn changes_in_graphs_by(
         &self,
+        read: rows::PageRead,
         since_tx: i64,
         max_txs: usize,
         capture: Capture,
@@ -328,17 +332,7 @@ impl Store {
     ) -> Result<ChangePage> {
         let (watermark_tx, watermark_timestamp) = self.latest_transaction()?;
         self.check_member_migration_boundary(since_tx, watermark_tx, Some(graphs))?;
-        // Graph ids are integers, so they are written into the SQL directly.
-        // `+g` keeps the graph test out of index selection (see `page_sql`).
-        let sql = format!(
-            "SELECT DISTINCT tx FROM facts WHERE tx > ?1 AND +g IN ({}) ORDER BY tx LIMIT ?2",
-            id_list(graphs)
-        );
-        let tx_ids: Vec<i64> = self
-            .conn
-            .prepare(&sql)?
-            .query_map(params![since_tx, max_txs as i64], |r| r.get(0))?
-            .collect::<std::result::Result<_, _>>()?;
+        let tx_ids = self.txs_in_graphs(read, since_tx, max_txs, graphs)?;
         let mut records = Vec::new();
         for tx in &tx_ids {
             self.records_for_tx(

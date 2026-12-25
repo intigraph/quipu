@@ -125,6 +125,11 @@
       "reason": "Proposed successor to quipu-fluents-v1 (three structural tightenings); not accepted. Activation needs its own proposal acceptance and a writer admission-check update."
     },
     {
+      "file": "hardware-inventory.ttl",
+      "action": "exclude",
+      "reason": "Hardware part and peripheral vocabulary; activation needs a deployment declaration, schema review and the subclass axiom asserted as graph data."
+    },
+    {
       "file": "shape-mappings.ttl",
       "action": "exclude",
       "reason": "C1 mapping schema remains unloaded pending separately admitted schema activation; source shipment does not activate constraints."
