@@ -252,6 +252,16 @@ so it builds fast and needs no features:
 cargo test --no-default-features --test cli_test_feature_gates
 ```
 
+A file in `tests/` that needs the feature `ownership-witness-s3` is empty in
+every general CI test job. Add it to the step in `.github/workflows/ci.yml` that
+defines the helper `pilot`, with the name of its most important test. The
+pre-commit hook `feature-test-jobs` refuses a file that no required job names.
+To see which job runs each file:
+
+```bash
+python3 scripts/check-feature-test-jobs.py
+```
+
 Example test pattern (from `src/vector.rs`):
 
 ```rust

@@ -745,7 +745,7 @@ Register-ArgumentCompleter -Native -CommandName 'qp' -ScriptBlock {
             [CompletionResult]::new('--emit-decisions', '--emit-decisions', [CompletionResultType]::ParameterName, 'Write merge decisions to this file')
             [CompletionResult]::new('--decisions', '--decisions', [CompletionResultType]::ParameterName, 'Conflict decisions file')
             [CompletionResult]::new('--reviewer', '--reviewer', [CompletionResultType]::ParameterName, 'With --decisions only: identity reviewing the decided rows')
-            [CompletionResult]::new('--slot-scoped', '--slot-scoped', [CompletionResultType]::ParameterName, 'With --emit-decisions only: emit slot-scoped (v2) decision rows; refused alone')
+            [CompletionResult]::new('--slot-scoped', '--slot-scoped', [CompletionResultType]::ParameterName, 'With --emit-decisions only: emit slot-scoped (v3) decision rows; refused alone')
             [CompletionResult]::new('--propose', '--propose', [CompletionResultType]::ParameterName, 'With --emit-decisions only: also fill a proposal per row; refused alone')
             [CompletionResult]::new('--dry-run', '--dry-run', [CompletionResultType]::ParameterName, 'With --decisions only: preview applying the decisions; refused alone')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')

@@ -2,7 +2,7 @@
 //!
 //! 1. the dispatch arms in `src/main.rs` — what the binary actually accepts
 //! 2. `print_usage()` — what `--help` tells a user
-//! 3. `docs/book/src/reference/cli-sharing.md` — the reference pages
+//! 3. `docs/book/src/reference/cli.md` and `cli-sharing.md` — the reference pages
 //!
 //! Checking the pages against `--help` alone is not enough, and that is not a
 //! hypothetical: when this test was written, `--help` documented `share`,
@@ -18,6 +18,10 @@
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+
+#[allow(dead_code, unused_imports)]
+#[path = "../src/cli_input/catalogue.rs"]
+mod catalogue;
 
 fn repo_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).to_path_buf()
@@ -242,8 +246,17 @@ fn command_sections(page: &str, verb: &str) -> Option<String> {
     let mut out = String::new();
     let mut found = false;
     let mut inside: Option<usize> = None;
+    let mut fenced = false;
     for line in page.lines() {
-        let level = line.chars().take_while(|c| *c == '#').count();
+        if line.trim_start().starts_with("```") {
+            fenced = !fenced;
+        }
+        // `# comment` inside a code block is not a heading.
+        let level = if fenced {
+            0
+        } else {
+            line.chars().take_while(|c| *c == '#').count()
+        };
         if level > 0 && line[level..].starts_with(' ') {
             if inside.is_some_and(|open| level <= open) {
                 inside = None;
@@ -333,6 +346,119 @@ fn the_sharing_reference_page_matches_the_help_text_flags() {
         missing.is_empty(),
         "flags advertised by `--help` but absent from the sharing reference page: {missing:?}"
     );
+}
+
+// ── The catalogue against the reference pages ──────────────────────────────
+
+const CLI_PAGE: &str = "docs/book/src/reference/cli.md";
+const SHARING_PAGE: &str = "docs/book/src/reference/cli-sharing.md";
+
+/// Verbs that are another name for a documented verb.
+const ALIASES: &[(&str, &str)] = &[("load", "knot"), ("query", "read")];
+
+/// Verbs whose options are left to the generated command index. Their section
+/// must link to it.
+const OPTIONS_IN_INDEX: &[&str] = &["mini", "pilot"];
+
+/// Whether `text` holds `word` with no letter, digit or dash on either side.
+fn has_word(text: &str, word: &str) -> bool {
+    let part = |c: char| c.is_ascii_alphanumeric() || c == '-';
+    text.match_indices(word).any(|(i, _)| {
+        !text[..i].chars().next_back().is_some_and(part)
+            && !text[i + word.len()..].chars().next().is_some_and(part)
+    })
+}
+
+/// The row of the "described on other pages" table that names `verb`, with the
+/// text of every page the row links to.
+fn table_scope(cli: &str, verb: &str) -> Option<String> {
+    let cell = format!("`{verb}`");
+    let row = cli.lines().find(|line| {
+        line.starts_with("| `") && line.split('|').nth(1).is_some_and(|c| c.contains(&cell))
+    })?;
+    let mut scope = row.to_string();
+    for link in row.split("](").skip(1) {
+        let target = link.split([')', '#']).next().unwrap_or("");
+        if !target.is_empty() {
+            scope.push_str(&read(&format!("docs/book/src/reference/{target}")));
+        }
+    }
+    Some(scope)
+}
+
+/// Catalogue commands and options that a reader of the two pages cannot find.
+///
+/// The scope is everything written about the top-level verb. An option that two
+/// subcommands share counts as described once one of them names it.
+fn undocumented_commands(cli: &str, sharing: &str) -> Vec<String> {
+    let mut missing = Vec::new();
+    for spec in catalogue::SPECS {
+        let typed = spec.path.split(' ').next().unwrap();
+        let verb = ALIASES
+            .iter()
+            .find(|(alias, _)| *alias == typed)
+            .map_or(typed, |(_, verb)| *verb);
+        let names = BTreeSet::from([typed, verb]);
+        let sections: String = [cli, sharing]
+            .iter()
+            .flat_map(|page| names.iter().map(move |name| command_sections(page, name)))
+            .flatten()
+            .collect();
+        let scope = if sections.is_empty() {
+            table_scope(cli, verb)
+        } else {
+            Some(sections)
+        };
+        let Some(scope) = scope else {
+            missing.push(spec.path.to_string());
+            continue;
+        };
+        for word in spec.path.split(' ') {
+            if !has_word(&scope, word) {
+                missing.push(format!("{}: {word}", spec.path));
+            }
+        }
+        if OPTIONS_IN_INDEX.contains(&verb) {
+            if !scope.contains("cli-commands.md") {
+                missing.push(format!("{verb}: link to the command index"));
+            }
+            continue;
+        }
+        for name in spec.values.split(' ').chain(spec.switches.split(' ')) {
+            let flag = format!("--{name}");
+            if !name.is_empty() && !has_word(&scope, &flag) {
+                missing.push(format!("{}: {flag}", spec.path));
+            }
+        }
+    }
+    missing
+}
+
+#[test]
+fn every_catalogue_command_and_option_is_on_the_reference_pages() {
+    assert!(catalogue::SPECS.len() > 200, "the catalogue is incomplete");
+    let missing = undocumented_commands(&read(CLI_PAGE), &read(SHARING_PAGE));
+    assert!(
+        missing.is_empty(),
+        "commands or options in src/cli_input/catalogue.rs that {CLI_PAGE} and \
+         {SHARING_PAGE} do not describe: {missing:#?}"
+    );
+}
+
+#[test]
+fn removing_one_name_from_a_reference_page_is_reported() {
+    let (cli, sharing) = (read(CLI_PAGE), read(SHARING_PAGE));
+    // (text to remove, what the check must then report)
+    for (text, report) in [
+        ("| `explain` |", "explain"),
+        ("`--depth <N>`", "explain: --depth"),
+        ("`--chunk <N>`", "ingest: --chunk"),
+        ("`--entailment <regime>`", "query: --entailment"),
+    ] {
+        assert!(cli.contains(text), "{CLI_PAGE} no longer contains {text}");
+        let missing = undocumented_commands(&cli.replace(text, ""), &sharing);
+        assert!(missing.iter().any(|m| m == report), "{text}: {missing:?}");
+    }
 }
 
 // ── Citation rot ───────────────────────────────────────────────────────────

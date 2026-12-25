@@ -132,6 +132,20 @@ repos:
         language: system
         pass_filenames: false
         files: ^(README\.md|scripts/(check-readme-badges|test_check_readme_badges)\.py)$
+      # A test file behind this feature is empty in every general test job, so
+      # one that no step names is green without running.
+      - id: feature-test-jobs
+        name: every ownership-witness-s3 test file has a CI job
+        entry: python3 scripts/check-feature-test-jobs.py
+        language: system
+        pass_filenames: false
+        files: ^(tests/.*\.rs|\.github/workflows/ci\.yml|scripts/check-feature-test-jobs\.py)$
+      - id: feature-test-jobs-controls
+        name: feature test job check controls
+        entry: python3 -B scripts/test_check_feature_test_jobs.py
+        language: system
+        pass_filenames: false
+        files: ^(\.github/workflows/ci\.yml|scripts/(check-feature-test-jobs|test_check_feature_test_jobs)\.py)$
       - id: stack-installer-current-command
         name: stack installer current command and review boundary
         entry: python3 scripts/test-install-stack.py

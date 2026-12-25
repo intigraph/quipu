@@ -460,7 +460,7 @@ complete -c quipu -n "__fish_quipu_using_subcommand merge; and not __fish_seen_s
 complete -c quipu -n "__fish_quipu_using_subcommand merge; and not __fish_seen_subcommand_from show resolve" -l emit-decisions -d 'Write merge decisions to this file' -r
 complete -c quipu -n "__fish_quipu_using_subcommand merge; and not __fish_seen_subcommand_from show resolve" -l decisions -d 'Conflict decisions file' -r
 complete -c quipu -n "__fish_quipu_using_subcommand merge; and not __fish_seen_subcommand_from show resolve" -l reviewer -d 'With --decisions only: identity reviewing the decided rows' -r
-complete -c quipu -n "__fish_quipu_using_subcommand merge; and not __fish_seen_subcommand_from show resolve" -l slot-scoped -d 'With --emit-decisions only: emit slot-scoped (v2) decision rows; refused alone'
+complete -c quipu -n "__fish_quipu_using_subcommand merge; and not __fish_seen_subcommand_from show resolve" -l slot-scoped -d 'With --emit-decisions only: emit slot-scoped (v3) decision rows; refused alone'
 complete -c quipu -n "__fish_quipu_using_subcommand merge; and not __fish_seen_subcommand_from show resolve" -l propose -d 'With --emit-decisions only: also fill a proposal per row; refused alone'
 complete -c quipu -n "__fish_quipu_using_subcommand merge; and not __fish_seen_subcommand_from show resolve" -l dry-run -d 'With --decisions only: preview applying the decisions; refused alone'
 complete -c quipu -n "__fish_quipu_using_subcommand merge; and not __fish_seen_subcommand_from show resolve" -s h -l help -d 'Print help'
