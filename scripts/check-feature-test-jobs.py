@@ -9,6 +9,7 @@ helper in the step that wraps that command (`pilot <file>`). Only jobs that
 
 Prints each file with its job and step. Exit 0 = every file is covered.
 1 = a file is named nowhere, or an exception is out of date. 2 = cannot read.
+A file in which every test is `#[ignore]` needs no job; it is only listed.
 
 # arming: ci pre-commit hook feature-test-jobs, on every PR and push.
 """
@@ -27,22 +28,28 @@ ENABLES = {FEATURE, "full"}
 EXCEPTIONS = {
     "cli_help": "runs without the feature in the Shacl and OWL test suites; "
                 "it only adjusts its expectations when the feature is on",
-    "owner_yupana_pilot": "its one test is #[ignore]: it needs an external Yupana build",
 }
 
 GATE = re.compile(rf'feature\s*=\s*"{FEATURE}"')
 NEGATED = re.compile(rf'not\(\s*feature\s*=\s*"{FEATURE}"\s*\)')
 HELPER = re.compile(r"^[ \t]*(\w+)\(\) \{\n(.*?)^[ \t]*\}", re.M | re.S)
+TEST = re.compile(r"^\s*#\[(?:\w+::)?test\b", re.M)
+IGNORE = re.compile(r"^\s*#\[ignore\b", re.M)
 TARGET = re.compile(r"--test[ =]([\w-]+)((?: +(?!-)[\w:]+)*)")
 
 
-def gated_files(root: Path) -> set[str]:
-    """Test targets whose code asks for the feature; comments and not(..) do not count."""
-    found = set()
+def gated_files(root: Path) -> dict[str, bool]:
+    """Test targets whose code asks for the feature; comments and not(..) do not count.
+
+    The value says whether every test in the target is ignored.
+    """
+    found = {}
     for path in [*root.glob("tests/*.rs"), *root.glob("tests/*/main.rs")]:
         code = re.sub(r"^\s*//.*$", "", path.read_text(), flags=re.M)
         if GATE.search(NEGATED.sub("", code)):
-            found.add(path.parent.name if path.name == "main.rs" else path.stem)
+            name = path.parent.name if path.name == "main.rs" else path.stem
+            tests = len(TEST.findall(code))
+            found[name] = 0 < tests == len(IGNORE.findall(code))
     return found
 
 
@@ -84,6 +91,8 @@ def report(root: Path) -> tuple[list[str], list[str]]:
             lines.append(f"{name}: {'; '.join(runs[name])}")
         elif name in EXCEPTIONS:
             lines.append(f"{name}: exception, {EXCEPTIONS[name]}")
+        elif gated[name]:
+            lines.append(f"{name}: no job, every test in it is ignored")
         else:
             problems.append(
                 f"tests/{name}.rs needs the feature {FEATURE}, but no required job in "

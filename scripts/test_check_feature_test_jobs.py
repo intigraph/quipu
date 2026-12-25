@@ -75,10 +75,20 @@ class FeatureTestJobs(unittest.TestCase):
             '//! feature = "ownership-witness-s3"\n#![cfg(not(feature = "ownership-witness-s3"))]\n')
         self.assertEqual(self.problems(), [])
 
+    def test_a_file_needs_no_job_only_while_every_test_is_ignored(self):
+        planted = self.root / "tests/invented.rs"
+        ignored = GATED.replace("#[test]\n", '#[test]\n#[ignore = "needs a tool"]\n')
+        planted.write_text(ignored)
+        lines, problems = jobs.report(self.root)
+        self.assertEqual(problems, [])
+        self.assertIn("invented: no job, every test in it is ignored", lines)
+        planted.write_text(ignored + "#[test]\nfn runs() {}\n")
+        self.assertEqual(len(self.problems()), 1)
+
     def test_a_name_filter_is_shown_and_a_stale_exception_fails(self):
         lines, _ = jobs.report(self.root)
         self.assertTrue(any("pilot_cli_enroll" in l and "only tests matching mini_adapter" in l for l in lines), lines)
-        (self.root / "tests/owner_yupana_pilot.rs").unlink()
+        (self.root / "tests/cli_help.rs").unlink()
         self.assertTrue(any("EXCEPTIONS" in p for p in self.problems()))
 
 
