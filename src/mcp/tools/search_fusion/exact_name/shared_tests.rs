@@ -10,7 +10,7 @@ const LATER: &str = "2026-12-03T00:00:00Z";
 /// In two graphs, by label and by IRI, and in one group.
 const TWIN: &str = "ex:twin a ex:Service ; rdfs:label \"Beta\"@en ; \
      <http://www.w3.org/ns/prov#wasGeneratedBy> ex:episode .\n\
-     ex:episode <http://aegis.gastown.local/ontology/groupId> \"crew\" .";
+     ex:episode <https://scbrown.github.io/quechua/ns#groupId> \"crew\" .";
 
 /// ROOT and four named graphs. `g1` and `g2` hold one node, `g3` holds the host.
 fn fixture() -> (tempfile::TempDir, Store, Vec<String>) {
