@@ -4,7 +4,7 @@ use super::set_lifecycle::{
     refused,
 };
 use super::set_prepare::{FilePin, Phase};
-use super::{GraphFact, OwnerLock, ReversePlan, ReverseState, Store};
+use super::{OwnerLock, ReversePlan, ReverseState, Store, routed_reverse::SetMember};
 use crate::{Result, graph_catalog::GraphSetCatalog};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -37,11 +37,19 @@ pub struct Status {
     pub catalog_revision: u64,
 }
 
-struct Member {
+/// One member's sealed journal evidence, checked before any file is read.
+struct Sealed {
     graph: String,
-    sealed: String,
-    facts: Vec<GraphFact>,
+    digest: String,
     last: Record,
+}
+
+/// The receipt, and the full reads of the set's members in the legacy file
+/// and in the owner that it took.
+struct Reversed {
+    status: Status,
+    #[cfg_attr(not(test), allow(dead_code))]
+    reads: [usize; 2],
 }
 
 /// Native offline operator adapter: S1 authenticates the stopped owner before
@@ -56,6 +64,7 @@ pub fn reverse_pilot_set(
 ) -> Result<Status> {
     use super::ownership_admission::{EnrolledStartup, admit};
     use super::set_cutover::routed_witness;
+    use super::set_lifecycle::read_ahead;
     let legacy_db = legacy_path
         .to_str()
         .ok_or_else(|| refused("non-UTF8 legacy path"))?;
@@ -67,6 +76,8 @@ pub fn reverse_pilot_set(
     {
         let owner = Store::open_read_only(owner_db)?;
         let mut legacy = Store::open_read_only(legacy_db)?;
+        read_ahead(&owner)?;
+        read_ahead(&legacy)?;
         legacy.reverse_from(
             &owner,
             &Request {
@@ -74,6 +85,7 @@ pub fn reverse_pilot_set(
                 ..*request
             },
             "",
+            |_| Ok(()),
         )?;
     }
     let current = GraphSetCatalog::from_json(request.graph_set)?;
@@ -108,6 +120,8 @@ pub fn reverse_pilot_set(
     } else {
         Store::open_read_only(legacy_db)?
     };
+    read_ahead(owner.reader())?;
+    read_ahead(&legacy)?;
     legacy.reverse_graph_set(&owner, request, &crate::time::now_iso())
 }
 
@@ -161,10 +175,19 @@ impl Store {
                 .claim_exclusive()?;
         }
         // Revalidate the complete packet with both files held before any step.
-        self.reverse_from(owner.reader(), req, at)
+        Ok(self
+            .reverse_from(owner.reader(), req, at, |_| Ok(()))?
+            .status)
     }
 
-    fn reverse_from(&mut self, owner: &Store, req: &Request<'_>, at: &str) -> Result<Status> {
+    /// `edge` runs after each durable step.
+    fn reverse_from(
+        &mut self,
+        owner: &Store,
+        req: &Request<'_>,
+        at: &str,
+        mut edge: impl FnMut(&str) -> Result<()>,
+    ) -> Result<Reversed> {
         if !self.conn.is_autocommit() {
             return Err(refused("reverse requires durable transaction boundaries"));
         }
@@ -229,7 +252,7 @@ impl Store {
         }) {
             return Err(refused("coordinator contains an unprepared member"));
         }
-        let mut members = Vec::new();
+        let mut sealed = Vec::new();
         for prepared_member in &prepared.members {
             let graph = &prepared_member.graph;
             let records: Vec<_> = journal
@@ -267,20 +290,29 @@ impl Store {
                     "member journal has a changed seal, epoch or unfinished forward crossing",
                 ));
             }
-            let sealed = seal
+            let digest = seal
                 .legacy_current_digest
-                .as_deref()
+                .clone()
                 .ok_or_else(|| refused("missing forward fence digest"))?;
-            let facts = owner.export_routed_graph(graph)?;
-            let plan = ReversePlan {
-                graph,
-                catalog_revision: current.physical().revision(),
-                generation: route.generation,
-            };
-            let state = self.retained_reverse_state(&plan, &facts, sealed)?;
+            sealed.push(Sealed {
+                graph: graph.clone(),
+                digest,
+                last: (*last).clone(),
+            });
+        }
+        let plan = |graph| ReversePlan {
+            graph,
+            catalog_revision: current.physical().revision(),
+            generation: route.generation,
+        };
+        // Prove EVERY member before the first one advances: one read of each
+        // file, one member at a time.
+        let mut members = Vec::new();
+        for Sealed { graph, digest, .. } in &sealed {
+            let mut member = SetMember::read(self, owner, graph, digest)?;
+            let state = self.retained_reverse_state(&plan(graph), &mut member)?;
             if matches!(state, ReverseState::Proven | ReverseState::Lifted)
-                && self.member_current_digest(graph)?
-                    != self.member_current_digest_of(graph, &facts)?
+                && !self.retained_reverse_equal(&mut member)?
             {
                 return Err(refused("previously proven member no longer equals owner"));
             }
@@ -289,69 +321,70 @@ impl Store {
                     "catalog was published before reconciliation completed",
                 ));
             }
-            members.push(Member {
-                graph: graph.clone(),
-                sealed: sealed.into(),
-                facts,
-                last: (*last).clone(),
-            });
+            members.push(member);
         }
         let mut statuses = Vec::new();
-        for member in members {
-            let plan = ReversePlan {
-                graph: &member.graph,
-                catalog_revision: current.physical().revision(),
-                generation: route.generation,
-            };
-            let mut state = self.retained_reverse_state(&plan, &member.facts, &member.sealed)?;
+        let mut reads = [0; 2];
+        for (Sealed { graph, last, .. }, mut member) in sealed.iter().zip(members) {
+            let plan = plan(graph);
+            let mut state = self.retained_reverse_state(&plan, &mut member)?;
             if req.execute {
-                if member.last.step == Step::Published {
+                if last.step == Step::Published {
                     journal.append(Record {
                         step: Step::Reconciling,
                         ts: at.into(),
                         tx_id: self.latest_tx_id()?,
-                        ..member.last.clone()
+                        ..last.clone()
                     })?;
+                    edge("reconciling-record")?;
                 }
                 while state != ReverseState::Lifted {
                     // Each step owns exactly one outer transaction. Hold the
                     // enrolled lineage permit through its physical completion.
                     state = self.ownership_operation(|legacy| {
-                        legacy.retained_reverse_step(&plan, &member.facts, &member.sealed, at)
+                        legacy.retained_reverse_step(&plan, &mut member, at)
                     })?;
+                    edge(state.as_str())?;
                 }
-                if self.member_current_digest(&member.graph)?
-                    != self.member_current_digest_of(&member.graph, &member.facts)?
-                {
+                if !self.retained_reverse_equal(&mut member)? {
                     return Err(refused(
                         "reconciled member differs from exact owner current state",
                     ));
                 }
-                if member.last.step != Step::Reversed {
+                if last.step != Step::Reversed {
                     journal.append(Record {
                         step: Step::Reversed,
                         ts: at.into(),
                         tx_id: self.latest_tx_id()?,
-                        ..member.last
+                        ..last.clone()
                     })?;
+                    edge("reversed-record")?;
                 }
             }
+            let (seal, owner_facts) = member.owner_seal();
             statuses.push(MemberStatus {
-                graph: member.graph.clone(),
+                graph: graph.clone(),
                 state: state.as_str(),
-                owner_facts: member.facts.len(),
-                multiset_sha256: self.member_current_digest_of(&member.graph, &member.facts)?,
+                owner_facts,
+                multiset_sha256: seal.to_owned(),
             });
+            for (total, count) in reads.iter_mut().zip(member.reads) {
+                *total += count;
+            }
         }
         let mut published = live == req.next_catalog;
         if req.execute && !published {
             publish_catalog(req.catalog, req.graph_set, req.next_catalog)?;
             published = true;
+            edge("catalog-published")?;
         }
-        Ok(Status {
-            members: statuses,
-            catalog_published: published,
-            catalog_revision: next.physical().revision(),
+        Ok(Reversed {
+            status: Status {
+                members: statuses,
+                catalog_published: published,
+                catalog_revision: next.physical().revision(),
+            },
+            reads,
         })
     }
 }

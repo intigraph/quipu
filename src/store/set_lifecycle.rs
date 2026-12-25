@@ -4,11 +4,12 @@ use crate::{Error, Result};
 #[cfg(all(feature = "ownership-witness-s3", not(target_arch = "wasm32")))]
 #[path = "set_lifecycle_admission.rs"]
 pub(in crate::store) mod admission;
+#[path = "set_lifecycle_compare.rs"]
+pub(in crate::store) mod compare;
 #[path = "set_lifecycle_digest.rs"]
 pub(crate) mod digest;
 #[path = "set_lifecycle_journal.rs"]
 pub(crate) mod journal;
-#[cfg(all(feature = "ownership-witness-s3", not(target_arch = "wasm32")))]
 #[path = "set_lifecycle_proof.rs"]
 pub(in crate::store) mod proof;
 #[cfg(all(feature = "ownership-witness-s3", not(target_arch = "wasm32")))]
@@ -16,6 +17,16 @@ pub use admission::{AdmissionRefusal, Admit, admit};
 
 pub(crate) fn refused(why: impl std::fmt::Display) -> Error {
     Error::PolicyDenied(format!("graph-set lifecycle: {why}"))
+}
+
+/// A member scan follows an index, so on a busy disk it waits for one page at
+/// a time. A mapped file lets the kernel read the surroundings of each miss.
+/// `SQLite` maps at most the first two gigabytes; the rest is read as before.
+#[cfg(all(feature = "ownership-witness-s3", not(target_arch = "wasm32")))]
+pub(in crate::store) fn read_ahead(store: &super::Store) -> Result<()> {
+    store.conn.pragma_update(None, "mmap_size", i64::MAX)?;
+    store.conn.pragma_update(None, "cache_size", -262_144)?;
+    Ok(())
 }
 
 /// Whether the prepared owner holds the compact vector mirror. The stop calls
@@ -79,6 +90,8 @@ impl super::Store {
         digest::current_state_digest(self, graph)
     }
 
+    /// The same seal over facts that a test holds in memory.
+    #[cfg(test)]
     pub(super) fn member_current_digest_of(
         &self,
         graph: &str,

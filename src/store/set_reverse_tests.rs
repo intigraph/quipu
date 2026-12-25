@@ -1,5 +1,6 @@
 use super::*;
-use crate::store::graph_multiset_sha256;
+use crate::store::set_lifecycle::compare::compare;
+use crate::store::{GraphFact, SliceFact, graph_multiset_sha256};
 use crate::{Datum, Error, Op, Value};
 use serde_json::json;
 use std::os::unix::fs::PermissionsExt;
@@ -301,7 +302,8 @@ fn every_member_step_and_external_journal_gap_resumes_without_double_application
         let mut remaining = stop;
         for graph in GRAPHS {
             let sealed = lab.legacy.member_current_digest(graph).unwrap();
-            let facts = lock.export_routed_graph(graph).unwrap();
+            let mut member =
+                SetMember::read(&mut lab.legacy, lock.reader(), graph, &sealed).unwrap();
             let plan = ReversePlan {
                 graph,
                 catalog_revision: 3,
@@ -309,7 +311,7 @@ fn every_member_step_and_external_journal_gap_resumes_without_double_application
             };
             for _ in 0..remaining.min(3) {
                 lab.legacy
-                    .retained_reverse_step(&plan, &facts, &sealed, AT)
+                    .retained_reverse_step(&plan, &mut member, AT)
                     .unwrap();
             }
             remaining = remaining.saturating_sub(3);
@@ -329,27 +331,27 @@ fn interrupted_reconciliation_rolls_back_retractions_and_resumes() {
     let mut lab = Lab::new();
     let lock = lab.lock();
     let sealed = lab.legacy.member_current_digest(GRAPHS[0]).unwrap();
-    let facts = lock.export_routed_graph(GRAPHS[0]).unwrap();
+    let mut member = SetMember::read(&mut lab.legacy, lock.reader(), GRAPHS[0], &sealed).unwrap();
     let plan = ReversePlan {
         graph: GRAPHS[0],
         catalog_revision: 3,
         generation: 7,
     };
     lab.legacy
-        .retained_reverse_step(&plan, &facts, &sealed, AT)
+        .retained_reverse_step(&plan, &mut member, AT)
         .unwrap();
     let before = lab.history();
     lab.legacy.conn.execute_batch("CREATE TRIGGER fail_reverse_assert BEFORE INSERT ON facts WHEN NEW.op=1 BEGIN SELECT RAISE(ABORT,'injected reconciliation failure'); END;").unwrap();
     assert!(
         lab.legacy
-            .retained_reverse_step(&plan, &facts, &sealed, AT)
+            .retained_reverse_step(&plan, &mut member, AT)
             .is_err()
     );
     assert_eq!(lab.history(), before);
     assert_eq!(lab.legacy.member_current_digest(GRAPHS[0]).unwrap(), sealed);
     assert_eq!(
         lab.legacy
-            .retained_reverse_state(&plan, &facts, &sealed)
+            .retained_reverse_state(&plan, &mut member)
             .unwrap(),
         ReverseState::Reconciling
     );
@@ -358,6 +360,30 @@ fn interrupted_reconciliation_rolls_back_retractions_and_resumes() {
         .execute_batch("DROP TRIGGER fail_reverse_assert")
         .unwrap();
     lab.run(&lock, true).unwrap();
+}
+
+/// An in-memory store that holds exactly these facts of the first member.
+fn filled(facts: &[GraphFact]) -> Store {
+    let mut store = Store::open_in_memory().unwrap();
+    let g = store.graph_create(GRAPHS[0]).unwrap();
+    for row in facts {
+        let f = &row.fact;
+        let datum = Datum {
+            entity: store.intern(&f.subject).unwrap(),
+            attribute: store.intern(&f.predicate).unwrap(),
+            value: match &f.object {
+                Ok(iri) => Value::Ref(store.intern(iri).unwrap()),
+                Err(value) => value.clone(),
+            },
+            valid_from: f.valid_from.clone(),
+            valid_to: None,
+            op: Op::Assert,
+        };
+        store
+            .transact_to_graph(&[datum], AT, None, row.source.as_deref(), g)
+            .unwrap();
+    }
+    store
 }
 
 #[test]
@@ -388,20 +414,22 @@ fn retained_difference_preserves_unchanged_producer_claims() {
         .unwrap();
     changed.source = Some("producer-c".into());
     changed.fact.valid_from = "2026-11-02T00:00:00Z".into();
+    let owner = filled(&owner);
     legacy.fence_routed_graph(GRAPHS[0], 3, 7).unwrap();
     let plan = ReversePlan {
         graph: GRAPHS[0],
         catalog_revision: 3,
         generation: 7,
     };
+    let mut member = SetMember::read(&mut legacy, &owner, GRAPHS[0], &sealed).unwrap();
     while legacy
-        .retained_reverse_step(&plan, &owner, &sealed, "2026-11-03T00:00:00Z")
+        .retained_reverse_step(&plan, &mut member, "2026-11-03T00:00:00Z")
         .unwrap()
         != ReverseState::Lifted
     {}
     assert_eq!(
         legacy.member_current_digest(GRAPHS[0]).unwrap(),
-        legacy.member_current_digest_of(GRAPHS[0], &owner).unwrap()
+        owner.member_current_digest(GRAPHS[0]).unwrap()
     );
     for (tx, expected_live) in original.into_iter().zip([true, false]) {
         let live: bool = legacy
@@ -416,7 +444,7 @@ fn retained_difference_preserves_unchanged_producer_claims() {
     }
     let head = legacy.latest_tx_id().unwrap();
     legacy
-        .retained_reverse_step(&plan, &owner, &sealed, "2026-11-03T00:00:00Z")
+        .retained_reverse_step(&plan, &mut member, "2026-11-03T00:00:00Z")
         .unwrap();
     assert_eq!(legacy.latest_tx_id().unwrap(), head);
 }
@@ -536,5 +564,327 @@ fn missing_or_empty_admission_journal_is_never_created_or_initialized() {
     for execute in [false, true] {
         assert!(lab.run(&lock, execute).is_err());
         assert!(std::fs::read(&path).unwrap().is_empty());
+    }
+}
+
+/// Runs the reverse with a hook after each durable step.
+fn run_with(
+    lab: &mut Lab,
+    lock: &OwnerLock,
+    edge: impl FnMut(&str) -> Result<()>,
+) -> Result<Reversed> {
+    let request = Request {
+        graph_set: &lab.current,
+        next_catalog: &lab.next,
+        graph: GRAPHS[1],
+        journal: &lab.dir.path().join("set.journal"),
+        catalog: &lab.dir.path().join("catalog.json"),
+        execute: true,
+    };
+    lab.legacy
+        .ensure_ownership_writable()
+        .and_then(|()| lab.legacy.reverse_from(lock.reader(), &request, AT, edge))
+}
+
+/// Everything the reverse leaves behind, each closed and asserted claim with
+/// its transaction included.
+fn outcome(lab: &Lab) -> (Vec<String>, Vec<String>, Vec<String>, Vec<u8>) {
+    let rows = |sql: &str| -> Vec<String> {
+        lab.legacy
+            .conn
+            .prepare(sql)
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<std::result::Result<_, _>>()
+            .unwrap()
+    };
+    let journal = std::fs::read_to_string(lab.dir.path().join("set.journal")).unwrap();
+    let steps = journal
+        .lines()
+        .skip(1)
+        .map(|line| {
+            let r: Record = serde_json::from_str(line).unwrap();
+            format!(
+                "{} {:?} {:?}",
+                r.member_graph_iri, r.step, r.legacy_current_digest
+            )
+        })
+        .collect();
+    (
+        rows(
+            "SELECT f.g||' '||f.e||' '||f.a||' '||hex(f.v)||' '||f.tx||' '||f.op||' '||f.valid_from
+             ||' '||ifnull(f.valid_to,'-')||' '||ifnull(t.source,'-')
+             FROM facts f JOIN transactions t ON t.id=f.tx ORDER BY f.rowid",
+        ),
+        rows(
+            "SELECT iri||' '||from_revision||' '||to_revision||' '||multiset_sha256||' '||facts
+             ||' '||state FROM routed_graph_reconcile ORDER BY iri",
+        ),
+        steps,
+        std::fs::read(lab.dir.path().join("catalog.json")).unwrap(),
+    )
+}
+
+#[test]
+fn a_stop_after_every_durable_step_resumes_to_the_same_result() {
+    let mut straight = Lab::new();
+    let lock = straight.lock();
+    let mut edges = Vec::new();
+    let receipt = run_with(&mut straight, &lock, |name| {
+        edges.push(name.to_owned());
+        Ok(())
+    })
+    .unwrap();
+    let member = [
+        "reconciling-record",
+        "reconciling",
+        "proven",
+        "lifted",
+        "reversed-record",
+    ];
+    let mut names = [member; 3].concat();
+    names.push("catalog-published");
+    assert_eq!(edges, names);
+    // Each file is read once before the first write. After that legacy is
+    // read again only for what an import changed: the member itself, and each
+    // later member before its own import.
+    assert_eq!(receipt.reads, [3 + 3 + 2, 3]);
+    let expected = outcome(&straight);
+    for stop in 0..edges.len() {
+        let mut lab = Lab::new();
+        let lock = lab.lock();
+        let mut step = 0;
+        let stopped = run_with(&mut lab, &lock, |_| {
+            step += 1;
+            if step > stop {
+                return Err(refused("injected stop"));
+            }
+            Ok(())
+        });
+        assert!(stopped.is_err());
+        drop(lab.legacy);
+        lab.legacy = Store::open(lab.dir.path().join("legacy.db").to_str().unwrap()).unwrap();
+        let resumed = run_with(&mut lab, &lock, |_| Ok(())).unwrap();
+        assert_eq!(
+            serde_json::to_value(&resumed.status).unwrap()["members"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|m| (
+                    m["graph"].clone(),
+                    m["state"].clone(),
+                    m["owner_facts"].clone()
+                ))
+                .collect::<Vec<_>>(),
+            GRAPHS
+                .map(|g| (json!(g), json!("lifted"), json!(3)))
+                .to_vec()
+        );
+        let mut actual = outcome(&lab);
+        // Store and epoch ids differ between two labs, facts do not.
+        actual.3.clone_from(&expected.3);
+        assert_eq!(actual, expected, "stop {stop}");
+        assert_eq!(
+            std::fs::read(lab.dir.path().join("catalog.json")).unwrap(),
+            lab.next
+        );
+    }
+}
+
+/// Write to the legacy file behind the reverse. A raw connection takes no
+/// writer lease, and without the fence triggers only the change counters and
+/// the digests can notice it.
+fn tamper(lab: &Path, sql: &str) {
+    let raw = rusqlite::Connection::open(lab.join("legacy.db")).unwrap();
+    let fences: Vec<(String, String)> = raw
+        .prepare("SELECT name, sql FROM sqlite_master WHERE type='trigger' AND tbl_name='facts'")
+        .unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+        .unwrap()
+        .collect::<std::result::Result<_, _>>()
+        .unwrap();
+    for (name, _) in &fences {
+        raw.execute_batch(&format!("DROP TRIGGER \"{name}\""))
+            .unwrap();
+    }
+    assert_eq!(raw.execute(sql, []).unwrap(), 1, "{sql}");
+    for (_, create) in &fences {
+        raw.execute_batch(create).unwrap();
+    }
+}
+
+#[test]
+fn a_member_changed_behind_the_reverse_is_read_again_and_never_advances() {
+    // Steps of the first member and the first of the second one; the change
+    // hits the last member, so its own check has to find it.
+    for stop in 1..=6 {
+        let mut lab = Lab::new();
+        let lock = lab.lock();
+        let dir = lab.dir.path().to_owned();
+        let id = lab.legacy.committed_graph_id(GRAPHS[2]).unwrap().unwrap();
+        let mut step = 0;
+        let error = run_with(&mut lab, &lock, |_| {
+            step += 1;
+            if step == stop {
+                tamper(
+                    &dir,
+                    &format!(
+                        "UPDATE facts SET valid_from='2020-01-01T00:00:00Z' WHERE rowid=
+                         (SELECT min(rowid) FROM facts WHERE g={id} AND op=1 AND valid_to IS NULL)"
+                    ),
+                );
+            }
+            Ok(())
+        })
+        .err()
+        .unwrap();
+        assert!(
+            matches!(&error, Error::GraphSetFenceBreach { graph } if graph == GRAPHS[2]),
+            "stop {stop}: {error}"
+        );
+        assert_eq!(
+            std::fs::read(dir.join("catalog.json")).unwrap(),
+            lab.current
+        );
+        let fences = lab.legacy.routed_graph_fence_rows().unwrap();
+        assert!(fences.iter().any(|row| row.0 == GRAPHS[2]));
+    }
+}
+
+#[test]
+fn an_imported_member_changed_before_its_lift_stays_fenced() {
+    let mut lab = Lab::new();
+    let lock = lab.lock();
+    let dir = lab.dir.path().to_owned();
+    let id = lab.legacy.committed_graph_id(GRAPHS[0]).unwrap().unwrap();
+    let error = run_with(&mut lab, &lock, |name| {
+        if name == "proven" {
+            tamper(
+                &dir,
+                &format!(
+                    "UPDATE facts SET valid_from='2020-01-01T00:00:00Z' WHERE rowid=
+                     (SELECT min(rowid) FROM facts WHERE g={id} AND op=1 AND valid_to IS NULL)"
+                ),
+            );
+        }
+        Ok(())
+    })
+    .err()
+    .unwrap();
+    assert!(error.to_string().contains("staying fenced"), "{error}");
+    assert_eq!(lab.legacy.routed_graph_fence_rows().unwrap().len(), 3);
+}
+
+#[test]
+fn a_change_outside_the_set_costs_a_read_and_does_not_refuse() {
+    let mut lab = Lab::new();
+    let lock = lab.lock();
+    let dir = lab.dir.path().to_owned();
+    let id = lab.legacy.committed_graph_id(OTHER).unwrap().unwrap();
+    let reversed = run_with(&mut lab, &lock, |name| {
+        if name == "catalog-published" {
+            return Ok(());
+        }
+        tamper(
+            &dir,
+            &format!(
+                "UPDATE facts SET valid_from=valid_from WHERE rowid=
+                 (SELECT min(rowid) FROM facts WHERE g={id})"
+            ),
+        );
+        Ok(())
+    })
+    .unwrap();
+    assert!(reversed.status.catalog_published);
+    assert!(reversed.reads[0] > 8, "{:?}", reversed.reads);
+    assert_eq!(reversed.reads[1], 3);
+}
+
+fn fact(s: &str, p: &str, object: std::result::Result<&str, Value>, source: &str) -> GraphFact {
+    GraphFact {
+        source: (!source.is_empty()).then(|| source.into()),
+        fact: SliceFact {
+            subject: s.into(),
+            predicate: p.into(),
+            object: object.map(Into::into),
+            valid_from: AT.into(),
+        },
+    }
+}
+
+/// The streamed comparison finds the seals and the facts that a comparison of
+/// two complete exports finds, in every kind of fact.
+#[test]
+fn a_streamed_comparison_equals_the_comparison_of_two_exports() {
+    let blank = format!("{}b1", crate::rdf::BLANK_PREFIX);
+    let nan = |bits| Value::Float(f64::from_bits(bits));
+    let typed = |lexical: &str| Value::Typed {
+        lexical: lexical.into(),
+        datatype: "http://www.w3.org/2001/XMLSchema#integer".into(),
+    };
+    let pool = [
+        fact("urn:a", "urn:p", Ok("urn:o"), "one"),
+        fact("urn:a", "urn:p", Ok("urn:o"), "two"),
+        fact("urn:a", "urn:p", Ok("urn:o"), ""),
+        fact("urn:a", "urn:p", Err(Value::Str("urn:o".into())), "one"),
+        fact(&blank, "urn:p", Ok(&blank), "one"),
+        fact("urn:a", "urn:p", Err(nan(0x7ff8_0000_0000_0000)), "one"),
+        fact("urn:a", "urn:p", Err(nan(0x7ff8_0000_0000_0001)), "one"),
+        fact("urn:a", "urn:p", Err(Value::Int(1)), "one"),
+        fact("urn:a", "urn:p", Err(typed("1")), "one"),
+        fact("urn:a", "urn:p", Err(typed("01")), "one"),
+        fact("urn:a", "urn:p", Err(Value::Bytes(vec![0, 255])), "one"),
+        // One seal row, two facts: only the lengths tell them apart.
+        fact("urn:a> <urn:b", "urn:c", Ok("urn:o"), "one"),
+        fact("urn:a", "urn:b> <urn:c", Ok("urn:o"), "one"),
+    ];
+    let mut seed = 7_u32;
+    for round in 0..40 {
+        let mut some = || -> Vec<GraphFact> {
+            pool.iter()
+                .filter(|_| {
+                    seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                    seed >> 31 == 0
+                })
+                .cloned()
+                .collect()
+        };
+        let (mut legacy, owner) = (filled(&some()), filled(&some()));
+        let [old, new] = [&legacy, &owner].map(|s| s.export_routed_graph(GRAPHS[0]).unwrap());
+        let found = compare(&mut legacy, &owner, GRAPHS[0]).unwrap();
+        for (seal, facts) in [(&found.legacy, &old), (&found.owner, &new)] {
+            let whole = legacy.member_current_digest_of(GRAPHS[0], facts).unwrap();
+            assert_eq!(seal, &whole, "round {round}");
+        }
+        assert_eq!(found.owner_facts, new.len());
+        let key = |f: &GraphFact| {
+            format!(
+                "{:?} {:?}",
+                f,
+                f.fact.object.as_ref().map_err(Value::to_bytes)
+            )
+        };
+        let only = |a: &[GraphFact], b: &[GraphFact]| -> Vec<String> {
+            let mut other: Vec<_> = b.iter().map(key).collect();
+            a.iter()
+                .map(key)
+                .filter(|f| match other.iter().position(|o| o == f) {
+                    Some(place) => {
+                        other.remove(place);
+                        false
+                    }
+                    None => true,
+                })
+                .collect()
+        };
+        for (store, rows, expected) in [
+            (&legacy, &found.difference.legacy, only(&old, &new)),
+            (&owner, &found.difference.owner, only(&new, &old)),
+        ] {
+            let g = store.committed_graph_id(GRAPHS[0]).unwrap().unwrap();
+            let facts = store.facts_at(g, rows).unwrap();
+            assert_eq!(facts.iter().map(key).collect::<Vec<_>>(), expected);
+        }
     }
 }
