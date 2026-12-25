@@ -136,6 +136,10 @@ fn silent(fx: &Fx, graph: &str) -> Vec<(&'static str, Json)> {
             json!({"source":"none","repair":"test","graph":graph,"apply":true,"expect":0}),
         ),
         ("/reason", json!({"rules":rule,"graph":graph})),
+        (
+            "/knot",
+            json!({"turtle":"","graph":graph,"replace_snapshot":true,"snapshot":"none"}),
+        ),
     ]
 }
 

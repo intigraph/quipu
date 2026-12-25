@@ -102,7 +102,8 @@ the frozen copy. `HEAD` gets the same status without a body.
 | `/retract/source` with `graph` | refused, the plan too |
 | `/embed_backfill_graph` | refused |
 | `/proposals` with `plan`, `/proposal/accept` with `dry_run` | the plan lists it in `moved_graphs`: `named_graphs` and `snapshots` were read without its current data |
-| `/patch` | refused, also when the frozen copy already holds the change |
+| `/patch`, `/episode`, `/knot` | refused, also when the frozen copy already holds the change. An episode that is routed to the owner is written there |
+| `/import/promote` with `target_graph` or `retire_from` | refused, the dry run too |
 
 History is what the central file recorded before the move. It never shows what
 was written later. `PUT`, `POST` and `DELETE` of `/rdf-graph-store` on a moved
