@@ -195,8 +195,10 @@ fn subject_lookup_patterns<'a>(
 }
 
 /// Bind a plain BGP or constant GRAPH/UNION thereof to a left relation. Every right
-/// subject must be constant or an IRI bound in every input row, and at least
-/// one must be newly supplied by the left operand. FILTER, OPTIONAL, MINUS,
+/// subject must be constant or bound in every input row, and at least one must
+/// be newly supplied by the left operand. A row that binds one to a literal or
+/// an unknown IRI is a probe that ends at once (`binds_no_node`); declining for
+/// it evaluated the right side unbound, a scan of the whole graph. FILTER, OPTIONAL, MINUS,
 /// paths, variable GRAPH and subqueries keep bottom-up evaluation.
 ///
 /// Only expression-free BGP substitution is used: no expression gains visibility of bindings
@@ -384,7 +386,7 @@ fn subject_bind_vars(
                 for (i, row) in left_rows.iter().enumerate() {
                     // Preparation is inside the same deadline as execution.
                     check_eval_budget(ctx, i, 0)?;
-                    if !matches!(row.get(name), Some(crate::types::Value::Ref(id)) if *id > 0) {
+                    if !row.contains_key(name) {
                         return Ok(None);
                     }
                 }

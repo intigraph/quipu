@@ -517,6 +517,17 @@ fn compact_vectors_config_defaults_off_and_loads_explicit_flag() {
 }
 
 #[test]
+fn refusing_unbound_text_scans_is_an_opt_in() {
+    let default: ConfigFile = toml::from_str("[quipu]\nstore_path='/d'\n").unwrap();
+    assert!(!default.quipu.search.refuse_unbound_text_scans);
+    let on: ConfigFile = toml::from_str(
+        "[quipu]\nstore_path='/d'\n[quipu.search]\nrefuse_unbound_text_scans=true\n",
+    )
+    .unwrap();
+    assert!(on.quipu.search.refuse_unbound_text_scans);
+}
+
+#[test]
 fn shared_vector_copy_defaults_on_and_can_be_disabled() {
     let default: ConfigFile = toml::from_str("[quipu]\nstore_path='/d'\n").unwrap();
     assert!(default.quipu.search.shared_vector_copy);

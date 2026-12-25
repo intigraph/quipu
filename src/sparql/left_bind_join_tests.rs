@@ -195,11 +195,19 @@ fn declines_a_right_side_that_could_observe_substitution() {
         &store,
         "PREFIX ex: <http://example.org/> SELECT * WHERE { ?s ex:name ?n OPTIONAL { ?s ex:age ?a OPTIONAL { ?s ex:role ?r } } }",
     );
-    // A subject bound to a literal is never substituted.
-    declines(
-        &store,
-        r#"PREFIX ex: <http://example.org/> SELECT * WHERE { VALUES ?s { "alice" } OPTIONAL { ?s ex:age ?a } }"#,
+}
+
+#[test]
+fn a_literal_or_unknown_subject_is_kept_unmatched_exactly_as_bottom_up() {
+    // Neither names a node, so neither matches; declining for them scanned.
+    let (probed, bottom_up, n) = both_ways(
+        &store(),
+        r#"PREFIX ex: <http://example.org/> SELECT * WHERE { VALUES ?s { "alice" ex:nobody ex:alice } OPTIONAL { ?s ex:age ?age } }"#,
+        &TemporalContext::default(),
     );
+    assert_eq!(probed, bottom_up);
+    // The two unmatched values, and alice twice.
+    assert_eq!(n, 4);
 }
 
 #[test]

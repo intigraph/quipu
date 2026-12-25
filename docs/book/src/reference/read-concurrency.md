@@ -25,6 +25,40 @@ time spent waiting behind the writer, so it is a saturation signal, not a
 reader-queue measurement by itself. `read_pool_size = 0` makes every read serialise behind the writer
 (the rollback).
 
+### Prefix bindings before serving
+
+JSON results are compacted with the prefix bindings that the retained shape
+history established, so a compact response needs every shape version ever loaded
+to have been parsed once. The server does that at startup, on its own thread and
+read-only connection. All of the process's connections to that database share
+the result: the pool, a connection opened later, and reads inside a
+[shared query](#identical-overlapping-queries). A newly loaded shape version
+costs only its own parse, once.
+
+The listener waits at most `[quipu.search] startup_warm_wait_ms`, counted from
+the start of the replay. It is the same setting, and the same reasons to raise
+it, as for the
+[vector copy](../architecture/vector-search.md#loading-before-serving); the two
+load side by side. Read workers and `--mcp-stdio` servers do not wait. If the
+wait runs out, the server starts and the replay continues. A compact read that
+needs the bindings then waits for that replay, within its own budget and while
+holding its reader, instead of running another. If the replay fails, the server
+starts and the next compact read continues from the last version that parsed.
+
+One log line and one step of `quipu_prefix_warm_total{outcome}` on `/metrics`
+report how it went:
+
+| Outcome | Log line |
+|---|---|
+| `ready` | `prefix bindings: replayed the shape history in N ms` |
+| `late` | `prefix bindings: still replaying after N ms; serving now, …` |
+| `failed` | `prefix bindings: startup replay failed, …` |
+
+If a start reports `late`, raise the setting above the replay time, after
+extending the supervisor's start and health-check limits. Graphs that live in
+their own store files are not replayed at startup; the first compact read that
+uses such a file's shapes does it, once for all readers of the file.
+
 ### Cooperative heavy reads
 
 `heavy_read_operations = ["<label>", ...]` with `heavy_read_permits = K` caps
@@ -109,6 +143,23 @@ Two budgets bound a read; both answer HTTP 408 when they run out:
 
 The first message points at queueing (capacity or other callers), the second
 at the query itself.
+
+One kind of query can only end at that deadline on a large store: a text filter
+over every graph with no subject, predicate, object or graph bound, such as
+
+```sparql
+SELECT ?g ?s ?p ?o WHERE {
+  GRAPH ?g { ?s ?p ?o . FILTER(CONTAINS(STR(?s), "word")) }
+} LIMIT 40
+```
+
+`[quipu.search] refuse_unbound_text_scans = true` (default `false`) refuses it
+before it runs, with HTTP 400 and the advice of the timeout message. The same
+query runs if it binds any position, bounds the graphs (`GRAPH <iri>`,
+`FROM NAMED`, `VALUES ?g`, or a string test on `?g`), fixes a variable in the
+filter (`?p = <iri>`, `IN`), or joins another pattern. Text filters over the
+default graph always run. The setting covers `/query` and `quipu_query`, not the
+server's own text fallbacks.
 
 ## Early read shedding
 
