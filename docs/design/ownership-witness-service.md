@@ -24,16 +24,18 @@ else gets 405, and a `PUT` without `If-None-Match: *` gets 400.
 | `PUT` of a record | 200 stored; 412 the key exists, nothing changed; 422 a rule of the record is broken, nothing stored |
 | `GET` of a record | 200 with the exact bytes, their digest as `ETag`, and the recorded time; 404 |
 | *Ask* for the current opening, with a one-time number of the host | 200 with the opening and the same number, while waiting and while serving |
-| *Show* the memory of a host, for one [opening](#a-new-boot-asks-every-host) | 204 counted; 503 with the current opening |
+| *Show* the memory of a host, for one [opening](#a-new-boot-asks-every-host) | 204 counted; 503 not counted, another opening or nothing remembered |
 | List of one prefix | At most 513 names, so that the client's limit of 512 stays visible |
 | Any request, key not allowed | 403 |
-| Any request, service in the refusing state | 503 with one reason |
+| Any request, service refuses after a loss | 503 `history-lost` |
+| Any request except *ask* and *show*, service waits | 503 `waiting` |
 | Database or disk error | 500 |
 
 Every answer after the signature check, the 503 too, carries the current *opening* and the
 *height* of the witness: its identity, the newest record number and the running digest up to that
-number. Every request carries, inside its signature, the opening that it is meant for and the
-height that this host [remembers](#what-each-host-remembers).
+number. Every request carries, inside its signature, the height that this host
+[remembers](#what-each-host-remembers), and the opening that it is meant for. Only *ask* is meant for
+no opening: it carries the one-time number instead.
 
 **The order of the checks is fixed:**
 
@@ -41,9 +43,26 @@ height that this host [remembers](#what-each-host-remembers).
 | --- | --- | --- | --- |
 | 1 | Signature wrong, key revoked, or key not allowed here | 403, also while the service refuses | Refused. The [permit](enrolled-store-recovery.md#a-restart-while-the-witness-is-away) does not help |
 | 2 | The remembered height contradicts the database | 503 `history-lost`; from now on for everyone | Loss. The permit does not help, a human is paged |
-| 3 | The service is waiting or refusing | 503 with the reason | Away. A valid permit of this boot counts |
-| 4 | The request is meant for another opening (the question for the opening is meant for none) | 503 with the current opening, nothing done | [Ask for the opening](#which-opening-is-the-current-one), show the memory, then repeat |
-| 5 | Everything else | As in the table above | |
+| 3 | The service refuses after a loss | 503 `history-lost`, for *ask* and *show* too | Loss, as in 2 |
+| 4 | *Ask* | 200 with the opening and the number, while waiting and while serving | [This is the current opening](#which-opening-is-the-current-one), if the number is still open |
+| 5 | *Show* | For the current opening 204, and it counts once. For another opening, or with nothing remembered: 503, not counted | 204: my memory is known. It does **not** say that the service serves |
+| 6 | The service waits, for hosts or for a human | 503 `waiting`, nothing done | Away. A valid permit of this boot counts |
+| 7 | The request is meant for another opening | 503 with the current opening, nothing done | Ask, show, then repeat |
+| 8 | Everything else | As in the table above | |
+
+*Ask* and *show* come before the wait, because only they can end it. All other requests, reads and lists
+too, have no effect until then. A start with the hosts A and B, opening 2, both remember 6:
+
+| Request | Answer | Counted |
+| --- | --- | --- |
+| A creates, still for opening 1 | 503 `waiting` | |
+| A asks | 200, opening 2 | |
+| A shows for opening 1 | 503 | |
+| A shows for opening 2 | 204 | A |
+| A creates or reads for opening 2 | 503 `waiting` | A |
+| B shows for opening 2, nothing remembered | 503 | A |
+| B asks, then shows for opening 2 | 200, 204 | A, B: the service now serves |
+| A creates for opening 2 | 200 | |
 
 The host also checks for itself, before it looks at the status: another identity, a lower
 number, or the same number with another digest means loss, **even on a 503**. Only then does it
@@ -202,11 +221,11 @@ Only then does it ask a new one. So several processes do not cancel each other a
 | The marker in `/run` names the opening that the number file calls completed, and the file agrees | **Serve**, same opening |
 | Anything else, also a restart of the program in the middle of a wait, and the file agrees or is exactly one record behind | **Wait** with a new opening; nothing that was counted before stays |
 | Database behind the file, empty or different | **Refuse** as lost |
-| Number file missing or damaged | **Wait** for a [human](#when-a-human-must-decide) |
+| Number file missing or damaged | **Wait for a [human](#when-a-human-must-decide)**. A new file is written with this state, so a restart does not turn it into an ordinary wait |
 
 | While it runs | State |
 | --- | --- |
-| Every host that the list asks for was counted, none contradicts | **Serve**, by itself |
+| Every host that the list asks for was counted, none contradicts | **Serve**, by itself. If it waits for a human: go on waiting until `open` |
 | A contradiction, at any time, also while serving | **Refuse** as lost. The loss is written to the number file before the answer |
 | A host says "nothing remembered" | It is **not counted**. The service goes on waiting |
 
@@ -242,7 +261,7 @@ since. This also holds for lists without a common host, and for several replacem
 - **A removed host comes back with its old key:** 403. If the machine was put back and the key is
   valid again, its memory contradicts, and that is a loss.
 
-### Checked with four models
+### Checked with models
 
 Each explores every order of its steps. Every number counts the cases in which the service serves
 although a host acted on a record that is gone. With all rules it is 0. "Yes": the search stopped at
@@ -271,6 +290,9 @@ Step 1 of a change is not needed against a loss (0 without it). It only keeps a 
 memory from blocking the next boot. An earlier model with two hosts showed two more reasons: a
 host that acts before its memory is durable (1,055), and a human who wrongly states "not
 restored" (184).
+
+A small program also runs the order of the checks for every state, request, opening and memory (320
+combinations). With the earlier order, waiting before *ask* and *show*, the service never starts to serve.
 
 Not in the models: messages in transit during a change of the list, more than two hosts in one
 opening, and damage to a host's own memory.
@@ -340,7 +362,7 @@ a restart after a new boot is read-only. Recovery and handover wait.
 
 | PR | Content | Proof against the real program over HTTP |
 | --- | --- | --- |
-| 1 | Create, read, list, keys, triggers, number file, remembered heights, list of hosts, waiting and refusing, metrics | 40 races with two clients and with eight: one winner, first bytes stay. `kill -9` after an answer, 100 times: every answered record is there. Older, empty or missing files: 503. **Whole state put back to an older copy, two clients with their own memories, the behind one first: no create is accepted; the other one then shows the loss.** The same with a show and a request that were signed before the boot and arrive late: not counted. **Program stopped in the middle of a wait, and again after a contradiction: it never serves.** Same number with another record: loss. Foreign prefix and revoked key: 403, also while refusing. `Recover`: 422 |
+| 1 | Create, read, list, keys, triggers, number file, remembered heights, list of hosts, waiting and refusing, metrics | 40 races with two clients and with eight: one winner, first bytes stay. `kill -9` after an answer, 100 times: every answered record is there. Older, empty or missing files: 503. **Whole state put back to an older copy, two clients with their own memories, the behind one first: no create is accepted; the other one then shows the loss.** The same with a show and a request that were signed before the boot and arrive late: not counted. **Program stopped in the middle of a wait, and again after a contradiction: it never serves.** Same number with another record: loss. **A start from waiting to serving, as in the table: ask 200, old show 503 and not counted, current show 204, every other request 503 until all hosts have shown. The same while it waits for a human: it serves only after `open`.** Foreign prefix and revoked key: 403, also while refusing, and a height sent with them changes nothing. `Recover`: 422 |
 | 2 | Clock and `Recover`; after the record types exist in the shared decoder | Expiry between arrival and transaction, slow body, **pause between check and insert**, clock not synchronised, clock set back: nothing stored. The same record again after the expiry: 412. Member missing, twice, foreign, with another digest, operation or generation, or with a link to another anchor: 422, and an `Abandon` still wins the key |
 | 3 | `open`, change of the list, backup, operator page | Whole state put back to before and into each step of a change, for {A} to {A, B} to {B}, for {A} to {B}, and for two replacements in a row: never a create. The leaving host is away: no `done`. A removed host with its old key: 403. A higher number in the file or at any host, another digest, one host not named: refused. A decision used twice: refused |
 | 4 | Client: pin the identity, show its memory, remember before acting, drop answers of another opening, read the answer in the fixed order | An answer with a new record is held back, the host shows, the answer is released: not acted on. Two processes of one host, one lock: after B was shown, one gets the old 503 with A, the other the late answer to an older question with A, then both get an old success for A. The stored opening stays B, and nobody acts. 503 with another identity or lower height and a valid permit: no writes. 403 and a valid permit: no writes. **No connection, or a 503 that fits, with a valid permit of this boot: writes.** Crash between answer and memory: nothing was acted on |
@@ -356,7 +378,8 @@ simply go back to another witness: its chain lives here. That needs a new enroll
 
 ## Decided in the review
 
-1. In the refusing state reads and lists get 503 too.
+1. After a loss every request gets 503, reads and lists too. While the service waits, only *ask* and
+   *show* have an effect.
 2. A `Recover` is compared with its anchor reservation, and with every member.
 3. One host that cannot be asked means that the witness is lost. This also holds after a power cut
    that destroys a host, and for a host that should leave the list. There is no signed exception.
