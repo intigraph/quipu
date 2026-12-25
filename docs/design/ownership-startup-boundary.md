@@ -151,7 +151,9 @@ no handle:
    keeping every object version read. Record the same nonce in the receipt.
 8. Apply the D3 table. Only `Active(g)` with the identical authority tuple
    admits. `Reserved(g)` refuses ordinary startup. `Retired(g)`, `Active(g+1)`
-   or later refuse as a rolled-back or superseded journal.
+   or later refuse as a rolled-back or superseded journal. Then try to
+   replace a fixed probe key beside the lineage: a witness that accepts it does
+   not keep first records, so its head means nothing, and startup refuses.
 9. Re-read the journal under the same latch; it must be byte-identical.
 10. Write the startup receipt (below). A write, fsync, rename, directory
     fsync or read-back failure means no handle.

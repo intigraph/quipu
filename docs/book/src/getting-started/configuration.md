@@ -463,11 +463,47 @@ With `--execute` it runs, in order: an owner-only intent file next to the
 journal; witness genesis as one conditional create (`If-None-Match: *`) of
 `active/00` under the configured prefix; the Active journal; the owner-only
 inventory (`<journal>.inventory`); the database marker in one SQLite
-transaction; and a real enrolled startup against the same witness. The
+transaction; and a real enrolled startup against the same witness. Before the
+first step it [checks the witness](#what-the-witness-server-must-do). The
 intent is retired only after that startup admits the file. A run interrupted
 at any step resumes to the identical receipt when re-run with the same
 arguments. Existing genesis bytes are accepted only when they are identical,
 and nothing is ever deleted or overwritten.
+
+#### What the witness server must do
+
+The witness decides which host owns a store. That works only if the FIRST
+record of a key stays. The server must:
+
+- refuse a second create of a key (`PUT` with `If-None-Match: *`) with 412 and
+  keep the first bytes, also when two creates arrive at the same time;
+- return a record to every reader as soon as its create was answered;
+- never expire or delete a record;
+- let the configured credential read and create below `<prefix>/` and below
+  `<prefix>-probe/`, and list `<prefix>/`.
+
+**Garage 2.2.0 and 2.6.0 are not suitable.** They ignore the header on `PUT`,
+answer 200 and overwrite the first record. Two hosts could then both be told
+that they own the store.
+
+Quipu asks the configured endpoint itself, because a feature list can be wrong:
+
+| When | Check | Keys left at the witness |
+|---|---|---|
+| `pilot enroll --execute`, before anything else is written | create one probe key, create it again with other bytes, read it back; then four pairs of concurrent creates | the fixed key and four small ones for each run |
+| every enrolled startup, and the other verbs that admit an enrolled file with `--execute` | the same second create on the fixed key | the fixed key, made once |
+
+A witness that fails gives one line that names the fault, for example `witness
+does not keep the first record: it accepted a second create of the same key`.
+Enrollment then writes no intent, journal, inventory, marker or genesis, and an
+enrolled server does not start. No clear answer to a probe refuses too. A dry
+run writes nothing, so it does not check this.
+
+Probe keys lie beside the lineage, in `<prefix>-probe/`, so no reader takes
+them for records and an older release can still read the lineage. Do not use that
+name as the prefix of another store. A probe can show the fault but cannot
+prove that there is none: a server might lose a race only under load or during
+a network partition. Test a new kind of witness server for that separately.
 
 #### Checking CLI principals
 
@@ -503,7 +539,8 @@ Enrollment refuses, and leaves the database, inventory and witness unchanged,
 when: the database already has a marker; an inventory already exists; the
 witness prefix holds anything other than the identical genesis; the
 credentials file or an existing journal is group- or other-readable; the
-witness profile differs from the configuration; the database path is a
+witness profile differs from the configuration; the witness does not keep the
+first record of a key; the database path is a
 symlink or not a regular file; or its device/inode changes before the marker
 is written. Credentials are read only from `credentials_file` and never
 appear in the report or errors.
