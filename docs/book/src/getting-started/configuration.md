@@ -491,13 +491,15 @@ Quipu asks the configured endpoint itself, because a feature list can be wrong:
 | When | Check | Keys left at the witness |
 |---|---|---|
 | `pilot enroll --execute`, before anything else is written | create one probe key, create it again with other bytes, read it back; then four pairs of concurrent creates | the fixed key and four small ones for each run |
-| every enrolled startup, and the other verbs that admit an enrolled file with `--execute` | the same second create on the fixed key | the fixed key, made once |
+| every enrolled startup; `pilot retire --execute` and `pilot set-activate --execute`, before their first record | the same second create on the fixed key | the fixed key, made once |
+| set cutover and set reverse, **also as a dry run**, because they admit the file like a startup | the same | the same |
 
 A witness that fails gives one line that names the fault, for example `witness
 does not keep the first record: it accepted a second create of the same key`.
 Enrollment then writes no intent, journal, inventory, marker or genesis, and an
-enrolled server does not start. No clear answer to a probe refuses too. A dry
-run writes nothing, so it does not check this.
+enrolled server does not start. No clear answer to a probe refuses too; a
+missing answer is asked for once more. The dry run of `enroll` writes nothing, so
+it does not check this.
 
 Probe keys lie beside the lineage, in `<prefix>-probe/`, so no reader takes
 them for records and an older release can still read the lineage. Do not use that
