@@ -146,7 +146,7 @@ fn member_scan_still_applies_keep_and_falls_back_for_a_large_scope() {
 #[test]
 fn members_walk_a_finished_ranking_instead_of_reading_their_rows() {
     use crate::snapshot_pin::SnapshotPin;
-    use crate::vector::shared_ranking::SharedRanking;
+    use crate::vector::shared_ranking::Rankings;
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("members.db");
     let path = path.to_str().unwrap();
@@ -166,6 +166,8 @@ fn members_walk_a_finished_ranking_instead_of_reading_their_rows() {
     for compact in [false, true] {
         let mut reader = Store::open_read_only(path).unwrap();
         reader.search_config_mut().compact_vectors = compact;
+        let rankings = Rankings::new(SnapshotPin::start(path).unwrap());
+        let version = rankings.version().unwrap();
         let _snapshot = reader.conn.unchecked_transaction().unwrap();
         reader.vector_count().unwrap();
         let search = || {
@@ -180,8 +182,7 @@ fn members_walk_a_finished_ranking_instead_of_reading_their_rows() {
                 Ok(members.contains(&id) && id % 2 == 0)
             })
             .unwrap();
-        let shared = SharedRanking::new(SnapshotPin::start(path).unwrap());
-        let _attached = shared.attach(&reader).unwrap();
+        let _attached = rankings.attach(&reader, version).unwrap();
         let (own, rows) = search();
         assert_eq!((ids(&own), rows), (ids(&want), members.len()));
         reader.vector_ranking(&query, None).unwrap();

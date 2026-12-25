@@ -7,11 +7,10 @@ use std::{
     time::Duration,
 };
 
-/// One autocommit connection that noted the store's version before the
-/// request's readers pinned their snapshots.
+/// One autocommit connection that reads the store's version before and after a
+/// reader of the request pins its snapshot.
 pub(crate) struct SnapshotPin {
     observer: Mutex<Connection>,
-    version: i64,
 }
 
 fn version(conn: &Connection) -> rusqlite::Result<i64> {
@@ -40,15 +39,11 @@ impl SnapshotPin {
     pub(crate) fn start(path: &str) -> Option<Arc<Self>> {
         let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY).ok()?;
         conn.busy_timeout(Duration::ZERO).ok()?;
+        // A version that cannot be read could never prove a shared state.
+        version(&conn).ok()?;
         Some(Arc::new(Self {
-            version: version(&conn).ok()?,
             observer: Mutex::new(conn),
         }))
-    }
-
-    /// Whether `reader` holds the snapshot this pin saw when it started.
-    pub(crate) fn holds(&self, reader: &Store) -> bool {
-        self.holds_version(reader, self.version)
     }
 
     /// The store's version now, or `None` if it cannot be read in time.
@@ -67,5 +62,53 @@ impl SnapshotPin {
         !reader.conn.is_autocommit()
             && reader.conn.path() == observer.path()
             && version(&observer).ok() == Some(before)
+    }
+}
+
+/// Work that readers of one committed state share, kept for the newest state.
+///
+/// A reader opens its snapshot when its turn comes, so a commit during the
+/// request splits the readers into groups. Each group shares its own `T`: a
+/// commit then costs one more computation, not one for every later reader.
+/// Readers of an older state keep what they already hold.
+pub(crate) struct PerState<T> {
+    pin: Arc<SnapshotPin>,
+    newest: Mutex<Option<(i64, Arc<T>)>>,
+}
+
+impl<T> PerState<T> {
+    pub(crate) fn new(pin: Arc<SnapshotPin>) -> Self {
+        Self {
+            pin,
+            newest: Mutex::new(None),
+        }
+    }
+
+    /// The store's version now. Read it before a reader opens its snapshot.
+    #[cfg(test)]
+    pub(crate) fn version(&self) -> Option<i64> {
+        self.pin.current()
+    }
+
+    /// What the readers of the state at `version` share, or `None` unless
+    /// `reader` is proven to hold that state.
+    pub(crate) fn get(
+        &self,
+        reader: &Store,
+        version: i64,
+        make: impl FnOnce() -> T,
+    ) -> Option<Arc<T>> {
+        if !self.pin.holds_version(reader, version) {
+            return None;
+        }
+        let mut newest = acquire(&self.newest).ok()??;
+        match newest.as_ref() {
+            Some((state, shared)) if *state == version => Some(Arc::clone(shared)),
+            _ => {
+                let shared = Arc::new(make());
+                *newest = Some((version, Arc::clone(&shared)));
+                Some(shared)
+            }
+        }
     }
 }
