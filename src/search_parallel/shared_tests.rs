@@ -259,6 +259,7 @@ fn readers_that_start_after_a_commit_share_a_new_rank_cursor() {
     assert_eq!(before, read(ids[0], false));
 
     add(&mut writer, Some(graphs[1]), "urn:late", "dinosaur names");
+    while !writer.backfill_lexical_batch(100).unwrap().complete {}
     counts::reset(&path);
     let shared: Vec<_> = ids[1..].iter().map(|&id| read(id, true)).collect();
     // One more cursor for the commit, not one for every graph after it.

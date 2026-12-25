@@ -145,7 +145,7 @@ fn readers_that_start_after_a_commit_share_a_new_ranking() {
     let path = store.conn.path().unwrap();
     let mut config = store.search_config().clone();
     config.parallel = false;
-    for mode in ["semantic", "hybrid"] {
+    for (mode, entity) in [("semantic", "urn:entity:37"), ("hybrid", "urn:entity:08")] {
         let share = Rankings::new(SnapshotPin::start(path).unwrap());
         let read = |graph: &str, share: Option<&Arc<Rankings>>| {
             let mut request = input(mode, 5);
@@ -157,10 +157,10 @@ fn readers_that_start_after_a_commit_share_a_new_ranking() {
         assert_eq!(counts::finish(path), 1, "{mode}");
 
         // The best match for the query, in a graph that is read after it.
-        let id = store.lookup("urn:entity:37").unwrap().unwrap();
+        let id = store.lookup(entity).unwrap().unwrap();
         store
             .vector_store()
-            .embed_entity(id, "blue whale", &[1.0, 0.4], "2026-01-02")
+            .embed_entity(id, "blue whale", &[1.0, 0.4], "2026-12-03T00:00:00Z")
             .unwrap();
         counts::reset(path);
         let shared: Vec<_> = GRAPHS.iter().map(|g| read(g, Some(&share))).collect();
