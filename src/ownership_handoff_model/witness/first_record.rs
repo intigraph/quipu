@@ -71,8 +71,16 @@ fn read(witness: &impl Objects, key: &str) -> Result<Option<Vec<u8>>, NotKept> {
 
 /// Try to replace the fixed probe key. Safe at every server start: on a sound
 /// witness only the first check of a lineage writes, all later ones are
-/// refused by the very rule they test.
+/// refused by the very rule they test. One missing reply is asked again, so
+/// that a single slow answer does not refuse a start; every step may repeat.
 pub(crate) fn second_create_is_refused(witness: &impl Objects) -> Result<(), NotKept> {
+    match try_second_create(witness) {
+        Err(NotKept::Unknown(_)) => try_second_create(witness),
+        known => known,
+    }
+}
+
+fn try_second_create(witness: &impl Objects) -> Result<(), NotKept> {
     let first = match read(witness, FIXED)? {
         Some(bytes) => bytes,
         None => {

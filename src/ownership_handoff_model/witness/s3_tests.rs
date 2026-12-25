@@ -307,6 +307,8 @@ fn a_witness_that_overwrites_is_named_and_a_silent_one_stays_unknown() {
         EmuFault::Slow,
     ] {
         e.state.lock().unwrap().probe_faults.push_back(fault);
+        assert_eq!(second_create_is_refused(&b), Ok(()), "asked again");
+        e.state.lock().unwrap().probe_faults.extend([fault, fault]);
         assert!(
             matches!(second_create_is_refused(&b), Err(NotKept::Unknown(_))),
             "{fault:?}"
