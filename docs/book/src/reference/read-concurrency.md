@@ -110,6 +110,23 @@ Two budgets bound a read; both answer HTTP 408 when they run out:
 The first message points at queueing (capacity or other callers), the second
 at the query itself.
 
+One kind of query can only end at that deadline on a large store: a text filter
+over every graph with no subject, predicate, object or graph bound, such as
+
+```sparql
+SELECT ?g ?s ?p ?o WHERE {
+  GRAPH ?g { ?s ?p ?o . FILTER(CONTAINS(STR(?s), "word")) }
+} LIMIT 40
+```
+
+`[quipu.search] refuse_unbound_text_scans = true` (default `false`) refuses it
+before it runs, with HTTP 400 and the advice of the timeout message. The same
+query runs if it binds any position, bounds the graphs (`GRAPH <iri>`,
+`FROM NAMED`, `VALUES ?g`, or a string test on `?g`), fixes a variable in the
+filter (`?p = <iri>`, `IN`), or joins another pattern. Text filters over the
+default graph always run. The setting covers `/query` and `quipu_query`, not the
+server's own text fallbacks.
+
 ## Early read shedding
 
 `read_admission_wait_ms` (default `0` = off) bounds how long a read waits for
