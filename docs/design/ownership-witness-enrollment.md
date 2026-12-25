@@ -321,6 +321,9 @@ after the D1 binding succeeds:
 | `PENDING(g+1)` | predecessor outcome absent, `ABANDONED`, or a certificate that differs or names another destination | `UNKNOWN`: refuse |
 | any | the anchor's own records missing (`ACTIVE(g)` for an `ACTIVE`/`RETIRING`/`RETIRED` journal; the predecessor `RETIRED` outcome for `PENDING`) | `UNKNOWN`: refuse. The journal never gets ahead of its anchor under this protocol, so this means witness loss or tampering |
 
+**Proposed change:** an owner that restarts within the same boot may start without the
+witness. See [the rule and its proof](enrolled-store-recovery.md#a-restart-while-the-witness-is-away).
+
 A running, already admitted owner does **not** consult the witness per commit.
 A witness outage blocks startup and handoff, not running commits. This is the
 availability tradeoff the handoff design chose.

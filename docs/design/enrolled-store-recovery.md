@@ -192,7 +192,8 @@ Nobody sealed anything here. The ordinary `retire` and `abandon` refuse a
   restart. That is why the physical proof is required. As a second line, a
   running server should read the head every minute and stop writing when it sees
   a newer owner. An unknown answer changes nothing.
-- **Witness not reachable or not clear:** refuse. There is no override.
+- **Witness not reachable or not clear:** recovery and handover refuse. There is no
+  override. An ordinary start of the owner follows [its own rule](#a-restart-while-the-witness-is-away).
 - **Witness lost too:** refuse. A restored copy may miss the last record, so it
   counts as lost. The only way on is a separate command that gives the data a
   **new store ID** and enrollment. Followers refuse the other ID, so histories
@@ -200,6 +201,70 @@ Nobody sealed anything here. The ordinary `retire` and `abandon` refuse a
 - **Independence is a precondition.** The witness must share no host, no storage and
   no address with the store. This must be proven and recorded before a store is
   enrolled in production. If it is unknown, the store must not move.
+
+### A restart while the witness is away
+
+Today every start needs the witness. Without it the whole server exits, also the graphs that
+are not enrolled, and also with `read_only = true` (measured on `bd34edc0d`). A server that already runs
+goes on. A service restarts far more often than its machine, so this must change.
+
+| Start of the owner | Writes |
+| --- | --- |
+| The witness confirms this owner | Yes. The server then writes a *permit* |
+| Witness away, valid permit | Yes, and it reports "witness not confirmed" |
+| Witness away, no valid permit | **Read-only.** It asks again every 10 seconds. After a confirmation, one restart opens writes |
+| The witness answers, but refuses the key, or shows a reservation or another owner | Read-only, and a human is paged. An answer is never "away" |
+
+"Away" means no connection, a timeout, a server error, or a witness that is in its own refusing
+state after a restore. Local checks do not change: a journal, inventory or file that does not
+match still refuses.
+
+**Why this is safe.** Another host becomes the owner in two ways only. A takeover needs the old
+machine off or its storage removed, and a machine that was off has a new boot. A handover starts on
+the owner itself, which deletes the permit first. So a valid permit shows that neither has
+happened since the last confirmation. Such a restart is as safe as a server that never stopped.
+
+**The permit**
+
+1. It lies **outside the store folder, in memory-backed runtime storage** such as `/run`, and never in a
+   backup, snapshot or replica. Otherwise a restore could bring back a deleted permit together with
+   its matching journal. Startup refuses a permit directory that is not memory-backed, or that lies in the store folder.
+2. It is gone after a new boot and after a container restart. Both then start read-only. It must
+   survive an ordinary service restart, so the service definition keeps the directory
+   (systemd: `RuntimeDirectoryPreserve=yes`).
+3. It names the boot ID, store ID, file identity, witness identity, owner, generation and
+   journal digest. One permit is needed per store of a set. Any difference means no permit.
+4. Only a start that the witness confirmed writes it. `retire` and every other transition delete it
+   **before their first record at the witness**, under the same exclusive lock.
+5. A running server that sees a newer owner deletes it, then stops writing.
+
+It is new authority. The existing startup receipt stays a record for audits and admits nothing.
+
+**What the program cannot see, so the runbook forbids it for an owner, by name:**
+
+- Resuming a machine or container from a snapshot **with its memory**, or moving it while it runs.
+  Boot ID and permit come back with it, and so does the running server. It counts as a new boot: restart it.
+- Putting a removed disk back into the old machine while that still runs. After "storage removed"
+  as proof, the disk may return only to a machine that has been powered off since.
+
+**Read-only must be visible.** An alert fires when a store runs without a confirmation for five minutes,
+and at once when it started read-only for that reason. A log line is not enough.
+
+**Checked with a small model:** backup, restore, service, container and machine restarts, a takeover,
+a handover that stops after any step, and a witness that comes and goes, in every order. In all 236
+states there are never two owners, and no start opens writes during a handover. Each rule is needed:
+
+| Rule left out | States with two owners |
+| --- | --- |
+| Permit inside the store folder | 4, by a restore after a handover |
+| Permit deleted last instead of first | 4 |
+| Boot not compared | 4, by a takeover |
+| Resumed with memory | 112 |
+| Disk back into the running machine | 4 |
+
+**What stays:** after a reboot during a witness outage the store is read-only until the witness is
+back. After a power cut the witness must therefore start by itself; an ordinary
+restart with its own database is not a restore. In read-only, followers get no stream before PR 6.
 
 ## C. Graph sets: both or none
 
@@ -414,7 +479,7 @@ member digest (a whole graph in memory). The check needs a streaming digest.
 | PR | Content | Tests |
 | --- | --- | --- |
 | 0 | Quipu tests its witness; the witness service with expiry | The overwriting server is refused. Against the real service, not an emulator: two at once, one wins; `Recover` paused before the store step and past the expiry refuses; clock not synchronised or set back refuses `Recover` but answers reads; same record again after expiry answers "exists"; update and delete refused by the database; a stop after the answer loses nothing |
-| 1 | Running server watches the witness head | Resumed old host stops within one interval; an outage stops nothing |
+| 1 | Running server watches the witness head; the permit and the read-only start | Resumed old host stops within one interval; an outage stops nothing. Every row of the start table; each permit field changed; permit directory on disk or in the store folder refused; restore of the folder after a handover; handover stopped after each step; service restart keeps the permit, container and machine restart do not; refused key pages |
 | 2 | Receipt fields, read-only backup check | File from another set, missing file, changed byte, pending batch |
 | 3 | New records, set decision and walk | Recover against abandon: one wins for the **whole** set. Outcome without or against the decision refuses. Old reader refuses. Ordinary retire and abandon refuse a recovery reservation. Record above the size limit refuses in the dry run. The model from section D |
 | 4 | Dry run, plan, approvers and signature check | Off by default; no, foreign, changed, expired or agent-signed decision; decision for another plan or action; approvers file changed after the backup; each stale plan field; nothing written |
@@ -472,8 +537,9 @@ Verified by reading (function, file under `src/store/` unless a path is given):
 - Whole file or graph in memory: `owner_cut`, `routed_reverse_preflight.rs`;
   `digest_facts`, `set_lifecycle_digest.rs`.
 
-**Assumed:** the lab times (synthetic stores, not repeated here); that the backup tool cuts both files at
-one point; that a new store ID breaks no stored reference.
+**Assumed:** that the service manager keeps the permit directory as described (PR 1 tests it);
+the lab times (synthetic stores, not repeated here); that the backup tool cuts both files at one
+point; that a new store ID breaks no stored reference.
 
 **Measured, and false:** an earlier version of this page assumed that an existing S3 server
 honours `If-None-Match`. Garage does not, see [B](#b-the-witness-decides).
