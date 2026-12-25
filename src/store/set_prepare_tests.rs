@@ -918,7 +918,68 @@ fn source_preflight_counts_literal_expansion_before_export() {
 #[ignore = "measurement"]
 fn substring_index_cost() {
     const FACTS: u64 = 200_000;
-    // A fixed generator over 20,000 made-up words.
+    let size = |s: &Store| -> i64 {
+        s.conn
+            .query_row(
+                "SELECT page_count * page_size FROM pragma_page_count, pragma_page_size",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap()
+    };
+    for index in [false, true] {
+        let mut l = lab();
+        let bytes = fill_board(&mut l.source, FACTS);
+        if index {
+            while !l.source.backfill_substring_batch(10_000).unwrap().complete {}
+        }
+        let clock = std::time::Instant::now();
+        let p = plan(&l);
+        l.owner.begin_graph_set_prepare(&p).unwrap();
+        let sealed = clock.elapsed();
+        l.owner
+            .recover_graph_set_prepare(&l.catalog, false)
+            .unwrap();
+        assert_eq!(l.owner.substring_index_ready().unwrap(), index);
+        eprintln!(
+            "index {index}: {FACTS} facts, {bytes} text bytes, plan and intent {sealed:?}, \
+             whole {:?}, owner {} bytes",
+            clock.elapsed(),
+            size(&l.owner)
+        );
+        if !index {
+            continue;
+        }
+        let clock = std::time::Instant::now();
+        l.owner.rebuild_substring_index().unwrap();
+        eprintln!("bulk alone: {:?}", clock.elapsed());
+        // The alternative: triggers during the import, which writes 256 rows
+        // with each statement in one transaction.
+        l.owner.drop_substring_index().unwrap();
+        l.owner.conn.execute_batch("VACUUM").unwrap();
+        let without = size(&l.owner);
+        l.owner.initialize_substring_index().unwrap();
+        let clock = std::time::Instant::now();
+        l.owner.conn.execute_batch("SAVEPOINT import").unwrap();
+        for first in (0..=FACTS + 9).step_by(256) {
+            l.owner
+                .conn
+                .execute(
+                    "UPDATE facts SET op=op WHERE rowid BETWEEN ?1 AND ?1+255",
+                    [i64::try_from(first).unwrap()],
+                )
+                .unwrap();
+        }
+        l.owner.conn.execute_batch("RELEASE import").unwrap();
+        let triggers = clock.elapsed();
+        let grown = size(&l.owner) - without;
+        eprintln!("triggers over the same rows: {triggers:?}, {grown} bytes");
+    }
+}
+
+/// References, states, titles and longer texts in equal parts, from a fixed
+/// generator over 20,000 made-up words. Returns the bytes of text.
+fn fill_board(source: &mut Store, facts: u64) -> usize {
     let mut state = 7u64;
     let mut word = || {
         state = state
@@ -934,17 +995,17 @@ fn substring_index_cost() {
         }
         word
     };
-    let mut l = lab();
     let (mut bytes, mut datums) = (0, Vec::new());
-    for i in 0..FACTS {
+    source.conn.execute_batch("SAVEPOINT terms").unwrap();
+    for i in 0..facts {
         let length = [0, 1, 10, 28][(i % 4) as usize];
         let text = (0..length).map(|_| word()).collect::<Vec<_>>().join(" ");
         bytes += text.len();
         datums.push(Datum {
-            entity: l.source.intern(&format!("urn:item:{}", i / 8)).unwrap(),
-            attribute: l.source.intern(&format!("urn:field:{}", i % 8)).unwrap(),
+            entity: source.intern(&format!("urn:item:{}", i / 8)).unwrap(),
+            attribute: source.intern(&format!("urn:field:{}", i % 8)).unwrap(),
             value: if length == 0 {
-                Value::Ref(l.source.intern(&format!("urn:item:{}", i / 16)).unwrap())
+                Value::Ref(source.intern(&format!("urn:item:{}", i / 16)).unwrap())
             } else {
                 Value::Str(text)
             },
@@ -953,88 +1014,12 @@ fn substring_index_cost() {
             op: Op::Assert,
         });
     }
-    let g = l.source.committed_graph_id(GRAPHS[0]).unwrap().unwrap();
+    source.conn.execute_batch("RELEASE terms").unwrap();
+    let g = source.committed_graph_id(GRAPHS[0]).unwrap().unwrap();
     for part in datums.chunks(5_000) {
-        l.source
+        source
             .transact_to_graph(part, AT, None, Some("snapshot:one"), g)
             .unwrap();
     }
-    let size = |s: &Store| -> i64 {
-        s.conn
-            .query_row(
-                "SELECT page_count * page_size FROM pragma_page_count, pragma_page_size",
-                [],
-                |r| r.get(0),
-            )
-            .unwrap()
-    };
-    let path = l.dir.path().join("owner.db");
-    for index in [false, true] {
-        if index {
-            while !l.source.backfill_substring_batch(10_000).unwrap().complete {}
-        }
-        let fresh = lab_owner(&path, &mut l);
-        let start = std::time::Instant::now();
-        let p = plan(&l);
-        let planned = start.elapsed();
-        l.owner.begin_graph_set_prepare(&p).unwrap();
-        let start = std::time::Instant::now();
-        l.owner
-            .recover_graph_set_prepare(&l.catalog, false)
-            .unwrap();
-        let recovered = start.elapsed();
-        assert_eq!(l.owner.substring_index_ready().unwrap(), index);
-        let file = size(&l.owner);
-        let wal = std::fs::metadata(format!("{}-wal", path.display())).map_or(0, |m| m.len());
-        eprintln!(
-            "index {index}: {FACTS} facts, {bytes} text bytes, plan {planned:?}, \
-             recover {recovered:?}, file {file} (empty {fresh}), wal {wal}"
-        );
-        if index {
-            let start = std::time::Instant::now();
-            l.owner.rebuild_substring_index().unwrap();
-            eprintln!("index alone: {:?}", start.elapsed());
-            // The alternative: triggers during the import, which writes 256
-            // rows with each statement in one transaction.
-            l.owner.drop_substring_index().unwrap();
-            l.owner.conn.execute_batch("VACUUM").unwrap();
-            let without = size(&l.owner);
-            l.owner.initialize_substring_index().unwrap();
-            let start = std::time::Instant::now();
-            l.owner.conn.execute_batch("SAVEPOINT import").unwrap();
-            for first in (0..=FACTS + 9).step_by(256) {
-                l.owner
-                    .conn
-                    .execute(
-                        "UPDATE facts SET op=op WHERE rowid BETWEEN ?1 AND ?1+255",
-                        [i64::try_from(first).unwrap()],
-                    )
-                    .unwrap();
-            }
-            l.owner.conn.execute_batch("RELEASE import").unwrap();
-            eprintln!(
-                "triggers over the same rows: {:?}, {} bytes",
-                start.elapsed(),
-                size(&l.owner) - without
-            );
-        }
-    }
-}
-
-/// Replace the owner by a new empty file and pin it in the catalog.
-fn lab_owner(path: &std::path::Path, l: &mut Lab) -> i64 {
-    l.owner = Store::open_in_memory().unwrap();
-    for suffix in ["", "-wal", "-shm"] {
-        let _ = std::fs::remove_file(format!("{}{suffix}", path.display()));
-    }
-    let path = path.to_str().unwrap();
-    drop(Store::open(path).unwrap());
-    Store::adopt(path).unwrap();
-    l.owner = Store::open(path).unwrap();
-    let mut catalog: serde_json::Value = serde_json::from_slice(&l.catalog).unwrap();
-    let pin = &mut catalog["sets"][0]["owner"];
-    pin["store_id"] = json!(l.owner.store_id().unwrap());
-    pin["log_epoch"] = json!(l.owner.log_epoch().unwrap());
-    l.catalog = serde_json::to_vec(&catalog).unwrap();
-    std::fs::metadata(path).unwrap().len().try_into().unwrap()
+    bytes
 }

@@ -169,6 +169,17 @@ One call handles one batch; repeat it until `complete` is `true`. To remove the
 index from a candidate that is not enrolled, use
 `quipu search-index drop --kind substring --db candidate.db`.
 
+The step belongs to `set-prepare`, which runs before the stop, while the server
+still serves from the legacy file. On synthetic data with 200,000 facts and
+13.5 MB of text it added 2.5 seconds of processor time and 64 MB to the owner
+file: about 320 bytes for each fact, or 4.7 bytes for each byte of text. The
+write-ahead log needs the same space again until its checkpoint. A slow disk
+adds to the time. The stop itself does not build anything, but the receipts of
+`enroll` and `set-move` read and hash the whole owner file before and after, so
+these reads grow with the file. Run
+`cargo test --release --no-default-features --lib substring_index_cost -- --ignored --nocapture`
+to repeat the measurement.
+
 The keyword index (`lexical_fts`) is not built. Keyword search runs only on the
 primary file. A routed owner file is read through SPARQL, which does not use
 that index.
