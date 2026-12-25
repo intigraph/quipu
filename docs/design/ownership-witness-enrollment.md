@@ -125,7 +125,7 @@ owner did; it grants nothing by itself.
 | Another Quipu store as witness | Circular: the fenced system would vouch for itself, and it needs its own rollback story. Not selected |
 | Signed append-only git history | Gives attribution, but has no native compare-and-swap, and force-push or administrative rewrite falls inside the fault window. Not selected |
 | Lease or consensus service | New infrastructure, and lease semantics that Option A rejected. Not selected |
-| Object storage with conditional create and strong read-after-write consistency | Create-only keys give one winner per key; durability and freshness come from a store outside the host; it reuses an existing service principal. **Selected as the first adapter** |
+| Object storage with conditional create and strong read-after-write consistency | Create-only keys give one winner per key; durability and freshness come from a store outside the host; it reuses an existing service principal. **Selected as the first adapter.** Not every S3 server qualifies: Garage 2.2.0 and 2.6.0 ignore `If-None-Match` on `PUT` and overwrite (measured 2026-12-25) |
 
 ### Record layout
 

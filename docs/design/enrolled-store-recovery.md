@@ -83,19 +83,47 @@ when. The command cannot check that it is true. A revoked key alone is not proof
 
 ### Expiry
 
-Expiry limits how long a signature can **start** something. It never stops something
-that is already decided.
+Expiry limits how long a signature can **decide** something. The witness enforces it, at
+the moment it records the decision. Nothing that happened before counts: not a check, not
+a pause, not the time of sending.
 
 | Moment | An expired signature |
 | --- | --- |
 | Before the first reservation | Stale plan. Nothing happened: new dry run, new decision |
-| Reserved, no set decision | `Recover` is blocked for this operation, for good. No extension and no second signature for the same plan. A **fresh** signed `Abandon` is allowed at any time |
-| `Recover` is recorded | Does not matter. Every later step must be completed, on any host, at any time |
+| Reserved, no set decision | The witness refuses `Recover` for this operation, for good. No extension and no second signature for the same plan. Two ways out, [below](#expired-before-the-decision) |
+| `Recover` was recorded in time | Does not matter. Every later step must be completed, on any host, at any time, or the set would hang between two sides. This is the **only** thing allowed after expiry |
 | `Abandon` is recorded | Does not matter. The missing abandoned outcomes are written |
 
-The command checks the expiry right before it creates the anchor reservation, and
-again right before it creates the set decision. It uses the time in the witness's
-answer, not the clock of the host. No time in the answer means refuse.
+**The rule at the witness.** In one atomic step it does three things, in this order:
+
+1. The key already exists: answer "exists" and change nothing, at any time. The caller reads
+   the record back. So a lost reply is resolved, also after expiry.
+2. The record is a `Recover` and the witness's own clock has reached the expiry, or the
+   witness cannot trust its clock: refuse, and store nothing.
+3. Otherwise store the record with the time of the witness, and answer only when it is
+   safely on disk.
+
+A request that was delayed on the way counts by its arrival in this step. A check in the
+command may save work, but nothing depends on it. The record carries the expiry of the
+signed decision and the recorded time. A reader refuses a `Recover` whose expiry differs from the
+signed one, or that was recorded at or after it.
+
+**The clock is trusted** only if the operating system reports it as synchronised and it is not
+behind the newest record. Otherwise the witness records no `Recover`. Reading, reservations
+and `Abandon` stay possible.
+
+#### Expired before the decision
+
+Something may already be reserved, paused or copied. Two ways out, no third:
+
+- **Abandon.** A human signs a fresh `Abandon`. The authority goes back to the old side, which
+  may continue if it is healthy.
+- **A new decision with a new number.** The same `Abandon` closes the expired operation first. Then
+  a new operation starts, with a new ID, dry run, plan and signature.
+
+Until one of them is complete the board stays read-only or down. The copy that the expired
+operation made is not served, not used by the new operation, and not deleted by any program.
+A human removes it.
 
 **Checks.** Any doubt refuses:
 
@@ -131,6 +159,15 @@ identical and the server is not disturbed, otherwise the first.
 
 ## B. The witness decides
 
+**What the witness must be able to do:** keep the first record for each key, and enforce the
+[expiry](#expiry) in the same atomic step. An S3 server that ignores `If-None-Match` on
+`PUT` is not suitable: it overwrites. Measured on 2026-12-25 with the real server on loopback:
+Garage 2.2.0 and 2.6.0 both answer 200 to a second create and store the second record. A signed
+URL with an end time does not close the gap either. Garage 2.2.0 refused a late request, but stored one
+whose headers came in time and whose body came three seconds after the end. So recovery needs a
+small witness service with one database transaction per record, without update or delete.
+Quipu must test its witness and refuse one that overwrites.
+
 The witness holds create-only records in one chain per store. Recovery adds three
 record types. The *anchor* is the store with the lowest store ID of the set.
 
@@ -138,7 +175,7 @@ record types. The *anchor* is the store with the lowest store ID of the set.
 | --- | --- | --- |
 | `reserved/<g>/<k>`, **anchor** | `RecoveryReserved`, complete | The **full bytes** of the plan, the signed `recover` decision and both proofs |
 | `reserved/<g>/<k>`, other stores | `RecoveryReserved`, reference | Operation, plan digest, key and digest of the anchor reservation |
-| `decision/<g>/<k>`, **anchor only** | `SetDecision`: `Recover` | Digest of the anchor reservation and of the reservation of **every** other member |
+| `decision/<g>/<k>`, **anchor only** | `SetDecision`: `Recover` | Digest of the anchor reservation and of the reservation of **every** other member, the expiry from the signed decision, the recorded time |
 | same key | `SetDecision`: `Abandon` | Digest of the anchor reservation, operation, full member list, fresh signed `abandon` decision. No other reservation is named |
 | `outcome/<g>/<k>`, each store | `Recovered` or `RecoveryAbandoned` | Digest of the set decision, restored cut |
 | `active/<g+1>`, each store | The existing record | New owner and epoch; its predecessor is the digest of `Recovered` |
@@ -221,7 +258,7 @@ reserves each store once at most, so this cannot repeat.
 
 | Step | Durable change | If it stops here |
 | --- | --- | --- |
-| 1 | Dry run: unpack both files into a private directory on the target file system, hashing them | Delete, or continue |
+| 1 | Dry run: unpack both files into a private directory on the target file system, hashing them | A human deletes it, or continue |
 | 2 | Signed decision | It [expires](#expiry) |
 | 3 | One transaction per file: epoch, enrollment binding, fence rows, and a `recovery` row | Resume. If the host is lost: start over, the witness knows nothing yet |
 | 4 | Reserve the anchor with the complete plan, then the other stores | A reserved store cannot restart on the old host. Resume, or `--abandon` from any host |
@@ -247,7 +284,7 @@ them. A local intent file only saves work; losing it loses nothing.
 | Witness state of the set | Allowed next step |
 | --- | --- |
 | No reservation, heads as in the plan | Reserve |
-| Anchor reserved, no decision, any number of other reservations | Same placement and not expired: reserve the rest and decide. Any host, any time: a fresh signed `Abandon` |
+| Anchor reserved, no decision, any number of other reservations | Same placement: reserve the rest and decide. The witness refuses `Recover` after expiry. Any host, any time: a fresh signed `Abandon` |
 | `Recover` | Write missing outcomes, then missing `active/<g+1>`. Never abandon |
 | `Abandon` | Write the abandoned outcome of every reservation of this operation, also of late ones. Then a new plan |
 | A reservation without its anchor reservation | Refuse |
@@ -262,7 +299,7 @@ authority. A file is therefore one of three:
 - no row, and its hash is the one in the plan: step 3 has not run;
 - the row of this operation, with the device and inode, epoch, fences and last
   transaction that the plan gives: step 3 is complete, do not repeat it;
-- anything else: refuse. Before the decision: delete, new plan. After it: treat the
+- anything else: refuse. Before the decision: a new plan with a new copy. After it: treat the
   new host as lost.
 
 **The new host is lost too.** The next host needs no local file of it.
@@ -284,14 +321,23 @@ a new operation and a new signature.
 
 **Checked with a small model:** two stores, a first host that can stop for ever at every
 point with its check and its create as separate steps, a third host that knows only
-the witness, a late member reservation, and expiry at any time. In all 420 reachable
-states no two outcomes contradict each other. From each of them the third host alone
-reaches an end in at most 16 steps: operation 1 completed, or operation 2 decided. The
-model finds the faults it
-should find: with only the plan digest in the anchor the third host gets stuck, with the
-attempt number in the plan the next operation gets stuck, and with one decision per
-store the outcomes contradict each other. It is no proof for the real code. PR 3
-brings the model into the repository as a test.
+the witness, a late member reservation, and expiry at any time. The first host never looks at
+the time: it may send `Recover`, pause, and send it again. In all 420 reachable states:
+
+- no two outcomes contradict each other;
+- **no first `Recover` is recorded after the expiry of its signature.** The case does occur: in 6 states the
+  witness refuses one;
+- a `Recover` that arrives after a fresh `Abandon` changes nothing;
+- a `Recover` recorded in time is completed after expiry;
+- the third host alone reaches an end in at most 16 steps: operation 1 completed, or
+  operation 2 decided.
+
+The model finds the faults it should find. If only the sender checks the time, a late
+`Recover` is recorded in 6 states. With only the plan digest in the anchor the third host gets stuck,
+with the attempt number in the plan the next operation gets stuck, and with one decision per
+store the outcomes contradict each other. The signature of operation 2 is taken as fresh; its
+own expiry follows the same rule and is not modelled again. It is no proof for the real code.
+PR 3 brings the model into the repository as a test.
 
 ## E. Time and memory
 
@@ -367,6 +413,7 @@ member digest (a whole graph in memory). The check needs a streaming digest.
 
 | PR | Content | Tests |
 | --- | --- | --- |
+| 0 | Quipu tests its witness; the witness service with expiry | The overwriting server is refused. Against the real service, not an emulator: two at once, one wins; `Recover` paused before the store step and past the expiry refuses; clock not synchronised or set back refuses `Recover` but answers reads; same record again after expiry answers "exists"; update and delete refused by the database; a stop after the answer loses nothing |
 | 1 | Running server watches the witness head | Resumed old host stops within one interval; an outage stops nothing |
 | 2 | Receipt fields, read-only backup check | File from another set, missing file, changed byte, pending batch |
 | 3 | New records, set decision and walk | Recover against abandon: one wins for the **whole** set. Outcome without or against the decision refuses. Old reader refuses. Ordinary retire and abandon refuse a recovery reservation. Record above the size limit refuses in the dry run. The model from section D |
@@ -388,7 +435,8 @@ with opposed decisions, and two rival recoveries, run at every point.
 
 1. Reserve only the anchor. Then remove the new host completely: files, plan,
    decision and intent file. No copy of the plan is left anywhere else.
-2. Move the witness time past the expiry.
+2. Move the witness time past the expiry. Do it once before the old process sends `Recover`, and once
+   between its check and the store step at the witness.
 3. A third host tries `Recover` with the recorded signature, and with a fresh one for
    the same plan: both refuse, and the witness is unchanged.
 4. The third host reads the operation from the witness, and a fresh signed `Abandon`
@@ -425,5 +473,7 @@ Verified by reading (function, file under `src/store/` unless a path is given):
   `digest_facts`, `set_lifecycle_digest.rs`.
 
 **Assumed:** the lab times (synthetic stores, not repeated here); that the backup tool cuts both files at
-one point; that the production witness honours `If-None-Match` and deletes
-nothing; that a new store ID breaks no stored reference.
+one point; that a new store ID breaks no stored reference.
+
+**Measured, and false:** an earlier version of this page assumed that an existing S3 server
+honours `If-None-Match`. Garage does not, see [B](#b-the-witness-decides).
