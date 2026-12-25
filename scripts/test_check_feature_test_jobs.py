@@ -85,9 +85,40 @@ class FeatureTestJobs(unittest.TestCase):
         planted.write_text(ignored + "#[test]\nfn runs() {}\n")
         self.assertEqual(len(self.problems()), 1)
 
-    def test_a_name_filter_is_shown_and_a_stale_exception_fails(self):
-        lines, _ = jobs.report(self.root)
-        self.assertTrue(any("pilot_cli_enroll" in l and "only tests matching mini_adapter" in l for l in lines), lines)
+    def test_a_filter_that_leaves_tests_unrun_fails(self):
+        (self.root / "tests/invented.rs").write_text(GATED)
+        step = "cargo test --locked --no-default-features --test writer_lock"
+        run = "cargo test --features shacl,ownership-witness-s3"
+        text = (self.root / CI).read_text()
+        self.assertIn(step, text)
+        for command, filtered in (
+                (f"{run} --test invented mini_adapter -- --test-threads=1 | tee log", True),
+                (f"{run} mini_adapter --test invented", True),
+                (f"{run} --test invented -- --test-threads 2 mini_adapter", True),
+                (f"{run} --test invented -- --skip slow", True),
+                (f"{run} --test invented -- --ignored", True),
+                (f'{run} --test invented -- --test-threads 2 --nocapture --color never | tee "$LOG"', False),
+                (f"{run} --test invented 2>&1", False),
+                (f"{run} --test invented t\n      - run: {run} --test invented", False)):
+            with self.subTest(command=command):
+                (self.root / CI).write_text(text.replace(step, f"{step}\n      - run: {command}"))
+                found = self.problems()
+                self.assertEqual(len(found), int(filtered), found)
+                if filtered:
+                    self.assertIn("tests/invented.rs runs only with a name filter", found[0])
+
+    def test_the_old_enrollment_filter_and_a_filter_in_the_helper_fail(self):
+        line = "          pilot pilot_cli_enroll mini_cli_enrolled::"
+        self.edit_ci(line, "          cargo test --features shacl,onnx,server,ownership-witness-s3 "
+                           "--test pilot_cli_enroll mini_adapter #")
+        found = self.problems()
+        self.assertEqual(len(found), 1, found)
+        self.assertIn("tests/pilot_cli_enroll.rs runs only with a name filter (mini_adapter)", found[0])
+        shutil.copy(ROOT / CI, self.root / CI)
+        self.edit_ci('--test "$target" --', '--test "$target" mini_adapter --')
+        self.assertTrue(any("tests/pilot_cli_enroll.rs" in p for p in self.problems()))
+
+    def test_a_stale_exception_fails(self):
         (self.root / "tests/cli_help.rs").unlink()
         self.assertTrue(any("EXCEPTIONS" in p for p in self.problems()))
 
