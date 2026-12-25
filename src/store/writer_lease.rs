@@ -12,12 +12,13 @@
 //! e.g. after a failed exclusive upgrade. The sibling follows the same pattern
 //! as `ownership_latch`'s `.lock` file.
 
+use super::held_lock::HeldLock;
 use crate::{Error, Result};
 use rusqlite::Connection;
-use std::{fs::File, path::Path, sync::Arc};
+use std::{path::Path, sync::Arc};
 
 pub(super) struct Lease {
-    pub(super) file: File,
+    pub(super) file: HeldLock,
 }
 
 fn denied(message: impl std::fmt::Display) -> Error {
@@ -42,7 +43,9 @@ impl Lease {
         super::ownership_latch::regular(&file)?;
         rustix::fs::flock(&file, rustix::fs::FlockOperation::NonBlockingLockShared)
             .map_err(|_| denied("graph owner is active or admission unavailable"))?;
-        Ok(Some(Arc::new(Self { file })))
+        Ok(Some(Arc::new(Self {
+            file: HeldLock::new(file),
+        })))
     }
 
     // A failed upgrade may release this handle's shared lease on some Unix
@@ -50,7 +53,7 @@ impl Lease {
     // the caller must never recover and use that unadmitted connection.
     pub(super) fn claim_exclusive(&self) -> Result<()> {
         rustix::fs::flock(
-            &self.file,
+            &*self.file,
             rustix::fs::FlockOperation::NonBlockingLockExclusive,
         )
         .map_err(|_| {

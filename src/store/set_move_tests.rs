@@ -9,6 +9,9 @@ use crate::store::{PilotEnroll, enroll_pilot_owner, set_reverse};
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 
+#[path = "set_move_lock_tests.rs"]
+mod lock;
+
 /// One enrolled pair. Its files can be put back to the moment before the stop
 /// in place, because the preparation and the enrollment pin their inodes.
 pub(super) struct Enrolled {
