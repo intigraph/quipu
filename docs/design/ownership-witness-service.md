@@ -23,14 +23,16 @@ else gets 405, and a `PUT` without `If-None-Match: *` gets 400.
 | --- | --- |
 | `PUT` of a record | 200 stored; 412 the key exists, nothing changed; 422 a rule of the record is broken, nothing stored |
 | `GET` of a record | 200 with the exact bytes, their digest as `ETag`, and the recorded time; 404 |
+| *Show* the memory of a host, for one [opening](#a-new-boot-asks-every-host) | 204 counted; 503 with the current opening |
 | List of one prefix | At most 513 names, so that the client's limit of 512 stays visible |
 | Any request, key not allowed | 403 |
 | Any request, service in the refusing state | 503 with one reason |
 | Database or disk error | 500 |
 
-Every answer after the signature check, the 503 too, carries the *height* of the witness: its
-identity, the newest record number and the running digest up to that number. Every request
-carries, inside its signature, the height that this host [remembers](#what-each-host-remembers).
+Every answer after the signature check, the 503 too, carries the current *opening* and the
+*height* of the witness: its identity, the newest record number and the running digest up to that
+number. Every request carries, inside its signature, the opening that it is meant for and the
+height that this host [remembers](#what-each-host-remembers).
 
 **The order of the checks is fixed:**
 
@@ -39,7 +41,8 @@ carries, inside its signature, the height that this host [remembers](#what-each-
 | 1 | Signature wrong, key revoked, or key not allowed here | 403, also while the service refuses | Refused. The [permit](enrolled-store-recovery.md#a-restart-while-the-witness-is-away) does not help |
 | 2 | The remembered height contradicts the database | 503 `history-lost`; from now on for everyone | Loss. The permit does not help, a human is paged |
 | 3 | The service is waiting or refusing | 503 with the reason | Away. A valid permit of this boot counts |
-| 4 | Everything else | As in the table above | |
+| 4 | The request is meant for another opening | 503 with the current opening, nothing done | Show the memory for the new opening, then ask again |
+| 5 | Everything else | As in the table above | |
 
 The host also checks for itself, before it looks at the status: another identity, a lower
 number, or the same number with another digest means loss, **even on a 503**. Only then does it
@@ -121,7 +124,8 @@ A restored database looks healthy. Three things together show a loss.
 
 ### The number file
 
-It holds the height and lies outside the database folder and **in no backup**. It is written to
+It holds the height, the current opening with its state, and a loss once it is found. It lies
+outside the database folder and **in no backup**. It is written to
 a new file, synced and renamed, after each commit and before the answer. It shows a restored *database*.
 No answer shows a record that the file does not cover.
 
@@ -129,61 +133,108 @@ No answer shows a record that the file does not cover.
 
 A copy of the **whole machine** brings database and number file back together, and they agree. Only
 somebody else can notice. So each Quipu host stores the newest height that it was shown,
-durably and **before it acts on the answer**. It lies next to the journal and is in no backup.
-A host without it says "nothing remembered".
+durably and **before it acts on the answer**. In the same file it stores the opening for which it
+last showed its memory. The file lies next to the journal and is in no backup. All processes of a
+host use it under one lock. A host without it says "nothing remembered".
 
 The service keeps the running digest of every record. So it can compare a remembered height with its own
 history at that number, also when it has gone on since. A higher number or another digest is a loss.
 A host with a wrong memory can therefore stop the witness. That is the safe side.
 
-### A new boot waits for every host
+### A new boot asks every host
 
-Comparing is not enough. Host A has seen record 7, host B only record 6, and the machine is put back
-to 6. If B comes first, it writes another record 7, and nobody has refused anything yet. So:
+Comparing is not enough. Host A has seen record 7, host B only record 6, and the machine is put
+back to 6. If B comes first, it writes another record 7, and nobody has refused anything yet. So
+the service waits until every host has shown its memory.
+
+An ordinary request does not prove that. It may have been signed before the host remembered 7,
+and arrive later. So each wait is an **opening** with a random ID that is never used again:
+
+1. The service starts an opening and writes it to the number file. Every answer names it.
+2. A host sees a new opening. Under its lock it reads its durable memory, stores the opening ID
+   beside it, and signs both together. That is a *show*.
+3. Only a show for the **current** opening counts. An older one never counts, but a contradiction
+   in it still proves a loss.
+4. When every host has been counted, the service writes "completed" to the number file, then the
+   marker in `/run`, and serves.
+5. From step 2 on, a host **acts only on answers of the opening that it stored**. An answer of an
+   older one that was still on its way is dropped, and its result is unknown.
+
+Step 5 is needed as much as the ID. Otherwise a host shows 6, and then acts on a late answer with 7.
 
 | Found at start | State |
 | --- | --- |
-| Same boot (a marker in `/run`, as for the permit), and the file agrees | **Serve** |
-| New boot, and the file agrees or is exactly one record behind | **Wait**: 503 to everyone, but each request already delivers a remembered height |
-| All hosts on the list have asked in this boot, and none contradicts | **Serve**, by itself |
-| Any contradiction, at any time, also while serving | **Refuse** as lost |
+| A recorded loss | **Refuse**, after every restart |
+| The marker in `/run` names the opening that the number file calls completed, and the file agrees | **Serve**, same opening |
+| Anything else, also a restart of the program in the middle of a wait, and the file agrees or is exactly one record behind | **Wait** with a new opening; nothing that was counted before stays |
 | Database behind the file, empty or different | **Refuse** as lost |
 | Number file missing or damaged | **Wait** for a [human](#when-a-human-must-decide) |
-| A host on the list says "nothing remembered" | It counts as **not asked**. The service goes on waiting |
 
-After a power cut this needs no hand: a host whose witness is away asks every 10 seconds. One
-record more than the file is the crash between commit and number file; nobody was told about it, and the service
-completes the file.
-
-**The list of hosts** is part of the history, not of the configuration: a rollback would
-also bring back an older configuration. Adding or removing a host is a record, signed by a
-human. It counts only after every host that stays on the list has remembered it. So a rollback to before the
-change is noticed by a host that is still asked. A new key may create nothing before that.
-
-### Checked with two models
-
-Each explores every order of its steps. The first treats everybody who saw a record as one, with up to
-three records: commit, number file, answer, crash, restore of the database.
-
-| Rule left out | States that serve after losing a record that somebody saw |
+| While it runs | State |
 | --- | --- |
-| None | 0 of 210 |
-| Answer only after the number file | 3 |
-| No read of a record that the file does not cover | 3 |
-| The number file itself | 10 |
+| Every host that the list asks for was counted, none contradicts | **Serve**, by itself |
+| A contradiction, at any time, also while serving | **Refuse** as lost. The loss is written to the number file before the answer |
+| A host says "nothing remembered" | It is **not counted**. The service goes on waiting |
 
-The second has **two hosts with separate memories**, either of them absent for any time, and restores the whole machine.
-It allows another record at the same number.
+After a power cut this needs no hand: a host whose witness is away asks every 10 seconds, and
+shows its memory when it sees a new opening. One record more than the file is the crash between
+commit and number file; nobody was told about it, and the service completes the file.
 
-| Case | States that serve after a loss |
-| --- | --- |
-| A new boot waits for every host | 0 of 486 |
-| No waiting, hosts compare when they ask | 184 |
-| A host acts before its memory is durable | 1055 |
-| A human wrongly states "not restored" | 184; 0 once the other host has asked again |
-| No waiting, numbers without digests | 92 even after the host has asked again |
+### Changing the list of hosts
 
-Changing the list of hosts is argued above, but it is not in the models.
+The list is part of the history, not of the configuration. So a rollback brings back an older
+list, and that list may lack a host that saw the lost record. Remembering by the hosts that stay
+is not enough: start with A, add B, remove A, put the machine back to the time before B. Then only
+A is asked. If A remembers nothing newer, the service serves, and what B saw is gone.
+
+The rule: **before anybody new may act, every host of the old list remembers something newer than
+the old list, also the host that leaves.** A change is two records, one change at a time:
+
+| | Step | Who is asked in an opening |
+| --- | --- | --- |
+| 1 | A new host shows that it already remembers a height of this witness | Old list |
+| 2 | `change`: the new list, signed by a human | Old **and** new list |
+| 3 | Every host of the old and the new list shows that it remembers the `change`, **the leaving one too**. That is its fence | Old and new list |
+| 4 | `done`: written by the service itself. Only now may a new host create, and only now is the key of the leaving host revoked | New list |
+
+So whichever older list comes back, each host on it remembers something newer, or nobody has acted
+since. This also holds for lists without a common host, and for several replacements in a row.
+
+- **The leaving host cannot take part:** the change never gets its `done`. The service goes on
+  until its next boot. Then it waits for that host for ever, and counts as lost. There is no
+  exception.
+- **The leaving host was deleted after `done`:** if an old list comes back, that host does not
+  answer, and the service waits. That is safe.
+- **A removed host comes back with its old key:** 403. If the machine was put back and the key is
+  valid again, its memory contradicts, and that is a loss.
+
+### Checked with three models
+
+Each explores every order of its steps. Every number counts the cases in which the service serves
+although a host acted on a record that is gone. With all rules it is 0.
+
+| Model | Rule left out | Loss |
+| --- | --- | --- |
+| **Database and number file**, up to three records | None | 0 of 210 |
+| | Answer only after the number file | 3 |
+| | No read of a record that the file does not cover | 3 |
+| | The number file itself | 10 |
+| **One opening**: two hosts, shows and answers that arrive late or never, restart of the program, whole machine put back | None | 0 of 52,306 |
+| | A show must name the current opening | 28,188 |
+| | A host drops answers of an older opening | 9,728 |
+| | The same boot serves only after a completed opening | 82,033 |
+| **The list**: three hosts, up to two complete replacements, put back to any earlier point | None | 0 of 17,602 |
+| | The leaving host remembers the change | 7,033 |
+| | During a change both lists are asked | 12,462 |
+| | A new host acts only after `done` | 8,176 |
+
+Step 1 of a change is not needed against a loss (0 without it). It only keeps a host without
+memory from blocking the next boot. An earlier model with two hosts showed two more reasons: a
+host that acts before its memory is durable (1,055), and a human who wrongly states "not
+restored" (184).
+
+Not in the models: messages in transit during a change of the list, more than two hosts in one
+opening, and damage to a host's own memory.
 
 ### What stays outside, so the deployment must exclude it
 
@@ -206,8 +257,9 @@ quipu-witness open --decision decision.json --execute
 ```
 
 It is a dry run without `--execute`. The decision is signed by a named human and is valid once. It
-binds the identity, the height of the database, and the list of hosts with the height that each one
-remembers. The command compares each of these with the digest at that number, and records the opening in
+binds the identity, the current opening, the height of the database, and the list of hosts with the
+height that each one showed for this opening. The command compares each of these with the digest at
+that number, and records the opening in
 the history.
 
 | Situation | Can it be opened? |
@@ -236,11 +288,11 @@ enrollment, as in the [recovery design](enrolled-store-recovery.md#b-the-witness
 | Topic | Rule |
 | --- | --- |
 | Place | A machine of its own, without snapshots with memory, live moves or copies. No shared host, storage, power or address with a store. A witness that shares one is not a witness |
-| Start | By itself after a power cut, before or after Quipu. It serves when every host on the list has asked |
+| Start | By itself after a power cut, before or after Quipu. It serves when every host on the list has shown its memory |
 | Backup | Daily, with SQLite's own copy, without number file and boot marker. It helps to read the past, not to go on after a loss |
 | Copies | One. A second writable copy would be a second truth |
 | Upgrade | Stop, replace, start. No schema change in this version |
-| Metrics | Up, waiting or refusing with the reason, hosts still missing, clock trusted, newest number, refused creates by reason, age of the last good backup |
+| Metrics | Up, waiting or refusing with the reason, hosts still missing in this opening, a change without `done`, clock trusted, newest number, refused creates by reason, age of the last good backup |
 
 **When it is away:** a running owner goes on; a restart in the same boot goes on with its permit;
 a restart after a new boot is read-only. Recovery and handover wait.
@@ -249,10 +301,10 @@ a restart after a new boot is read-only. Recovery and handover wait.
 
 | PR | Content | Proof against the real program over HTTP |
 | --- | --- | --- |
-| 1 | Create, read, list, keys, triggers, number file, remembered heights, list of hosts, waiting and refusing, metrics | 40 races with two clients and with eight: one winner, first bytes stay. `kill -9` after an answer, 100 times: every answered record is there. Older, empty or missing files: 503. **Whole state put back to an older copy, two clients with their own memories, the behind one first: no create is accepted; the other one then shows the loss.** Same number with another record: loss. Foreign prefix and revoked key: 403, also while refusing. `Recover`: 422 |
+| 1 | Create, read, list, keys, triggers, number file, remembered heights, list of hosts, waiting and refusing, metrics | 40 races with two clients and with eight: one winner, first bytes stay. `kill -9` after an answer, 100 times: every answered record is there. Older, empty or missing files: 503. **Whole state put back to an older copy, two clients with their own memories, the behind one first: no create is accepted; the other one then shows the loss.** The same with a show and a request that were signed before the boot and arrive late: not counted. **Program stopped in the middle of a wait, and again after a contradiction: it never serves.** Same number with another record: loss. Foreign prefix and revoked key: 403, also while refusing. `Recover`: 422 |
 | 2 | Clock and `Recover`; after the record types exist in the shared decoder | Expiry between arrival and transaction, slow body, **pause between check and insert**, clock not synchronised, clock set back: nothing stored. The same record again after the expiry: 412. Member missing, twice, foreign, with another digest, operation or generation, or with a link to another anchor: 422, and an `Abandon` still wins the key |
-| 3 | `open`, change of the list, backup, operator page | A higher number in the file or at any host, another digest, one host not named: refused. A decision used twice: refused |
-| 4 | Client: pin the identity, remember before acting, read the answer in the fixed order | 503 with another identity or lower height and a valid permit: no writes. 403 and a valid permit: no writes. **No connection, or a 503 that fits, with a valid permit of this boot: writes.** Crash between answer and memory: nothing was acted on |
+| 3 | `open`, change of the list, backup, operator page | Whole state put back to before and into each step of a change, for {A} to {A, B} to {B}, for {A} to {B}, and for two replacements in a row: never a create. The leaving host is away: no `done`. A removed host with its old key: 403. A higher number in the file or at any host, another digest, one host not named: refused. A decision used twice: refused |
+| 4 | Client: pin the identity, show its memory, remember before acting, drop answers of another opening, read the answer in the fixed order | An answer with a new record is held back, the host shows, the answer is released: not acted on. Two processes of one host: one memory. 503 with another identity or lower height and a valid permit: no writes. 403 and a valid permit: no writes. **No connection, or a 503 that fits, with a valid permit of this boot: writes.** Crash between answer and memory: nothing was acted on |
 
 Each rule gets one test that fails without it. PR 1, 3 and 4 come before a store is enrolled in
 production. PR 2 is needed before a recovery on another host.
@@ -267,14 +319,7 @@ simply go back to another witness: its chain lives here. That needs a new enroll
 
 1. In the refusing state reads and lists get 503 too.
 2. A `Recover` is compared with its anchor reservation, and with every member.
-3. For an opening, one host that cannot be asked means that the witness is lost.
-
-## Open for the reviewer
-
-A power cut may stop the witness and destroy a host at the same time. Then nothing was restored,
-but that host never asks again, and the service waits for ever. By rule 3 it counts as lost, and every store needs a new ID before it
-can move. The other way is a signed statement of a human that the machine was not restored. The model shows its price: a wrong
-statement serves after a loss until the missing host returns.
-
-**Recommendation: keep rule 3 and do not build the statement.** It is the safe side, and nothing is written yet that
-would make it hard to add. The price is known: after such a cut, a recovery on another host needs new store IDs.
+3. One host that cannot be asked means that the witness is lost. This also holds after a power cut
+   that destroys a host, and for a host that should leave the list. There is no signed exception.
+   The price: every store then needs a new ID before it can move.
+4. Only a show for the current opening counts, and a leaving host remembers its own removal first.
