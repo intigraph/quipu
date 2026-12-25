@@ -128,11 +128,12 @@ impl Lookup<'_> {
         Ok(found)
     }
 
-    /// Before each index read: stop when the request has no time left.
-    fn read(&self) -> Result<()> {
+    /// The connection for one index read, unless the request has no time left.
+    fn read(&self) -> Result<&rusqlite::Connection> {
+        crate::time::check_request_deadline()?;
         #[cfg(test)]
         counts::record(self.store.conn.path().unwrap_or_default());
-        crate::time::check_request_deadline()
+        Ok(&self.store.conn)
     }
 
     fn keep(&self, node: i64, graph: i64, found: &mut Matches) {
@@ -173,8 +174,7 @@ impl Lookup<'_> {
 
     /// The graphs that hold any fact about `node`, by one seek for each graph.
     fn present(&self, node: i64, found: &mut Matches) -> Result<()> {
-        self.read()?;
-        let mut graphs = self.store.conn.prepare_cached(&format!(
+        let mut graphs = self.read()?.prepare_cached(&format!(
             "SELECT value FROM json_each(?3) \
              WHERE EXISTS(SELECT 1 FROM facts WHERE e=?1 AND g=value AND {})",
             visible(self.at)
@@ -197,8 +197,7 @@ impl Lookup<'_> {
         found: &mut Matches,
         is_name: impl Fn(&str) -> bool,
     ) -> Result<()> {
-        self.read()?;
-        let conn = &self.store.conn;
+        let conn = self.read()?;
         // Current entity documents have negative row ids. They describe the
         // present, so a historical request reads assertions only.
         let rows = if self.at.is_some() { "AND rowid>0" } else { "" };
