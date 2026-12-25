@@ -312,6 +312,7 @@ jobs:
             for name in "$@"; do grep -Fx "test $name ... ok" "$log"; done
           }
           pilot pilot_set_reverse reverse_and_retire_enrolled_wal_set
+          pilot pilot_set_stream enrolled_legacy_store_streams_through_cutover_and_reverse
           pilot pilot_reverse_probes refuses_a_partial_last_journal_record matches_members_by_whole_iri
           pilot pilot_episode pilot_episode_round_trip
           # Required as soon as the target is in the tree; reported, not hidden, until then.
