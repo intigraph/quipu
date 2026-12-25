@@ -72,7 +72,7 @@ fn refuse_next() -> Error {
 pub struct OwnerLock {
     store: Store,
     #[cfg(unix)]
-    _lease: Option<std::fs::File>,
+    _lease: Option<crate::store::held_lock::HeldLock>,
 }
 
 impl Drop for OwnerLock {
@@ -151,7 +151,7 @@ fn in_use() -> Error {
 }
 
 #[cfg(unix)]
-fn lock_owner_lease(path: &str) -> Result<std::fs::File> {
+fn lock_owner_lease(path: &str) -> Result<crate::store::held_lock::HeldLock> {
     use crate::store::ownership_latch::{no_follow, regular, sibling};
     let lease = sibling(std::path::Path::new(path), ".writer-lease")?;
     let file = no_follow(
@@ -166,7 +166,7 @@ fn lock_owner_lease(path: &str) -> Result<std::fs::File> {
     regular(&file)?;
     rustix::fs::flock(&file, rustix::fs::FlockOperation::NonBlockingLockExclusive)
         .map_err(|_| in_use())?;
-    Ok(file)
+    Ok(crate::store::held_lock::HeldLock::new(file))
 }
 
 /// Take the exclusive hold of the owner file without waiting. Any other

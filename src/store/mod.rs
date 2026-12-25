@@ -27,6 +27,8 @@ pub mod graph_owner;
 #[cfg(unix)]
 pub mod graph_router;
 mod graph_store_mounts;
+#[cfg(not(target_arch = "wasm32"))]
+mod held_lock;
 /// Durable, native receiver completion evidence; no replay API.
 pub mod knot_completion;
 pub mod member_boundary;
