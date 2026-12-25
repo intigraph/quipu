@@ -262,6 +262,8 @@ pub struct Store {
     pub(crate) search_config: SearchConfig,
     pub(crate) rank_batch:
         std::cell::RefCell<Option<std::sync::Arc<crate::lexical::shared::Batch>>>,
+    pub(crate) vector_ranking:
+        std::cell::RefCell<Option<std::sync::Arc<crate::vector::shared_ranking::SharedRanking>>>,
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) attest_gateway_max_lifetime_secs: u64,
     #[cfg(not(target_arch = "wasm32"))]

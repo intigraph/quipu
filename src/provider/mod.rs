@@ -9,6 +9,8 @@ mod label;
 mod remote;
 #[cfg(feature = "remote")]
 mod service;
+#[cfg(all(test, feature = "remote"))]
+pub(crate) mod test_http;
 
 pub use label::{
     DeclaredLabel, check_federated_floor, check_member_floor, federated_dataset_labels,

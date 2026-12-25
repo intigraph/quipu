@@ -9,12 +9,10 @@ on:
       rederive:
         type: boolean
         default: false
-  workflow_dispatch:
-    inputs:
+      # Set only by publish-conformance-release.yml, which owns publication.
       release_tag:
-        description: Existing release tag to measure and publish
-        required: true
         type: string
+        default: ''
 
 concurrency:
   group: conformance-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}

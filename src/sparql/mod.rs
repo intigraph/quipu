@@ -60,6 +60,8 @@ mod text_validate;
 mod triple_alias;
 #[cfg(test)]
 pub(crate) use triple_alias::probes;
+#[cfg(test)]
+mod type_test_count_tests;
 pub mod update_graphs;
 
 mod bind_join;
@@ -87,12 +89,14 @@ mod group;
 pub(crate) mod historical_page;
 pub use historical_page::HistoricalPageIndex;
 mod join;
+mod join_key;
+#[cfg(test)]
+mod join_key_tests;
 #[cfg(test)]
 mod left_bind_join_tests;
 mod limited_scan;
 mod literal_exclusion;
 mod minus;
-mod nested_order;
 pub(crate) mod profile;
 mod progress;
 mod read_snapshot;

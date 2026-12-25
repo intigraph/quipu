@@ -1,11 +1,11 @@
 //! One rank cursor per compatible set of pinned readers.
 
+use crate::snapshot_pin::{SnapshotPin, acquire};
 use crate::{Result, Store};
-use rusqlite::{Connection, OpenFlags};
+use rusqlite::Connection;
 use std::{
     collections::BTreeMap,
-    sync::{Arc, Mutex, MutexGuard, TryLockError},
-    time::Duration,
+    sync::{Arc, Mutex},
 };
 
 pub(super) struct Winner<T = ()> {
@@ -39,8 +39,7 @@ struct RankSelection {
 
 pub(crate) struct Batch {
     selection: Mutex<Option<RankSelection>>,
-    observer: Mutex<Connection>,
-    version: i64,
+    pin: Arc<SnapshotPin>,
     graphs: Vec<i64>,
     completed: Mutex<Option<(Key, Hits)>>,
 }
@@ -53,60 +52,31 @@ impl Drop for Attachment<'_> {
     }
 }
 
-fn version(conn: &Connection) -> rusqlite::Result<i64> {
-    conn.query_row("PRAGMA main.data_version", [], |r| r.get(0))
-}
-
-// A reader without a request budget must never wait on another worker.
-fn acquire<T>(lock: &Mutex<T>) -> Result<Option<MutexGuard<'_, T>>> {
-    loop {
-        crate::time::check_request_deadline()?;
-        match lock.try_lock() {
-            Ok(lock) => return Ok(Some(lock)),
-            Err(TryLockError::Poisoned(_)) => return Ok(None),
-            Err(TryLockError::WouldBlock) => {
-                if crate::time::request_deadline().is_none() {
-                    return Ok(None);
-                }
-                std::thread::sleep(Duration::from_micros(250));
-            }
-        }
-    }
-}
-
 impl Batch {
+    #[cfg(test)]
     pub(crate) fn start(path: &str, graphs: &[i64]) -> Option<Arc<Self>> {
         if graphs.len() < 2 {
             return None;
         }
-        let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY).ok()?;
-        conn.busy_timeout(Duration::ZERO).ok()?;
-        Some(Arc::new(Self {
-            version: version(&conn).ok()?,
-            observer: Mutex::new(conn),
+        Some(Self::new(SnapshotPin::start(path)?, graphs))
+    }
+
+    pub(crate) fn new(pin: Arc<SnapshotPin>, graphs: &[i64]) -> Arc<Self> {
+        Arc::new(Self {
+            pin,
             graphs: graphs.to_vec(),
             selection: Mutex::new(None),
             completed: Mutex::new(None),
-        }))
+        })
     }
 
-    // Compare on ONE autocommit connection before dispatch and after each
-    // worker pins its read. An intervening commit disqualifies that worker.
+    /// Share with `reader` only if it holds the pinned snapshot.
     pub(crate) fn attach<'a>(self: &Arc<Self>, reader: &'a Store) -> Option<Attachment<'a>> {
-        if reader.rank_batch.borrow().is_some() || !self.pinned(reader) {
+        if reader.rank_batch.borrow().is_some() || !self.pin.holds(reader) {
             return None;
         }
         reader.rank_batch.replace(Some(self.clone()));
         Some(Attachment(reader))
-    }
-
-    fn pinned(&self, reader: &Store) -> bool {
-        let Ok(Some(observer)) = acquire(&self.observer) else {
-            return false;
-        };
-        !reader.conn.is_autocommit()
-            && reader.conn.path() == observer.path()
-            && version(&observer).ok() == Some(self.version)
     }
 
     // Both FTS counts are global to the pinned snapshot. Share even

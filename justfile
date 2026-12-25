@@ -114,7 +114,9 @@ vector-scan command:
         shared) cargo test --release --no-default-features --lib vector::current_cache::benchmark::baseline_candidate_control -- --ignored --nocapture ;;
         cold) cargo test --release --no-default-features --lib cold_start -- --ignored --nocapture ;;
         neighborhood) cargo test --release --no-default-features --features owl --lib neighborhood_vector_profile -- --ignored --nocapture ;;
-        *) echo 'Use: just vector-scan benchmark|shared|cold|neighborhood' >&2; exit 2 ;;
+        graphs) cargo test --release --no-default-features --lib five_graph_vector_probe -- --ignored --nocapture ;;
+        split) cargo test --release --no-default-features --lib scan_phase_split -- --ignored --nocapture ;;
+        *) echo 'Use: just vector-scan benchmark|shared|cold|neighborhood|graphs|split' >&2; exit 2 ;;
     esac
 
 # Offline replay controls: restart, deduplication, corruption and private files.
@@ -458,6 +460,8 @@ search-eval cmd="test" *args="":
     @if [ "{{cmd}}" = "test" ]; then python3 scripts/test_search_eval.py && python3 -B scripts/test_fixed_set_trial.py; \
     elif [ "{{cmd}}" = "fixed-set" ]; then python3 scripts/fixed_set_trial.py {{args}}; \
     elif [ "{{cmd}}" = "run" ]; then python3 scripts/search-eval.py {{args}}; \
+    elif [ "{{cmd}}" = "latency" ]; then python3 -B scripts/latency_windows.py {{args}}; \
+    elif [ "{{cmd}}" = "latency-test" ]; then python3 -B scripts/test_latency_windows.py; \
     elif [ "{{cmd}}" = "agents" ]; then cargo test --lib agent_search_tests -- --include-ignored --nocapture; \
     elif [ "{{cmd}}" = "admission" ]; then \
         QUIPU_ADMISSION_REPLAY="{{args}}" cargo test --lib -q judged_admission_replay -- --ignored --nocapture; \

@@ -493,6 +493,10 @@ Semantic ranking needs a supplied vector or an embedding provider. Semantic
 hits include `similarity`, adjusted `score` and `ranking_reason`. See
 [Embeddings and Semantic Search](../concepts/embeddings.md).
 
+A query that is the exact name of a node, or that name with `host`, `service`,
+`server` or `repository` before or after it, returns that node first. Its row has
+`exact_name`. See [exact names](./rest-api.md#exact-names).
+
 For example, request matched fields and a highlighted snippet from the keyword index.
 
 ```json

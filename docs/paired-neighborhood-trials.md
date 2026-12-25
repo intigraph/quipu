@@ -229,3 +229,5 @@ separate strict buckets from legacy before estimating quantiles. Compare
 scope resolution, seed discovery, walk, scoped ranking, evidence admission
 and serialization on strict traffic separately from legacy phase timings.
 Neither vector means nor in-memory task timings estimate HTTP p95.
+The [matched window check](search-evaluation.md#matched-latency-windows) tests
+these matching rules on synthetic files only. The table above stays UNKNOWN.

@@ -227,6 +227,12 @@ pub const READ_ENDPOINTS: &[&str] = &[
     // Vendored three.js for the 3D Datalinks view. A static asset, like the
     // other UI files — served unauthenticated so the page loads.
     "/vendor/three.module.min.js",
+    // Vendored CodeMirror 5 for the SPARQL Workbench editor, same reason.
+    "/vendor/codemirror.js",
+    "/vendor/codemirror.css",
+    // The pinned shared theme release (ui/theme.pin.json), same reason.
+    "/vendor/theme/0.16.0-0f96e5647cad/theme.css",
+    "/vendor/theme/0.16.0-0f96e5647cad/tokens.css",
     "/health",
     "/version",
     "/workflow/capabilities",

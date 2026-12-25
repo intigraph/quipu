@@ -33,8 +33,7 @@ use super::pattern_util::{
     resolve_object_pattern, resolve_predicate_pattern, resolve_subject_pattern, triple_pattern_vars,
 };
 use super::rdfs::{
-    collect_class_and_subclasses, eval_type_pattern_with_subclasses, expands_subclasses,
-    is_rdf_type_pattern,
+    collect_class_and_subclasses, eval_type_pattern_with_subclasses, is_rdf_type_pattern,
 };
 use super::triple_bind::{MatchedRow, bind_row_inner};
 use super::{Bindings, GraphScope, TemporalContext};
@@ -83,20 +82,13 @@ pub fn eval_bgp(
         return Ok(result);
     }
 
-    // The projection header follows source order whatever order runs.
-    let mut all_vars = Vec::new();
-    for var in patterns.iter().flat_map(triple_pattern_vars) {
-        if !all_vars.contains(&var) {
-            all_vars.push(var);
-        }
-    }
-
     let mut result_rows: Vec<Bindings> = vec![seed.clone()];
-    let order = super::nested_order::plan(store, patterns, ctx, seed)?;
-    for (pi, tp) in order.into_iter().map(|i| &patterns[i]).enumerate() {
-        // LIMIT pushdown (quipu-0lr): only the pattern that runs LAST may stop
-        // early — an earlier pattern's rows are join input, and any of them
-        // might survive the remaining patterns. For the last one, every bound row
+    let mut all_vars = Vec::new();
+
+    for (pi, tp) in patterns.iter().enumerate() {
+        // LIMIT pushdown (quipu-0lr): only the LAST pattern may stop early —
+        // an earlier pattern's rows are join input, and any of them might
+        // survive the remaining patterns. For the last one, every bound row
         // IS a solution, so `row_limit` of them is enough; rusqlite steps the
         // statement lazily, so breaking out genuinely stops the scan instead
         // of discarding a completed one.
@@ -107,9 +99,6 @@ pub fn eval_bgp(
             // the SQLite handler interrupts a grinding statement, but the
             // row-count explosion itself is only visible here.
             super::pattern_util::check_eval_budget(ctx, i, new_rows.len())?;
-            if super::nested_order::literal_subject(tp, existing) {
-                continue;
-            }
             let remaining = match (last, ctx.row_limit) {
                 (true, Some(cap)) => {
                     if new_rows.len() >= cap {
@@ -138,6 +127,13 @@ pub fn eval_bgp(
             new_rows.extend(matches);
         }
         result_rows = new_rows;
+
+        // Track variables.
+        for var in triple_pattern_vars(tp) {
+            if !all_vars.contains(&var) {
+                all_vars.push(var);
+            }
+        }
     }
 
     super::profile::choice("bgp_nested", 1, Some(result_rows.len()));
@@ -252,7 +248,7 @@ fn visit_triple_pattern_limited(
     // read from `g = 0` and applied to an answer that already contains it, not
     // across a boundary. A `FROM` that redefines the default away from ROOT
     // still fails both predicates and stays literal.
-    if expands_subclasses(ctx)
+    if (ctx.graph.is_root_default() || (ctx.entails_rdfs && ctx.graph.includes_root_default()))
         && is_rdf_type_pattern(tp)
         && let TermPattern::NamedNode(class_node) = &tp.object
     {

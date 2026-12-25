@@ -7,6 +7,7 @@ use crate::{Error, Result, Store};
 
 #[cfg(test)]
 mod auto_tests;
+pub(crate) mod exact_name;
 #[cfg(test)]
 mod tests;
 
@@ -26,7 +27,11 @@ pub(super) fn dispatch_search_fusion(store: &Store, input: &JsonValue) -> Result
     if let Some(req) = super::search_anchor::AnchorRequest::parse(input)? {
         return super::search_anchor_mix::anchor_mix_response(store, input, &req);
     }
-    fusion_with_candidates(store, input, None)
+    let mut response = fusion_with_candidates(store, input, None)?;
+    if let Some(response) = response.as_object_mut() {
+        exact_name::place_named_first(store, input, response)?;
+    }
+    Ok(response)
 }
 
 pub(super) fn fusion_with_candidates(
