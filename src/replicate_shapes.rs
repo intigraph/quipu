@@ -180,10 +180,9 @@ pub(crate) fn attach(
 }
 
 /// The rowids to install `rows` under. Readers identify a history by its row
-/// count and highest rowid (see `crate::compact::shared`), and an install is
-/// the only write that replaces rows. A table that continues the held one keeps
-/// the held rowids, so readers replay only what was added. Every other row
-/// goes above all rowids in use, so a different history has a new identity.
+/// count and highest rowid (see `crate::compact::shared`). A table that
+/// continues the held one keeps the held rowids, so readers replay only what
+/// was added. Any other table starts at a rowid that cannot have been used.
 fn rowids(store: &Store, rows: &[Row]) -> Result<Vec<i64>> {
     let mut statement = store
         .conn
@@ -196,14 +195,12 @@ fn rowids(store: &Store, rows: &[Row]) -> Result<Vec<i64>> {
             .iter()
             .zip(rows)
             .all(|((_, turtle), row)| *turtle == row.turtle);
-    let used = held.last().map_or(0, |(rowid, _)| *rowid);
-    let next = used.max(store.prefix_memo.highest_rowid(store)) + 1;
-    let kept = held.iter().map(|(rowid, _)| *rowid);
-    Ok(kept
-        .filter(|_| continues)
-        .chain(next..)
-        .take(rows.len())
-        .collect())
+    let (kept, next) = match held.last() {
+        Some((last, _)) if continues => (held.as_slice(), last + 1),
+        _ => (&[][..], crate::compact::shared::unrepeated_rowid()?),
+    };
+    let kept = kept.iter().map(|(rowid, _)| *rowid);
+    Ok(kept.chain(next..).take(rows.len()).collect())
 }
 
 /// Run inside the coverage transaction. A reference is valid only after

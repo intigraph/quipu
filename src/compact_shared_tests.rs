@@ -75,9 +75,7 @@ fn render(reader: &Store) -> (PrefixMap, u64) {
 }
 
 fn full_replay(store: &Store) -> PrefixMap {
-    let mut prefixes = PrefixMap::default();
-    prefixes.replay_after(store, 0).unwrap();
-    prefixes
+    PrefixMap::replayed(store)
 }
 
 fn knows(prefixes: &PrefixMap, prefix: &str) -> bool {
@@ -288,4 +286,21 @@ fn an_attached_database_keeps_its_own_bindings() {
     let (prefixes, _) = render(&composed);
     assert_eq!(prefixes, full_replay(&main.writer));
     assert!(!knows(&prefixes, "attached"));
+}
+
+#[test]
+fn a_reload_at_the_same_instant_replaces_the_bindings_of_that_version() {
+    let mut lab = Lab::new();
+    lab.load("before", 30);
+    let (old, fresh) = (lab.reader(), lab.reader());
+    old.conn.execute_batch("BEGIN").unwrap();
+    assert!(knows(&PrefixMap::from_store(&old).unwrap(), "before"));
+    // The newest row is deleted and another takes its place.
+    lab.load("after", 30);
+    for reader in [&fresh, &lab.writer] {
+        let prefixes = PrefixMap::from_store(reader).unwrap();
+        assert_eq!(prefixes, full_replay(reader));
+        assert!(knows(&prefixes, "after") && !knows(&prefixes, "before"));
+    }
+    assert!(knows(&PrefixMap::from_store(&old).unwrap(), "before"));
 }

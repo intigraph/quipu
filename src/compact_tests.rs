@@ -117,9 +117,7 @@ fn bindings_survive_reopening_a_store() {
 }
 
 fn full_replay(store: &Store) -> PrefixMap {
-    let mut prefixes = PrefixMap::default();
-    prefixes.replay_after(store, 0).unwrap();
-    prefixes
+    PrefixMap::replayed(store)
 }
 
 fn replayed_rows() -> u64 {

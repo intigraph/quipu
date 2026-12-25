@@ -11,13 +11,25 @@
 //! committed rows only, inside a read snapshot as well as outside one. A
 //! connection with a pending write reads the memo and never adds to it.
 //!
-//! **What an entry means.** Committed shape rows keep their rowid and text,
-//! and new rows go above them, so a history is identified by its row count
-//! and highest rowid. An entry is therefore exact for its own history however
-//! many rows were added while it was computed: a later snapshot extends it,
-//! and an earlier one looks for its own. The one path that replaces the rows,
-//! a follower installing its source's table, numbers them above
-//! [`Handle::highest_rowid`] so that no new history repeats an old identity.
+//! **What an entry means.** A history is identified by its row count and
+//! highest rowid. An entry is exact for its own history however many rows were
+//! added while it was computed: a later snapshot extends it, and an earlier
+//! one looks for its own.
+//!
+//! **Why an identity never repeats.** Snapshots that no memo knows of may
+//! still read an old history, in this process or another, so what is safe
+//! follows from the file alone. Every write that adds or changes a row's text
+//! gives the table a highest rowid it never had:
+//!
+//! - A loaded version goes above every row present, including one it replaces
+//!   at the same instant ([`next_rowid`]).
+//! - A follower's install that continues the held table appends to it. Any
+//!   other install starts at a random rowid ([`unrepeated_rowid`]).
+//! - Row replication gives a new or changed version, and after a removal the
+//!   newest remaining one, the next rowid.
+//! - Only a follower can empty the table, and the empty history has no
+//!   bindings to confuse. The next version written there starts at a random
+//!   rowid too.
 use std::cell::OnceCell;
 use std::sync::{Arc, Weak};
 use std::time::Duration;
@@ -179,12 +191,38 @@ impl Handle {
     fn memo(&self, store: &Store) -> &Memo {
         self.0.get_or_init(|| join(store))
     }
+}
 
-    /// The highest rowid of any history this process still holds bindings for.
-    pub(crate) fn highest_rowid(&self, store: &Store) -> i64 {
-        let entries = self.memo(store).entries.lock();
-        entries.iter().map(|e| e.at.max_rowid).max().unwrap_or(0)
+/// The rowid for a shape version about to be written: one that no version,
+/// present or gone, has had. Read it before removing a version.
+pub(crate) fn next_rowid(store: &Store) -> Result<i64> {
+    let highest: Option<i64> =
+        store
+            .conn
+            .query_row("SELECT MAX(rowid) FROM shapes", [], |row| row.get(0))?;
+    if let Some(highest) = highest {
+        return Ok(highest + 1);
     }
+    // An applier creates this table before it applies anything, and only an
+    // applier can have emptied the history.
+    let follower: bool = store.conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM main.sqlite_schema \
+         WHERE type = 'table' AND name = 'replica_progress')",
+        [],
+        |row| row.get(0),
+    )?;
+    if follower { unrepeated_rowid() } else { Ok(1) }
+}
+
+/// A random first rowid for a table that does not continue the one before it:
+/// 61 random bits, above any table numbered from 1, with room to append.
+pub(crate) fn unrepeated_rowid() -> Result<i64> {
+    use ring::rand::{SecureRandom as _, SystemRandom};
+    let mut bytes = [0_u8; 8];
+    SystemRandom::new()
+        .fill(&mut bytes)
+        .map_err(|_| crate::Error::Store("cannot generate a shape rowid".into()))?;
+    Ok((i64::from_le_bytes(bytes) & ((1 << 62) - 1)) | (1 << 32))
 }
 
 /// See [`PrefixMap::from_store`].

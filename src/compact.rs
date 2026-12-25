@@ -105,12 +105,11 @@ fn is_safe_local(local: &str) -> bool {
 
 #[cfg(test)]
 impl PrefixMap {
-    /// Replay the whole history into these empty bindings, past the memo.
-    fn replay_after(&mut self, store: &Store, _start: i64) -> Result<()> {
+    /// The bindings of the whole history, replayed past the memo.
+    pub(crate) fn replayed(store: &Store) -> Self {
         let mut entry = shared::Entry::default();
-        entry.extend(store)?;
-        *self = entry.prefixes;
-        Ok(())
+        entry.extend(store).unwrap();
+        entry.prefixes
     }
 }
 
