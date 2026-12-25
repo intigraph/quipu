@@ -298,9 +298,9 @@ pub struct Store {
     /// memoized against `PRAGMA schema_version` (aegis-ek4): a correlated
     /// named-graph leaf asks once per outer row.
     pub(crate) current_g_index: std::cell::Cell<Option<(i64, bool)>>,
-    /// Stable prefix bindings memoized against the append-only `shapes`
-    /// history; see [`crate::compact::PrefixMap::from_store`].
-    pub(crate) prefix_cache: std::cell::RefCell<Option<crate::compact::PrefixCache>>,
+    /// Prefix bindings shared with this process's other connections to the
+    /// same database; see [`crate::compact::PrefixMap::from_store`].
+    pub(crate) prefix_memo: crate::compact::shared::Handle,
     /// Optional transaction-time page projection for this connection.
     pub(crate) page_index:
         std::cell::RefCell<Option<crate::sparql::historical_page::maintained::Index>>,

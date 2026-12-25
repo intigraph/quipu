@@ -179,6 +179,30 @@ pub(crate) fn attach(
     });
 }
 
+/// The rowids to install `rows` under. Readers identify a history by its row
+/// count and highest rowid (see `crate::compact::shared`). A table that
+/// continues the held one keeps the held rowids, so readers replay only what
+/// was added. Any other table starts at a rowid that cannot have been used.
+fn rowids(store: &Store, rows: &[Row]) -> Result<Vec<i64>> {
+    let mut statement = store
+        .conn
+        .prepare("SELECT rowid, turtle FROM shapes ORDER BY rowid")?;
+    let held = statement
+        .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let continues = held.len() <= rows.len()
+        && held
+            .iter()
+            .zip(rows)
+            .all(|((_, turtle), row)| *turtle == row.turtle);
+    let (kept, next) = match held.last() {
+        Some((last, _)) if continues => (held.as_slice(), last + 1),
+        _ => (&[][..], crate::compact::shared::unrepeated_rowid()?),
+    };
+    let kept = kept.iter().map(|(rowid, _)| *rowid);
+    Ok(kept.chain(next..).take(rows.len()).collect())
+}
+
 /// Run inside the coverage transaction. A reference is valid only after
 /// receiving a complete table in this session, even for the empty table.
 pub(crate) fn install(
@@ -202,12 +226,14 @@ pub(crate) fn install(
         if snapshot.revision != frame.revision {
             return Ok(None);
         }
+        let rowids = rowids(store, &snapshot.rows)?;
         store.conn.execute("DELETE FROM shapes", [])?;
         let mut insert = store.conn.prepare(
-            "INSERT INTO shapes(name,turtle,loaded_at,valid_from,valid_to,tx) VALUES(?1,?2,?3,?4,?5,?6)",
+            "INSERT INTO shapes(rowid,name,turtle,loaded_at,valid_from,valid_to,tx) VALUES(?1,?2,?3,?4,?5,?6,?7)",
         )?;
-        for r in snapshot.rows {
+        for (rowid, r) in rowids.into_iter().zip(snapshot.rows) {
             insert.execute(rusqlite::params![
+                rowid,
                 r.name,
                 r.turtle,
                 r.loaded_at,
@@ -216,7 +242,6 @@ pub(crate) fn install(
                 r.tx
             ])?;
         }
-        store.prefix_cache.replace(None);
         store.shapes_revision.replace(None);
     } else if held != Some(&frame.revision) {
         return Ok(None);

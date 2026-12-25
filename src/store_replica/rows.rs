@@ -1,4 +1,4 @@
-use rusqlite::{params_from_iter, types::Value};
+use rusqlite::{OptionalExtension as _, params_from_iter, types::Value};
 
 use super::{Cell, Table, catalog::quote, invalid};
 use crate::{Result, Store};
@@ -104,11 +104,51 @@ fn keys(table: &Table, row: &[Cell]) -> Result<Vec<Value>> {
 }
 
 pub(crate) fn put(store: &Store, table: &Table, row: &[Cell]) -> Result<()> {
-    write(store, table, row, true)
+    write_row(store, table, row, true)
 }
 
 pub(crate) fn insert(store: &Store, table: &Table, row: &[Cell]) -> Result<()> {
-    write(store, table, row, false)
+    write_row(store, table, row, false)
+}
+
+/// Readers tell shape histories apart by rowid (see `crate::compact::shared`),
+/// so a shape version that is new or has new text gets one never used before.
+fn write_row(store: &Store, table: &Table, row: &[Cell], upsert: bool) -> Result<()> {
+    if table.name != "shapes" {
+        return write(store, table, row, upsert);
+    }
+    let rowid = crate::compact::shared::next_rowid(store)?;
+    let keys = keys(table, row)?;
+    let condition = key_condition(table);
+    let text = || {
+        store
+            .conn
+            .query_row(
+                &format!("SELECT turtle FROM shapes WHERE {condition}"),
+                params_from_iter(&keys),
+                |r| r.get::<_, String>(0),
+            )
+            .optional()
+    };
+    let before = text()?;
+    write(store, table, row, upsert)?;
+    if before != text()? {
+        store.conn.execute(
+            &format!("UPDATE shapes SET rowid = {rowid} WHERE {condition}"),
+            params_from_iter(&keys),
+        )?;
+    }
+    Ok(())
+}
+
+/// Matches one row by its bound primary key.
+fn key_condition(table: &Table) -> String {
+    table
+        .key_indices()
+        .iter()
+        .map(|&i| format!("{} IS ?", quote(&table.columns[i].name)))
+        .collect::<Vec<_>>()
+        .join(" AND ")
 }
 
 fn write(store: &Store, table: &Table, row: &[Cell], upsert: bool) -> Result<()> {
@@ -148,11 +188,7 @@ fn write(store: &Store, table: &Table, row: &[Cell], upsert: bool) -> Result<()>
         params_from_iter(&values),
     )?;
     // SQLite affinity must not silently alter a signed storage class/value.
-    let condition = key_columns
-        .iter()
-        .map(|c| format!("{c} IS ?"))
-        .collect::<Vec<_>>()
-        .join(" AND ");
+    let condition = key_condition(table);
     let stored = store.conn.query_row(
         &format!(
             "SELECT {} FROM {} WHERE {condition}",
@@ -173,23 +209,17 @@ fn write(store: &Store, table: &Table, row: &[Cell], upsert: bool) -> Result<()>
 }
 
 pub(crate) fn delete(store: &Store, table: &Table, key: &[Cell]) -> Result<()> {
-    let columns = table
-        .key_indices()
-        .iter()
-        .map(|&i| quote(&table.columns[i].name))
-        .collect::<Vec<_>>();
-    if key.len() != columns.len() || key.is_empty() {
+    if key.len() != table.key_indices().len() || key.is_empty() {
         return Err(invalid("logical deletion primary key width differs"));
     }
     let values = key.iter().map(Cell::to_sql).collect::<Result<Vec<_>>>()?;
     if values.contains(&Value::Null) {
         return Err(invalid("logical deletion has a null primary key"));
     }
-    let condition = columns
-        .iter()
-        .map(|c| format!("{c} IS ?"))
-        .collect::<Vec<_>>()
-        .join(" AND ");
+    let condition = key_condition(table);
+    let shapes_rowid = (table.name == "shapes")
+        .then(|| crate::compact::shared::next_rowid(store))
+        .transpose()?;
     let count = store.conn.execute(
         &format!("DELETE FROM {} WHERE {condition}", quote(&table.name),),
         params_from_iter(&values),
@@ -198,6 +228,13 @@ pub(crate) fn delete(store: &Store, table: &Table, key: &[Cell]) -> Result<()> {
         return Err(invalid(
             "logical deletion does not match exactly one replica row",
         ));
+    }
+    if let Some(rowid) = shapes_rowid {
+        // The remaining versions are a new history: see `write_row`.
+        store.conn.execute(
+            "UPDATE shapes SET rowid = ?1 WHERE rowid = (SELECT MAX(rowid) FROM shapes)",
+            [rowid],
+        )?;
     }
     Ok(())
 }
