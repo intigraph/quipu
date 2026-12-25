@@ -75,7 +75,12 @@ fn fx(enabled: bool) -> Fx {
                   "max_queued":1,"max_connections":3},
         "sets":[{"owner":{"graph":MOVED,"file_id":"owner","store_id":"store-owner",
                           "log_epoch":"epoch","generation":3,"policy":"policy-v1"},
-                 "graphs":[MOVED]}]
+                 "graphs":[MOVED]}],
+        "legacy":{"participant":{"graph":"urn:quipu:graph:root","file_id":"legacy",
+                                 "store_id":store.store_id().unwrap(),
+                                 "log_epoch":store.log_epoch().unwrap(),
+                                 "generation":1,"policy":"legacy-policy"},
+                  "graphs":["urn:quipu:graph:root"]}
     });
     let file = root.join("graph-sets.json");
     std::fs::write(&file, catalog.to_string()).unwrap();
@@ -83,6 +88,7 @@ fn fx(enabled: bool) -> Fx {
 
     let config = config(&root, enabled);
     crate::base::apply_server_search(&mut store, &config);
+    while !store.backfill_lexical_batch(100).unwrap().complete {}
     let returned_catalog = note_moved(&mut store, &config, None).is_some();
     let readers = ReadPool::open(path, &store, 1);
     let shared = Arc::new(StoreHandle::serving(

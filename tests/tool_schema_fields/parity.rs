@@ -74,10 +74,9 @@ pub(super) fn handler(name: &str) -> Option<(&'static str, Option<(&'static str,
 pub(super) fn refused_fields(name: &str) -> &'static [&'static str] {
     match name {
         "quipu_events" | "quipu_events_commit" => &["graph"],
-        "quipu_hybrid_search"
-        | "quipu_resolve_entity"
-        | "quipu_search_nodes"
-        | "quipu_unified_search" => &["require_complete"],
+        "quipu_hybrid_search" | "quipu_resolve_entity" | "quipu_search_nodes" => {
+            &["require_complete"]
+        }
         _ => &[],
     }
 }

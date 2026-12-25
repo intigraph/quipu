@@ -258,9 +258,9 @@ impl<'a> ContextPipeline<'a> {
                 })?
             }
             Some(frozen) => {
-                let mut hits = vs.vector_search_filtered(embedding, limit, filter, None)?;
+                let hits = vs.vector_search_filtered(embedding, limit, filter, None)?;
                 let mut kept = Vec::with_capacity(hits.len());
-                for hit in hits.drain(..) {
+                for hit in hits {
                     if !frozen.holds_only(self.store, hit.entity_id, None)? {
                         kept.push(hit);
                     }
