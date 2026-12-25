@@ -23,6 +23,7 @@ else gets 405, and a `PUT` without `If-None-Match: *` gets 400.
 | --- | --- |
 | `PUT` of a record | 200 stored; 412 the key exists, nothing changed; 422 a rule of the record is broken, nothing stored |
 | `GET` of a record | 200 with the exact bytes, their digest as `ETag`, and the recorded time; 404 |
+| *Ask* for the current opening, with a one-time number of the host | 200 with the opening and the same number, while waiting and while serving |
 | *Show* the memory of a host, for one [opening](#a-new-boot-asks-every-host) | 204 counted; 503 with the current opening |
 | List of one prefix | At most 513 names, so that the client's limit of 512 stays visible |
 | Any request, key not allowed | 403 |
@@ -41,7 +42,7 @@ height that this host [remembers](#what-each-host-remembers).
 | 1 | Signature wrong, key revoked, or key not allowed here | 403, also while the service refuses | Refused. The [permit](enrolled-store-recovery.md#a-restart-while-the-witness-is-away) does not help |
 | 2 | The remembered height contradicts the database | 503 `history-lost`; from now on for everyone | Loss. The permit does not help, a human is paged |
 | 3 | The service is waiting or refusing | 503 with the reason | Away. A valid permit of this boot counts |
-| 4 | The request is meant for another opening | 503 with the current opening, nothing done | Show the memory for the new opening, then ask again |
+| 4 | The request is meant for another opening (the question for the opening is meant for none) | 503 with the current opening, nothing done | [Ask for the opening](#which-opening-is-the-current-one), show the memory, then repeat |
 | 5 | Everything else | As in the table above | |
 
 The host also checks for itself, before it looks at the status: another identity, a lower
@@ -151,8 +152,8 @@ An ordinary request does not prove that. It may have been signed before the host
 and arrive later. So each wait is an **opening** with a random ID that is never used again:
 
 1. The service starts an opening and writes it to the number file. Every answer names it.
-2. A host sees a new opening. Under its lock it reads its durable memory, stores the opening ID
-   beside it, and signs both together. That is a *show*.
+2. A host [asks for the current opening](#which-opening-is-the-current-one). Under its lock it reads
+   its durable memory, stores the opening ID beside it, and signs both together. That is a *show*.
 3. Only a show for the **current** opening counts. An older one never counts, but a contradiction
    in it still proves a loss.
 4. When every host has been counted, the service writes "completed" to the number file, then the
@@ -161,6 +162,39 @@ and arrive later. So each wait is an **opening** with a random ID that is never 
    older one that was still on its way is dropped, and its result is unknown.
 
 Step 5 is needed as much as the ID. Otherwise a host shows 6, and then acts on a late answer with 7.
+
+#### Which opening is the current one?
+
+The IDs are random and have no order. A host that has stored opening B cannot see from an old 503
+with opening A that A is older. So **an ordinary answer never changes the stored opening**, neither a
+503 nor a success. If it names another one, that is only a reason to ask:
+
+1. Under its lock, the host writes a new random number durably into its file, and then sends it with
+   the question. There is one open question for each host, not for each process. A new number replaces the
+   old one.
+2. The service repeats the number in its answer.
+3. Under the lock again, the host compares the number with its file. If it is the open question,
+   the host reads its memory, stores the opening, deletes the question and signs the show, in one
+   step. In all other cases it drops the answer.
+
+| What arrives after the host has shown B | Effect |
+| --- | --- |
+| An old 503 that names A | At most a new question. The answer to it names B, and nothing changes |
+| The late answer to an older question of any process of this host, naming A | Dropped, the number is no longer open |
+| An old success for A | Dropped (step 5), its result is unknown |
+
+So the order comes from the questions, not from the IDs. The answer that led to B belongs to the
+latest question, and every older number is dead. A question that is asked later can only reach the
+service that runs then: a service takes the exclusive lock of the database before it starts an
+opening, and holds it as long as it runs. A second running copy of the machine stays
+[outside](#what-stays-outside).
+
+An answer may still name an opening that ended while the answer was on its way. That is safe: the
+host has not shown its memory for the next opening yet. Whatever it does until then is in its
+memory when it does. If a show was lost, the host reads its memory again and sends a new show.
+
+A process that finds an open question waits for its answer first, up to the timeout of a request.
+Only then does it ask a new one. So several processes do not cancel each other all the time.
 
 | Found at start | State |
 | --- | --- |
@@ -177,7 +211,7 @@ Step 5 is needed as much as the ID. Otherwise a host shows 6, and then acts on a
 | A host says "nothing remembered" | It is **not counted**. The service goes on waiting |
 
 After a power cut this needs no hand: a host whose witness is away asks every 10 seconds, and
-shows its memory when it sees a new opening. One record more than the file is the crash between
+shows its memory when the opening is a new one. One record more than the file is the crash between
 commit and number file; nobody was told about it, and the service completes the file.
 
 ### Changing the list of hosts
@@ -208,10 +242,12 @@ since. This also holds for lists without a common host, and for several replacem
 - **A removed host comes back with its old key:** 403. If the machine was put back and the key is
   valid again, its memory contradicts, and that is a loss.
 
-### Checked with three models
+### Checked with four models
 
 Each explores every order of its steps. Every number counts the cases in which the service serves
-although a host acted on a record that is gone. With all rules it is 0.
+although a host acted on a record that is gone. With all rules it is 0. "Yes": the search stopped at
+the first loss. In both cases it is this one: B is shown, an old name of A arrives, then an old
+success for A.
 
 | Model | Rule left out | Loss |
 | --- | --- | --- |
@@ -223,6 +259,9 @@ although a host acted on a record that is gone. With all rules it is 0.
 | | A show must name the current opening | 28,188 |
 | | A host drops answers of an older opening | 9,728 |
 | | The same boot serves only after a completed opening | 82,033 |
+| **The current opening**: two hosts, each with several processes and one shared file; questions, 503, successes and shows that arrive late or never | None | 0 of 274,971 |
+| | An ordinary answer does not change the opening | Yes |
+| | One open question for each host, not for each process | Yes |
 | **The list**: three hosts, up to two complete replacements, put back to any earlier point | None | 0 of 17,602 |
 | | The leaving host remembers the change | 7,033 |
 | | During a change both lists are asked | 12,462 |
@@ -304,7 +343,7 @@ a restart after a new boot is read-only. Recovery and handover wait.
 | 1 | Create, read, list, keys, triggers, number file, remembered heights, list of hosts, waiting and refusing, metrics | 40 races with two clients and with eight: one winner, first bytes stay. `kill -9` after an answer, 100 times: every answered record is there. Older, empty or missing files: 503. **Whole state put back to an older copy, two clients with their own memories, the behind one first: no create is accepted; the other one then shows the loss.** The same with a show and a request that were signed before the boot and arrive late: not counted. **Program stopped in the middle of a wait, and again after a contradiction: it never serves.** Same number with another record: loss. Foreign prefix and revoked key: 403, also while refusing. `Recover`: 422 |
 | 2 | Clock and `Recover`; after the record types exist in the shared decoder | Expiry between arrival and transaction, slow body, **pause between check and insert**, clock not synchronised, clock set back: nothing stored. The same record again after the expiry: 412. Member missing, twice, foreign, with another digest, operation or generation, or with a link to another anchor: 422, and an `Abandon` still wins the key |
 | 3 | `open`, change of the list, backup, operator page | Whole state put back to before and into each step of a change, for {A} to {A, B} to {B}, for {A} to {B}, and for two replacements in a row: never a create. The leaving host is away: no `done`. A removed host with its old key: 403. A higher number in the file or at any host, another digest, one host not named: refused. A decision used twice: refused |
-| 4 | Client: pin the identity, show its memory, remember before acting, drop answers of another opening, read the answer in the fixed order | An answer with a new record is held back, the host shows, the answer is released: not acted on. Two processes of one host: one memory. 503 with another identity or lower height and a valid permit: no writes. 403 and a valid permit: no writes. **No connection, or a 503 that fits, with a valid permit of this boot: writes.** Crash between answer and memory: nothing was acted on |
+| 4 | Client: pin the identity, show its memory, remember before acting, drop answers of another opening, read the answer in the fixed order | An answer with a new record is held back, the host shows, the answer is released: not acted on. Two processes of one host, one lock: after B was shown, one gets the old 503 with A, the other the late answer to an older question with A, then both get an old success for A. The stored opening stays B, and nobody acts. 503 with another identity or lower height and a valid permit: no writes. 403 and a valid permit: no writes. **No connection, or a 503 that fits, with a valid permit of this boot: writes.** Crash between answer and memory: nothing was acted on |
 
 Each rule gets one test that fails without it. PR 1, 3 and 4 come before a store is enrolled in
 production. PR 2 is needed before a recovery on another host.
@@ -323,3 +362,4 @@ simply go back to another witness: its chain lives here. That needs a new enroll
    that destroys a host, and for a host that should leave the list. There is no signed exception.
    The price: every store then needs a new ID before it can move.
 4. Only a show for the current opening counts, and a leaving host remembers its own removal first.
+5. A host learns the current opening only from the answer to its own latest question.
