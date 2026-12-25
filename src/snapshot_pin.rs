@@ -46,15 +46,26 @@ impl SnapshotPin {
         }))
     }
 
-    /// Whether `reader` holds the snapshot this pin saw. The version is
-    /// compared on ONE autocommit connection before dispatch and after the
-    /// reader pinned its read, so an intervening commit disqualifies it.
+    /// Whether `reader` holds the snapshot this pin saw when it started.
     pub(crate) fn holds(&self, reader: &Store) -> bool {
+        self.holds_version(reader, self.version)
+    }
+
+    /// The store's version now, or `None` if it cannot be read in time.
+    pub(crate) fn current(&self) -> Option<i64> {
+        version(&*acquire(&self.observer).ok()??).ok()
+    }
+
+    /// Whether `reader` holds the state at `before`, a version that this pin
+    /// returned before `reader` opened its snapshot. The version is compared on
+    /// ONE autocommit connection before dispatch and after the reader pinned
+    /// its read, so an intervening commit disqualifies it.
+    pub(crate) fn holds_version(&self, reader: &Store, before: i64) -> bool {
         let Ok(Some(observer)) = acquire(&self.observer) else {
             return false;
         };
         !reader.conn.is_autocommit()
             && reader.conn.path() == observer.path()
-            && version(&observer).ok() == Some(self.version)
+            && version(&observer).ok() == Some(before)
     }
 }
