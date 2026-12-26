@@ -18,6 +18,7 @@
 //! a shorter answer. Only a caller that opts in through [`enforced`] is
 //! checked; the native MCP query route does.
 use std::cell::Cell;
+use std::collections::{HashMap, HashSet};
 
 use rusqlite::params;
 use spargebra::Query;
@@ -59,7 +60,7 @@ pub(super) fn check(store: &Store, query: &Query, ctx: &TemporalContext) -> Resu
     | Query::Ask { pattern, .. }
     | Query::Construct { pattern, .. }
     | Query::Describe { pattern, .. }) = query;
-    if !scans_openly(pattern, None, &mut Vec::new()) {
+    if !scans_openly(ctx, pattern, None, &mut Vec::new(), &mut Vec::new())? {
         return Ok(());
     }
     if exceeds(store, ctx, limit)? {
@@ -94,89 +95,105 @@ fn exceeds(store: &Store, ctx: &TemporalContext, limit: usize) -> Result<bool> {
     Ok(false)
 }
 
-/// Is there a filter over an open all-graph pattern that computes on its
-/// subject? Follows only positions evaluated without bindings from elsewhere:
-/// a join partner, `OPTIONAL` body or `EXISTS` body may arrive anchored.
-///
-/// `graph` is the enclosing `GRAPH` variable; `pinned` holds the variables the
-/// enclosing filters equate with a constant.
-fn scans_openly<'a>(pattern: &'a GP, graph: Option<&'a str>, pinned: &mut Vec<&'a str>) -> bool {
+/// Walk each unanchored branch once. Keep filters and bindings on the path
+/// to the source so nested filters share one dependency analysis per BGP.
+/// Joins, OPTIONAL bodies and EXISTS may receive bindings from elsewhere.
+fn scans_openly<'a>(
+    ctx: &TemporalContext,
+    pattern: &'a GP,
+    graph: Option<&'a str>,
+    path: &mut Vec<&'a GP>,
+    pinned: &mut Vec<&'a str>,
+) -> Result<bool> {
+    super::pattern_util::check_eval_budget(ctx, 0, 0)?;
     match pattern {
-        GP::Filter { expr, inner } => {
+        GP::Bgp { patterns } => match graph {
+            Some(name) => filters_open_source(ctx, patterns, name, path, pinned),
+            None => Ok(false),
+        },
+        GP::Filter { inner, .. } | GP::Extend { inner, .. } => {
             let outer = pinned.len();
-            pins(expr, pinned);
-            let found = filters_open_source(expr, inner, graph, pinned, &mut Vec::new())
-                || scans_openly(inner, graph, pinned);
+            if let GP::Filter { expr, .. } = pattern {
+                pins(ctx, expr, pinned)?;
+            }
+            path.push(pattern);
+            let found = scans_openly(ctx, inner, graph, path, pinned);
+            path.pop();
             pinned.truncate(outer);
             found
         }
-        GP::Graph { name, inner } => scans_openly(inner, graph_variable(name), pinned),
-        GP::Union { left, right } => {
-            scans_openly(left, graph, pinned) || scans_openly(right, graph, pinned)
-        }
-        GP::LeftJoin { left, .. } | GP::Minus { left, .. } => scans_openly(left, graph, pinned),
-        GP::Extend { inner, .. }
+        GP::Graph { name, inner } => scans_openly(ctx, inner, graph_variable(name), path, pinned),
+        GP::Union { left, right } => Ok(scans_openly(ctx, left, graph, path, pinned)?
+            || scans_openly(ctx, right, graph, path, pinned)?),
+        GP::LeftJoin { left: inner, .. }
+        | GP::Minus { left: inner, .. }
         | GP::OrderBy { inner, .. }
         | GP::Project { inner, .. }
         | GP::Distinct { inner }
-        | GP::Reduced { inner }
-        | GP::Slice { inner, .. }
-        | GP::Group { inner, .. } => scans_openly(inner, graph, pinned),
-        _ => false,
+        | GP::Reduced { inner } => scans_openly(ctx, inner, graph, path, pinned),
+        // Filters above a slice or grouping do not test individual source facts.
+        GP::Slice { inner, .. } | GP::Group { inner, .. } => {
+            scans_openly(ctx, inner, graph, &mut Vec::new(), pinned)
+        }
+        _ => Ok(false),
     }
 }
 
-/// Does `pattern`, the operand of a filter on `expr`, feed it an open scan
-/// whose subject `expr` computes on? `binds` are the `BIND`s between the two.
-fn filters_open_source<'a>(
-    expr: &Expression,
-    pattern: &'a GP,
-    graph: Option<&'a str>,
+fn filters_open_source(
+    ctx: &TemporalContext,
+    patterns: &[TriplePattern],
+    graph: &str,
+    path: &[&GP],
     pinned: &[&str],
-    binds: &mut Vec<(&'a str, &'a Expression)>,
-) -> bool {
-    match pattern {
-        GP::Bgp { patterns } => graph.is_some_and(|graph| {
-            !patterns.is_empty()
-                && patterns.iter().all(is_open)
-                && !pinned
-                    .iter()
-                    .any(|var| *var == graph || patterns.iter().any(|tp| mentions(tp, var)))
-                && patterns.iter().any(|tp| {
-                    variable(&tp.subject).is_some_and(|subject| computes_on(expr, subject, binds))
-                })
-        }),
-        GP::Graph { name, inner } => {
-            filters_open_source(expr, inner, graph_variable(name), pinned, binds)
-        }
-        GP::Extend {
-            inner,
-            variable,
-            expression,
-        } => {
-            binds.push((variable.as_str(), expression));
-            let found = filters_open_source(expr, inner, graph, pinned, binds);
-            binds.pop();
-            found
-        }
-        GP::Filter { expr: other, inner } => {
-            let mut pinned = pinned.to_vec();
-            pins(other, &mut pinned);
-            filters_open_source(expr, inner, graph, &pinned, binds)
-        }
-        GP::Union { left, right } => {
-            filters_open_source(expr, left, graph, pinned, binds)
-                || filters_open_source(expr, right, graph, pinned, binds)
-        }
-        GP::LeftJoin { left, .. } | GP::Minus { left, .. } => {
-            filters_open_source(expr, left, graph, pinned, binds)
-        }
-        // A subselect with its own LIMIT is a bounded source: not followed.
-        GP::Project { inner, .. } | GP::Distinct { inner } | GP::Reduced { inner } => {
-            filters_open_source(expr, inner, graph, pinned, binds)
-        }
-        _ => false,
+) -> Result<bool> {
+    let Some(first) = path.iter().position(|p| matches!(p, GP::Filter { .. })) else {
+        return Ok(false);
+    };
+    let pinned: HashSet<_> = pinned.iter().copied().collect();
+    if pinned.contains(graph) {
+        return Ok(false);
     }
+    let mut subjects = HashSet::new();
+    for tp in patterns {
+        super::pattern_util::check_eval_budget(ctx, 0, 0)?;
+        if !is_open(tp)
+            || [
+                variable(&tp.subject),
+                graph_variable(&tp.predicate),
+                variable(&tp.object),
+            ]
+            .into_iter()
+            .flatten()
+            .any(|name| pinned.contains(name))
+        {
+            return Ok(false);
+        }
+        subjects.extend(variable(&tp.subject));
+    }
+    if subjects.is_empty() {
+        return Ok(false);
+    }
+
+    // Fold from source to filter. Resolve the RHS before replacing a name:
+    // the outermost binding wins, and can still read the previous binding.
+    let mut binds = HashMap::new();
+    for step in path[first..].iter().rev() {
+        match step {
+            GP::Extend {
+                variable,
+                expression,
+                ..
+            } => {
+                let dep = dependency(ctx, expression, &subjects, &binds)?;
+                binds.insert(variable.as_str(), dep);
+            }
+            GP::Filter { expr, .. } if dependency(ctx, expr, &subjects, &binds)?.computes => {
+                return Ok(true);
+            }
+            _ => {}
+        }
+    }
+    Ok(false)
 }
 
 fn graph_variable(name: &NamedNodePattern) -> Option<&str> {
@@ -201,19 +218,14 @@ fn is_open(tp: &TriplePattern) -> bool {
     any(&tp.subject) && any(&tp.object) && matches!(tp.predicate, NamedNodePattern::Variable(_))
 }
 
-fn mentions(tp: &TriplePattern, var: &str) -> bool {
-    variable(&tp.subject) == Some(var)
-        || variable(&tp.object) == Some(var)
-        || graph_variable(&tp.predicate) == Some(var)
-}
-
 /// Variables a top-level conjunct equates with a constant or a constant list.
-fn pins<'a>(expr: &'a Expression, out: &mut Vec<&'a str>) {
+fn pins<'a>(ctx: &TemporalContext, expr: &'a Expression, out: &mut Vec<&'a str>) -> Result<()> {
+    super::pattern_util::check_eval_budget(ctx, 0, 0)?;
     let constant = |e: &Expression| matches!(e, Expression::NamedNode(_) | Expression::Literal(_));
     match expr {
         Expression::And(left, right) => {
-            pins(left, out);
-            pins(right, out);
+            pins(ctx, left, out)?;
+            pins(ctx, right, out)?;
         }
         Expression::Equal(a, b) | Expression::SameTerm(a, b) => match (a.as_ref(), b.as_ref()) {
             (Expression::Variable(v), c) | (c, Expression::Variable(v)) if constant(c) => {
@@ -221,54 +233,54 @@ fn pins<'a>(expr: &'a Expression, out: &mut Vec<&'a str>) {
             }
             _ => {}
         },
-        Expression::In(value, list) if list.iter().all(constant) => {
+        Expression::In(value, list) => {
+            for item in list {
+                super::pattern_util::check_eval_budget(ctx, 0, 0)?;
+                if !constant(item) {
+                    return Ok(());
+                }
+            }
             if let Expression::Variable(v) = value.as_ref() {
                 out.push(v.as_str());
             }
         }
         _ => {}
     }
+    Ok(())
 }
 
-/// Does `expr` apply a function to `subject`, directly or through a `BIND`?
-/// `EXISTS` is a pattern of its own and is not looked into.
-fn computes_on(expr: &Expression, subject: &str, binds: &[(&str, &Expression)]) -> bool {
-    // Outermost bind first, so each one is resolved against those before it.
-    let bound = |name: &str| binds.iter().position(|(var, _)| *var == name);
-    let below = |at: usize| binds.get(at + 1..).unwrap_or_default();
-    match expr {
-        Expression::FunctionCall(_, args) => args
-            .iter()
-            .any(|arg| reads(arg, subject, binds) || computes_on(arg, subject, binds)),
-        Expression::Variable(v) => {
-            bound(v.as_str()).is_some_and(|at| computes_on(binds[at].1, subject, below(at)))
-        }
-        other => operands(other)
-            .into_iter()
-            .any(|e| computes_on(e, subject, binds)),
-    }
+#[derive(Clone, Copy, Default)]
+struct Dependency {
+    reads: bool,
+    computes: bool,
 }
 
-/// Does `expr` read `subject`, directly or through a `BIND`?
-fn reads(expr: &Expression, subject: &str, binds: &[(&str, &Expression)]) -> bool {
-    match expr {
-        Expression::Variable(v) => {
-            v.as_str() == subject
-                || binds
-                    .iter()
-                    .position(|(var, _)| *var == v.as_str())
-                    .is_some_and(|at| {
-                        reads(
-                            binds[at].1,
-                            subject,
-                            binds.get(at + 1..).unwrap_or_default(),
-                        )
-                    })
-        }
-        other => operands(other)
-            .into_iter()
-            .any(|e| reads(e, subject, binds)),
+/// A function turns any subject read in its arguments into a computation.
+/// Other operators only propagate the two facts. EXISTS is a separate pattern.
+fn dependency(
+    ctx: &TemporalContext,
+    expr: &Expression,
+    subjects: &HashSet<&str>,
+    binds: &HashMap<&str, Dependency>,
+) -> Result<Dependency> {
+    super::pattern_util::check_eval_budget(ctx, 0, 0)?;
+    #[cfg(test)]
+    tests::visit();
+    if let Expression::Variable(v) = expr {
+        let mut dep = binds.get(v.as_str()).copied().unwrap_or_default();
+        dep.reads |= subjects.contains(v.as_str());
+        return Ok(dep);
     }
+    let mut dep = Dependency::default();
+    for arg in operands(expr) {
+        let child = dependency(ctx, arg, subjects, binds)?;
+        dep.reads |= child.reads;
+        dep.computes |= child.computes;
+    }
+    if matches!(expr, Expression::FunctionCall(..)) {
+        dep.computes |= dep.reads;
+    }
+    Ok(dep)
 }
 
 fn operands(expr: &Expression) -> Vec<&Expression> {

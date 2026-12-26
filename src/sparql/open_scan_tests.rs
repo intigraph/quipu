@@ -1,5 +1,7 @@
 //! The unanchored all-graph subject scan, its equivalent spellings, and every
 //! neighbouring query that must keep its answer.
+use std::cell::Cell;
+
 use super::enforced;
 use crate::sparql::{TemporalContext, query, query_temporal};
 use crate::store::Datum;
@@ -232,5 +234,59 @@ fn a_store_without_the_membership_index_decides_alike() {
             .execute_batch("DROP INDEX idx_current_g")
             .unwrap();
         assert_eq!(refused(&store, text), refuses);
+    }
+}
+
+thread_local! {
+    static VISITS: Cell<Option<usize>> = const { Cell::new(None) };
+}
+
+#[test]
+fn shared_bind_chain_has_linear_visits_and_observes_deadlines() {
+    let store = Store::open_in_memory().unwrap();
+    let mut text = String::from("SELECT * WHERE { GRAPH ?g { ?s ?p ?a0 } ");
+    for i in 0..40 {
+        text.push_str(&format!("BIND(?a{i} + ?a{i} AS ?a{}) ", i + 1));
+    }
+    text.push_str("FILTER(STR(?a40) = 'x') }");
+    let parsed = crate::sparql::sparql_parser().parse_query(&text).unwrap();
+    let mut ctx = TemporalContext {
+        row_cap: Some(1),
+        ..Default::default()
+    };
+    VISITS.set(Some(0));
+    enforced(true, || super::check(&store, &parsed, &ctx)).unwrap();
+    assert_eq!(VISITS.take(), Some(40 * 3 + 4));
+    ctx.deadline = Some(crate::time::Deadline::after_millis(0));
+    assert!(matches!(
+        enforced(true, || super::check(&store, &parsed, &ctx)),
+        Err(Error::QueryTimeout { .. })
+    ));
+}
+
+#[test]
+fn ordered_source_needs_a_limit_and_text_refusal_takes_precedence() {
+    let mut store = fixture(FACTS - 1);
+    let ordered = |limit: &str| {
+        format!(
+            "SELECT ?s WHERE {{ {{ SELECT ?s WHERE {{ GRAPH ?g {{ ?s ?p ?o }} }} ORDER BY ?s {limit} }} FILTER(CONTAINS(STR(?s), 'rare')) }}"
+        )
+    };
+    assert!(!refused(&store, &ordered("LIMIT 5")));
+    let text = ordered("");
+    assert!(refused(&store, &text));
+    store.search_config_mut().refuse_unbound_text_scans = true;
+    let input = serde_json::json!({"query": text});
+    let err = enforced(true, || crate::mcp::query_result(&store, &input)).unwrap_err();
+    assert!(
+        matches!(err, Error::InvalidValue(ref msg) if msg.contains("refuse_unbound_text_scans") && msg.matches("refused").count() == 1),
+        "{err}"
+    );
+}
+
+pub(super) fn visit() {
+    if let Some(count) = VISITS.get() {
+        assert!(count < 128, "repeated expression expansion");
+        VISITS.set(Some(count + 1));
     }
 }
