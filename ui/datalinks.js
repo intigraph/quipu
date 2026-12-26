@@ -33,7 +33,12 @@ import {
   GRAPH_OTHER_COLOR as OTHER_COLOR,
 } from './graph-canvas.js';
 
-const SURFACE = 0x16213e;
+// The inks a host gets when it passes none, as the published demo does.
+// `unreachedLevel` dims `unreached` for the nodes a selection cannot reach.
+const INKS = {
+  surface: '#16213e', edge: '#96a1b8', other: OTHER_COLOR,
+  unreached: '#55607a', unreachedLevel: 0.5,
+};
 
 // One geometry per palette slot, in the same order as GRAPH_SLOT_SHAPES:
 // circle, square, diamond, triangle, hexagon, triangle-down, plus, ring.
@@ -66,6 +71,11 @@ export class Datalinks {
   constructor(container, opts = {}) {
     this.container = container;
     this.onSelect = opts.onSelect || (() => {});
+    // A page with a theme passes its own inks, as for GraphCanvas.
+    this.ink = { ...INKS, ...(opts.inks || {}) };
+    // Opt-in: aim at the point of the press. A touch tap sends no pointermove,
+    // so without this it picks at wherever the pointer last moved.
+    this.aimOnPress = !!opts.aimOnPress;
     this.nodes = [];
     this.edges = [];
     this.slotOf = new Map();
@@ -76,10 +86,10 @@ export class Datalinks {
     this._raf = null;
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(SURFACE);
+    this.scene.background = new THREE.Color(this.ink.surface);
     // Range is set from the content bounds in frameAll(); a fixed range either
     // swallows a tall lattice or does nothing at all on a small one.
-    this.scene.fog = new THREE.Fog(SURFACE, 1, 1e5);
+    this.scene.fog = new THREE.Fog(this.ink.surface, 1, 1e5);
 
     this.camera = new THREE.PerspectiveCamera(55, 1, 0.5, 2000);
     this.renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -267,7 +277,7 @@ export class Datalinks {
     const dummy = new THREE.Object3D();
     for (const [slot, group] of bySlot) {
       const geometry = slot >= 0 ? geoms[slot] : new THREE.SphereGeometry(1, 12, 8);
-      const base = new THREE.Color(slot >= 0 ? SLOT_COLORS[slot] : OTHER_COLOR);
+      const base = new THREE.Color(slot >= 0 ? SLOT_COLORS[slot] : this.ink.other);
       // A little self-illumination: the palette was validated against this
       // surface as flat fill, and pure Lambert shading drops the unlit faces
       // well below that contrast. Kept low on purpose — emissive is a material
@@ -314,7 +324,7 @@ export class Datalinks {
     );
     this.lines = new THREE.LineSegments(
       geometry,
-      new THREE.LineBasicMaterial({ color: 0x96a1b8, transparent: true, opacity: 0.28 }),
+      new THREE.LineBasicMaterial({ color: this.ink.edge, transparent: true, opacity: 0.28 }),
     );
     this.scene.add(this.lines);
   }
@@ -329,14 +339,14 @@ export class Datalinks {
     // Unreached nodes go grey, not merely dark. Hue-vs-no-hue separates far
     // more cleanly than bright-vs-dim on this surface, and it keeps the
     // untouched part of the lattice legible as structure instead of erasing it.
-    const grey = new THREE.Color(0x55607a);
+    const grey = new THREE.Color(this.ink.unreached);
     for (const node of this.nodes) {
       if (!node.mesh) continue;
       const colour = node.baseColor.clone();
       if (scores) {
         const score = scores.get(node.iri) || 0;
         if (score <= 0) {
-          colour.copy(grey).multiplyScalar(0.5);
+          colour.copy(grey).multiplyScalar(this.ink.unreachedLevel);
         } else {
           colour.multiplyScalar(0.55 + 0.75 * score);
         }
@@ -352,7 +362,7 @@ export class Datalinks {
   legend() {
     return (this.types || []).map((t, i) => ({
       label: t.label || t.iri,
-      color: i < SLOT_COLORS.length ? SLOT_COLORS[i] : OTHER_COLOR,
+      color: i < SLOT_COLORS.length ? SLOT_COLORS[i] : this.ink.other,
       count: t.count,
     }));
   }
@@ -424,15 +434,19 @@ export class Datalinks {
     const el = this.renderer.domElement;
     el.style.touchAction = 'none';
     let drag = null;
+    const aim = (e) => {
+      const rect = el.getBoundingClientRect();
+      this._pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      this._pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+    };
 
     el.addEventListener('pointerdown', (e) => {
+      if (this.aimOnPress) aim(e);
       drag = { x: e.clientX, y: e.clientY, moved: 0, pan: e.button === 2 || e.shiftKey };
       el.setPointerCapture(e.pointerId);
     });
     el.addEventListener('pointermove', (e) => {
-      const rect = el.getBoundingClientRect();
-      this._pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-      this._pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+      aim(e);
       if (!drag) return;
       const dx = e.clientX - drag.x;
       const dy = e.clientY - drag.y;
