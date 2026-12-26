@@ -6,8 +6,8 @@
 //! [`SearchConfig::moved_graphs`](crate::config::SearchConfig). Search leaves
 //! them out, names them in `search_scope`, and refuses a request that asks for
 //! one. Reads that hand out one named graph refuse it as well. An empty list is
-//! every store without graph sets: each function here then returns before it
-//! reads anything.
+//! normal for stores without graph sets. Deep-freeze archives are tracked
+//! separately because they still answer queries and vector searches.
 use rusqlite::params;
 use serde_json::{Value as JsonValue, json};
 
@@ -226,9 +226,47 @@ impl Frozen {
     }
 }
 
-/// The part of a graph selection that has moved.
+/// Active archive packs retain the original graph registration but have
+/// their own term space. Older read-only snapshots may predate this table.
+fn archives(store: &Store, graph: Option<&str>) -> Result<Vec<String>> {
+    if !store
+        .conn
+        .prepare_cached(
+            "SELECT 1 FROM main.sqlite_master WHERE type='table' AND name='frozen_packs'",
+        )?
+        .exists([])?
+    {
+        return Ok(Vec::new());
+    }
+    let mut stmt = store.conn.prepare_cached(
+        "SELECT graph_iri FROM main.frozen_packs WHERE thawed_at IS NULL
+         AND (?1 IS NULL OR graph_iri=?1) ORDER BY graph_iri",
+    )?;
+    Ok(stmt
+        .query_map([graph], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?)
+}
+
+fn archived(graph: &str) -> Error {
+    Error::InvalidValue(format!(
+        "graph {graph} is frozen in an archive pack; run quipu graph thaw {graph} before retrying"
+    ))
+}
+
+/// Local row scans cannot distinguish a relocated graph from an empty one.
+pub(crate) fn refuse_archived(store: &Store, graph: &str) -> Result<()> {
+    if !archives(store, Some(graph))?.is_empty() {
+        return Err(archived(graph));
+    }
+    Ok(())
+}
+
+/// Graphs unavailable to the selected search backend.
 #[derive(Default)]
-pub(crate) struct LeftOut(pub(crate) Vec<String>);
+pub(crate) struct LeftOut {
+    pub moved: Vec<String>,
+    pub frozen: Vec<String>,
+}
 
 impl LeftOut {
     /// Take the moved graphs out of `ids`. `selected` says whether an omitted
@@ -240,10 +278,9 @@ impl LeftOut {
         ids: &mut Vec<i64>,
         selected: impl Fn(&str) -> bool,
     ) -> Result<Self> {
-        let Some(frozen) = Frozen::of(store)? else {
-            return Ok(Self::default());
-        };
-        ids.retain(|id| !frozen.contains(*id));
+        if let Some(frozen) = Frozen::of(store)? {
+            ids.retain(|id| !frozen.contains(*id));
+        }
         let config = store.search_config();
         let mut moved = Vec::new();
         for graph in names(store).iter().filter(|graph| selected(graph)) {
@@ -259,7 +296,33 @@ impl LeftOut {
                 return Err(refusal(graph, EMPTY));
             }
         }
-        Ok(Self(moved))
+        // Archive packs have no lexical index. Remove both the retained
+        // registration and the attached id before scheduling shard readers.
+        let mut frozen = Vec::new();
+        if ids.iter().any(|id| *id != 0) {
+            for graph in archives(store, None)? {
+                if names(store).contains(&graph) || config.graph_exclusion(&graph).is_some() {
+                    continue;
+                }
+                let mode = crate::mcp::tools::search_fusion::resolved_mode(store, input)?;
+                if mode == "semantic"
+                    || (mode == "hybrid" && input["alpha"].as_f64().unwrap_or(config.alpha) == 1.0)
+                {
+                    return Ok(Self { moved, frozen });
+                }
+                let graph_ids = store.lookup_all(&graph)?;
+                let before = ids.len();
+                ids.retain(|id| !graph_ids.contains(id));
+                if before == ids.len() {
+                    continue;
+                }
+                if !selected(&graph) || input["require_complete"] == true || ids.is_empty() {
+                    return Err(archived(&graph));
+                }
+                frozen.push(graph);
+            }
+        }
+        Ok(Self { moved, frozen })
     }
 }
 

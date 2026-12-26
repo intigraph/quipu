@@ -34,14 +34,7 @@ pub(super) fn dispatch_search_fusion(store: &Store, input: &JsonValue) -> Result
     Ok(response)
 }
 
-pub(super) fn fusion_with_candidates(
-    store: &Store,
-    input: &JsonValue,
-    neighbours: Option<&std::collections::HashSet<i64>>,
-) -> Result<JsonValue> {
-    if !input.is_object() {
-        return Err(invalid("search input must be an object"));
-    }
+pub(crate) fn resolved_mode<'a>(store: &'a Store, input: &'a JsonValue) -> Result<&'a str> {
     let config = store.search_config();
     // Turning the feature off must restore old implicit callers even when
     // an operator previously selected hybrid as the server default.
@@ -73,6 +66,19 @@ pub(super) fn fusion_with_candidates(
     if !matches!(mode, "semantic" | "keyword" | "hybrid") {
         return Err(invalid("mode must be semantic, keyword, or hybrid"));
     }
+    Ok(mode)
+}
+
+pub(super) fn fusion_with_candidates(
+    store: &Store,
+    input: &JsonValue,
+    neighbours: Option<&std::collections::HashSet<i64>>,
+) -> Result<JsonValue> {
+    if !input.is_object() {
+        return Err(invalid("search input must be an object"));
+    }
+    let config = store.search_config();
+    let mode = resolved_mode(store, input)?;
     let alpha = number(input, "alpha", config.alpha)?;
     if !(0.0..=1.0).contains(&alpha) {
         return Err(invalid("alpha must be finite and in [0,1]"));

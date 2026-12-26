@@ -8,8 +8,8 @@ pub(crate) struct GraphScope {
     pub explicit: bool,
     pub all: bool,
     prefix_excluded: usize,
-    /// Moved graphs this selection would otherwise have searched.
-    moved: Vec<String>,
+    /// Moved graphs and unindexed archives omitted from this selection.
+    omitted: crate::moved_graphs::LeftOut,
 }
 
 mod breadth;
@@ -150,13 +150,12 @@ impl GraphScope {
                 },
             );
         }
-        let moved = crate::moved_graphs::LeftOut::take(store, input, &mut ids, |graph| {
+        let omitted = crate::moved_graphs::LeftOut::take(store, input, &mut ids, |graph| {
             // `all` never includes an inferred companion; a list may name one.
             (all && !crate::store::inferred::is_inferred_graph_iri(graph))
                 || (default_list && config.default_graphs.iter().any(|iri| iri == graph))
                 || (!selected && store.graph_stores.iter().any(|s| s.graph == graph))
-        })?
-        .0;
+        })?;
         if ids.is_empty() {
             return Err(Error::InvalidValue(
                 "search graph scope is empty after configured exclusions".into(),
@@ -169,7 +168,7 @@ impl GraphScope {
             explicit,
             all,
             prefix_excluded,
-            moved,
+            omitted,
         })
     }
 
@@ -241,9 +240,13 @@ impl GraphScope {
             "index_completeness": "not_certified",
             "remote_endpoints": "not_searched"
         });
-        if !self.moved.is_empty() {
+        if !self.omitted.moved.is_empty() {
             coverage["complete"] = Value::Bool(false);
-            coverage["moved_graphs"] = serde_json::json!(self.moved);
+            coverage["moved_graphs"] = serde_json::json!(self.omitted.moved);
+        }
+        if !self.omitted.frozen.is_empty() {
+            coverage["complete"] = Value::Bool(false);
+            coverage["frozen_graphs"] = serde_json::json!(self.omitted.frozen);
         }
         coverage
     }

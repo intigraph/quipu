@@ -675,3 +675,98 @@ fn freeze_refuses_identity_graphs_and_leaves_them_unchanged() {
     let report = store.freeze_graph(WINDOW, &out_str, TS2, None).unwrap();
     assert!(std::path::Path::new(&report.path).is_file());
 }
+
+#[test]
+fn frozen_local_exports_refuse_until_thaw() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = file_store(&dir);
+    seed_window(&mut store);
+    let export =
+        |s: &Store| crate::export_rdf_subset(s, oxrdfio::RdfFormat::NTriples, Some(WINDOW));
+    let before = export(&store).unwrap();
+    assert_eq!(before.1, 2);
+    store
+        .freeze_graph(WINDOW, dir.path().to_str().unwrap(), TS2, None)
+        .unwrap();
+    let check = |error: crate::Error| {
+        let msg = error.to_string();
+        assert!(
+            msg.contains(WINDOW) && msg.contains("frozen") && msg.contains("thaw"),
+            "{msg}"
+        );
+    };
+    check(export(&store).unwrap_err());
+    check(crate::export_compact_graph(&store, WINDOW).err().unwrap());
+    #[cfg(unix)]
+    check(store.member_current_digest(WINDOW).unwrap_err());
+    store
+        .thaw_graph(WINDOW, "2026-08-24T02:00:00Z", None)
+        .unwrap();
+    assert_eq!(export(&store).unwrap(), before);
+}
+
+#[test]
+fn frozen_local_keyword_scope_reports_the_archive_and_keeps_live_hits() {
+    use serde_json::json;
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = file_store(&dir);
+    seed_window(&mut store);
+    crate::rdf::ingest_rdf(
+        &mut store,
+        br#"<urn:live> <http://www.w3.org/2000/01/rdf-schema#label> "sentinel" ."#.as_slice(),
+        oxrdfio::RdfFormat::Turtle,
+        None,
+        TS2,
+        None,
+        None,
+    )
+    .unwrap();
+    store
+        .freeze_graph(WINDOW, dir.path().to_str().unwrap(), TS2, None)
+        .unwrap();
+    store.search_config_mut().keyword = true;
+    store.search_config_mut().default_graph_scope = Some("all".into());
+    assert!(store.backfill_lexical_batch(1000).unwrap().complete);
+    let input = json!({"mode":"keyword","query":"sentinel"});
+    for parallel in [true, false] {
+        store.search_config_mut().parallel = parallel;
+        let result = crate::tool_search(&store, &input).unwrap();
+        assert_eq!(result["results"].as_array().unwrap().len(), 1, "{result}");
+        assert_eq!(result["complete"], false);
+        assert_eq!(result["search_scope"]["frozen_graphs"], json!([WINDOW]));
+        assert!(result["search_scope"]["moved_graphs"].is_null());
+    }
+    store.search_config_mut().named_graphs = true;
+    let semantic = crate::search_graph_scope::GraphScope::parse(
+        &store,
+        &json!({"graph":WINDOW,"mode":"semantic"}),
+    )
+    .unwrap();
+    assert!(!semantic.ids.is_empty());
+    let seeded = crate::tool_search_query(
+        &store,
+        &json!({
+            "query":"sentinel", "sparql":"SELECT ?s WHERE { ?s ?p ?o }"
+        }),
+    )
+    .unwrap();
+    assert_eq!(seeded["search_scope"]["frozen_graphs"], json!([WINDOW]));
+    assert_eq!(seeded["complete"], false);
+    for (key, value) in [("graph", json!(WINDOW)), ("require_complete", json!(true))] {
+        let mut request = input.clone();
+        request[key] = value;
+        let msg = crate::tool_search(&store, &request)
+            .unwrap_err()
+            .to_string();
+        assert!(msg.contains(WINDOW) && msg.contains("thaw"), "{msg}");
+    }
+    store.set_moved_graphs(vec![WINDOW.to_owned()]);
+    let moved = crate::tool_search(&store, &input).unwrap();
+    assert_eq!(moved["search_scope"]["moved_graphs"], json!([WINDOW]));
+    assert!(moved["search_scope"]["frozen_graphs"].is_null());
+    store.set_moved_graphs(Vec::new());
+    store.search_config_mut().default_graph_scope = Some("root".into());
+    let result = crate::tool_search(&store, &input).unwrap();
+    assert!(result["search_scope"]["frozen_graphs"].is_null());
+    assert_eq!(result["complete"], true);
+}
