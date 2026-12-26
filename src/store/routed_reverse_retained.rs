@@ -1,43 +1,142 @@
-//! Exact retained-state differences use ordinary journaled transactions.
+//! One retained member of a graph set, read once and proven unchanged since.
+use super::sides::Sides;
 use super::*;
-use crate::Op;
-use crate::store::{Datum, source_claims::ClaimWindow};
+use crate::store::set_lifecycle::{
+    compare::{Difference, compare},
+    digest::sorted_digest,
+    proof::Watch,
+};
 
-pub(super) fn check_retained(
-    store: &Store,
-    graph: &str,
-    facts: &[GraphFact],
-    sealed: &str,
-) -> Result<()> {
-    #[cfg(not(unix))]
-    {
-        let _ = (store, graph, facts, sealed);
-        return Err(refused("retained-state reverse requires Unix"));
+/// Legacy still holds the member as the forward fence sealed it, and the
+/// owner holds the state to bring back. Both are read in full once. Later
+/// checks repeat that read only when a change counter of a file moved by more
+/// than the bookkeeping rows of the reverse itself; none is ever skipped.
+pub(in crate::store) struct SetMember<'a> {
+    graph: &'a str,
+    sealed: &'a str,
+    owner: &'a Store,
+    owner_watch: Watch,
+    legacy_watch: Watch,
+    owner_digest: String,
+    owner_facts: usize,
+    legacy_digest: String,
+    /// `None` once it was applied or the files moved on.
+    difference: Option<Difference>,
+    /// Full reads of this member so far, in the legacy file and in the owner.
+    pub(in crate::store) reads: [usize; 2],
+}
+
+impl<'a> SetMember<'a> {
+    /// Read both files at the same time, in bounded memory.
+    pub(in crate::store) fn read(
+        legacy: &mut Store,
+        owner: &'a Store,
+        graph: &'a str,
+        sealed: &'a str,
+    ) -> Result<Self> {
+        // Before the reads that they protect.
+        let (owner_watch, legacy_watch) = (Watch::start(owner)?, Watch::start(legacy)?);
+        let found = compare(legacy, owner, graph)?;
+        Ok(Self {
+            graph,
+            sealed,
+            owner,
+            owner_watch,
+            legacy_watch,
+            owner_digest: found.owner,
+            owner_facts: found.owner_facts,
+            legacy_digest: found.legacy,
+            difference: Some(found.difference),
+            reads: [1, 1],
+        })
     }
-    #[cfg(unix)]
-    if store.member_current_digest_of(graph, facts)? != sealed {
-        return Err(Error::GraphSetFenceBreach {
-            graph: graph.into(),
-        });
+
+    /// Seal and size of the owner member as last read.
+    pub(in crate::store) fn owner_seal(&self) -> (&str, usize) {
+        (&self.owner_digest, self.owner_facts)
     }
-    Ok(())
+
+    /// The owner is held exclusively during an execution, so a second read is
+    /// for a preview only: any commit there changes what would be reversed.
+    fn check_owner(&mut self) -> Result<()> {
+        if !self.owner_watch.holds(self.owner)? {
+            self.reads[1] += 1;
+            let watch = Watch::start(self.owner)?;
+            if self.owner.member_current_digest(self.graph)? != self.owner_digest {
+                return Err(refused("the owner member changed during the reverse"));
+            }
+            self.owner_watch = watch;
+        }
+        Ok(())
+    }
+
+    fn legacy_digest(&mut self, legacy: &Store) -> Result<&str> {
+        if !self.legacy_watch.holds(legacy)? {
+            self.reads[0] += 1;
+            let watch = Watch::start(legacy)?;
+            let g = legacy.committed_graph_id(self.graph)?;
+            let digest = sorted_digest(legacy, self.graph, g)?;
+            if digest != self.legacy_digest {
+                self.legacy_digest = digest;
+                self.difference = None;
+            }
+            self.legacy_watch = watch;
+        }
+        Ok(&self.legacy_digest)
+    }
+}
+
+impl Sides for SetMember<'_> {
+    fn owner(&mut self, _: &Store) -> Result<(String, usize)> {
+        self.check_owner()?;
+        Ok((
+            format!("current/v1:{}", self.owner_digest),
+            self.owner_facts,
+        ))
+    }
+
+    fn refuse_drift(&mut self, legacy: &Store, _: ReverseState) -> Result<()> {
+        let sealed = self.sealed;
+        if self.legacy_digest(legacy)? != sealed {
+            return Err(Error::GraphSetFenceBreach {
+                graph: self.graph.into(),
+            });
+        }
+        Ok(())
+    }
+
+    fn reconcile(&mut self, legacy: &mut Store, g: i64, at: &str) -> Result<()> {
+        // Taken right after a check that legacy still holds the compared state.
+        let difference = self
+            .difference
+            .take()
+            .ok_or_else(|| refused("the legacy member changed after it was compared"))?;
+        let removed = legacy.facts_at(g, &difference.legacy)?;
+        let owner_graph = self.owner.routed_graph_id(self.graph)?;
+        let added = self.owner.facts_at(owner_graph, &difference.owner)?;
+        legacy.apply_difference(g, &removed, &added, at)
+    }
+
+    fn equal(&mut self, legacy: &Store) -> Result<bool> {
+        self.check_owner()?;
+        self.legacy_digest(legacy)?;
+        Ok(self.legacy_digest == self.owner_digest)
+    }
+
+    fn wrote(&mut self, legacy: &Store, before: u64, rows: u64) {
+        self.legacy_watch.account(legacy, before, rows);
+    }
 }
 
 impl Store {
     pub(in crate::store) fn retained_reverse_state(
         &self,
         plan: &ReversePlan<'_>,
-        owner: &[GraphFact],
-        sealed: &str,
+        member: &mut SetMember<'_>,
     ) -> Result<ReverseState> {
-        let state = self.reverse_state_retained(plan, owner, Some(sealed))?.0;
+        let state = self.reverse_state_of(plan, member)?.0;
         if state == ReverseState::Reconciling {
-            check_retained(
-                self,
-                plan.graph,
-                &self.legacy_graph_facts(plan.graph)?,
-                sealed,
-            )?;
+            member.refuse_drift(self, state)?;
         }
         Ok(state)
     }
@@ -45,128 +144,39 @@ impl Store {
     pub(in crate::store) fn retained_reverse_step(
         &mut self,
         plan: &ReversePlan<'_>,
-        owner: &[GraphFact],
-        sealed: &str,
+        member: &mut SetMember<'_>,
         at: &str,
     ) -> Result<ReverseState> {
-        self.reverse_step_retained(plan, owner, at, Some(sealed))
+        self.reverse_step_of(plan, member, at)
     }
 
-    pub(super) fn reverse_digest(
+    /// The legacy member equals the owner member, both as they are now.
+    pub(in crate::store) fn retained_reverse_equal(
         &self,
-        graph: &str,
-        facts: &[GraphFact],
-        retained: bool,
-    ) -> Result<String> {
-        #[cfg(unix)]
-        if retained {
-            return Ok(format!(
-                "current/v1:{}",
-                self.member_current_digest_of(graph, facts)?
-            ));
-        }
-        let _ = retained;
-        Ok(graph_multiset_sha256(graph, facts))
+        member: &mut SetMember<'_>,
+    ) -> Result<bool> {
+        member.equal(self)
     }
 
-    fn reverse_datum(&self, fact: &GraphFact, op: Op) -> Result<Datum> {
-        Ok(Datum {
-            entity: self.intern(&fact.fact.subject)?,
-            attribute: self.intern(&fact.fact.predicate)?,
-            value: match &fact.fact.object {
-                Ok(iri) => Value::Ref(self.intern(iri)?),
-                Err(value) => value.clone(),
-            },
-            valid_from: fact.fact.valid_from.clone(),
-            valid_to: None,
-            op,
-        })
+    /// The current facts in these rows, in the order of a full export.
+    pub(in crate::store) fn facts_at(&self, g: i64, rows: &[i64]) -> Result<Vec<GraphFact>> {
+        const SQL: &str = "SELECT f.e, f.a, f.v, f.valid_from, t.source \
+             FROM facts f JOIN transactions t ON f.tx = t.id \
+             WHERE f.rowid = ?1 AND +f.g = ?2 AND f.op = 1 AND f.valid_to IS NULL";
+        let mut found = Vec::with_capacity(rows.len());
+        for row in rows {
+            self.each_graph_row(SQL, [row, &g], |r, fact| {
+                let key: (i64, i64, Vec<u8>) = (r.get(0)?, r.get(1)?, r.get(2)?);
+                found.push((key, fact));
+                Ok(())
+            })?;
+        }
+        if found.len() != rows.len() {
+            return Err(refused("a compared fact is no longer current"));
+        }
+        found.sort_by(|(a, x), (b, y)| {
+            (a, &x.fact.valid_from, &x.source).cmp(&(b, &y.fact.valid_from, &y.source))
+        });
+        Ok(found.into_iter().map(|(_, fact)| fact).collect())
     }
-
-    pub(super) fn reconcile_current(
-        &mut self,
-        graph: &str,
-        g: i64,
-        owner: &[GraphFact],
-        at: &str,
-    ) -> Result<()> {
-        let legacy = self.legacy_graph_facts(graph)?;
-        let mut remaining = owner.to_vec();
-        let mut removed = Vec::new();
-        for old in legacy {
-            // Compare exact native bytes, including NaN payloads. Semantic
-            // literal equality cannot identify a retained physical claim.
-            if let Some(i) = remaining
-                .iter()
-                .position(|f| exact_key(f) == exact_key(&old))
-            {
-                remaining.remove(i);
-            } else {
-                removed.push(old);
-            }
-        }
-        for old in removed {
-            let datum = self.reverse_datum(&old, Op::Retract)?;
-            let tx: i64 = self.conn.query_row(
-                "SELECT f.tx FROM facts f JOIN transactions t ON t.id=f.tx
-                 WHERE f.g=?1 AND f.e=?2 AND f.a=?3 AND f.v=?4 AND f.valid_from=?5
-                 AND t.source IS ?6 AND f.op=1 AND f.valid_to IS NULL ORDER BY f.tx LIMIT 1",
-                params![
-                    g,
-                    datum.entity,
-                    datum.attribute,
-                    datum.value.to_bytes(),
-                    datum.valid_from,
-                    old.source
-                ],
-                |r| r.get(0),
-            )?;
-            self.transact_to_graph_window_checked(
-                &[datum],
-                at,
-                None,
-                Some("graph-set reverse retraction"),
-                g,
-                old.source.as_deref(),
-                &[],
-                None,
-                Some(ClaimWindow {
-                    after: tx - 1,
-                    through: tx,
-                }),
-                None,
-            )?;
-        }
-        // Separate transactions preserve multiple claims and original valid
-        // times, including two producers asserting the same triple.
-        for fact in remaining {
-            let datum = self.reverse_datum(&fact, Op::Assert)?;
-            self.transact_to_graph_scoped(
-                &[datum],
-                at,
-                None,
-                fact.source.as_deref(),
-                g,
-                fact.source.as_deref(),
-            )?;
-        }
-        Ok(())
-    }
-}
-
-fn exact_key(f: &GraphFact) -> String {
-    format!(
-        "{:?}",
-        (
-            f.source.as_deref(),
-            &f.fact.subject,
-            &f.fact.predicate,
-            f.fact
-                .object
-                .as_ref()
-                .map(String::as_str)
-                .map_err(Value::to_bytes),
-            &f.fact.valid_from
-        )
-    )
 }

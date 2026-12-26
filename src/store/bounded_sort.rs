@@ -76,12 +76,17 @@ impl SortedRows {
     }
 
     /// Visit every row in byte order, duplicates included.
-    pub(super) fn each(mut self, mut visit: impl FnMut(&[u8])) -> Result<()> {
-        self.rows.sort_unstable();
-        if self.runs.is_empty() {
-            self.rows.iter().for_each(|row| visit(row));
-            return Ok(());
+    pub(super) fn each(self, mut visit: impl FnMut(&[u8])) -> Result<()> {
+        let mut rows = self.merged()?;
+        while let Some(row) = rows.next()? {
+            visit(&row);
         }
+        Ok(())
+    }
+
+    /// The same visit, one row at a time, to walk two members side by side.
+    pub(super) fn merged(mut self) -> Result<Merged> {
+        self.rows.sort_unstable();
         let mut runs: Vec<Run> = vec![Run::Held(self.rows.into_iter())];
         runs.extend(
             self.runs
@@ -89,18 +94,36 @@ impl SortedRows {
                 .map(|file| Run::Spilled(BufReader::with_capacity(1 << 20, file))),
         );
         let mut heads = BinaryHeap::new();
-        for (at, run) in runs.iter_mut().enumerate() {
-            if let Some(row) = run.next().map_err(failed)? {
-                heads.push(Reverse((row, at)));
+        if runs.len() > 1 {
+            for (at, run) in runs.iter_mut().enumerate() {
+                if let Some(row) = run.next().map_err(failed)? {
+                    heads.push(Reverse((row, at)));
+                }
             }
         }
-        while let Some(Reverse((row, at))) = heads.pop() {
-            visit(&row);
-            if let Some(next) = runs[at].next().map_err(failed)? {
-                heads.push(Reverse((next, at)));
-            }
+        Ok(Merged { runs, heads })
+    }
+}
+
+/// The runs of one member, merged while they are read.
+pub(super) struct Merged {
+    runs: Vec<Run>,
+    /// The first unread row of each run; unused when nothing was spilled.
+    heads: BinaryHeap<Reverse<(Vec<u8>, usize)>>,
+}
+
+impl Merged {
+    pub(super) fn next(&mut self) -> Result<Option<Vec<u8>>> {
+        if let [only] = self.runs.as_mut_slice() {
+            return only.next().map_err(failed);
         }
-        Ok(())
+        let Some(Reverse((row, at))) = self.heads.pop() else {
+            return Ok(None);
+        };
+        if let Some(next) = self.runs[at].next().map_err(failed)? {
+            self.heads.push(Reverse((next, at)));
+        }
+        Ok(Some(row))
     }
 }
 
