@@ -125,6 +125,17 @@ def held():
     return True
 
 
+def indexer_pin():
+    """The adapter owner's pin of the indexer binary; this producer never sees it."""
+    pin = os.environ.get("QUIPU_SHARE_INDEXER_SHA256", "")
+    if not re.fullmatch("[0-9a-f]{64}", pin):
+        raise ValueError(
+            "QUIPU_SHARE_INDEXER_SHA256 must be the 64 lowercase hex character "
+            "SHA-256 of the indexer binary that the adapter runs"
+        )
+    return pin
+
+
 def publish(tag, revision, output):
     if held():
         raise ValueError("publication held before any lookup/build")
@@ -142,11 +153,14 @@ def publish(tag, revision, output):
         or command(["git", "-C", source, "status", "--porcelain"]).strip()
     ):
         raise ValueError("publisher source is not the exact clean release")
+    indexer_sha256 = indexer_pin()
     output = Path(output)
     if output.exists():
         raise ValueError("retained output exists; reconcile before retrying")
     binary = Path(os.environ["QUIPU_SHARE_ENGINE_BIN"]).resolve(strict=True)
     tooling = Path(os.environ["QUIPU_SHARE_ENGINE_SOURCE"]).resolve(strict=True)
+    # The setting selects the owner-supplied adapter; both names are that one path.
+    adapter = \
     bobbin = Path(os.environ["QUIPU_SHARE_BOBBIN"]).resolve(strict=True)
     engine_revision = os.environ["QUIPU_SHARE_ENGINE_REVISION"]
     if (
@@ -159,7 +173,7 @@ def publish(tag, revision, output):
         != os.environ["QUIPU_SHARE_ENGINE_SERVER_SHA256"]
         or digest(bobbin) != os.environ["QUIPU_SHARE_BOBBIN_SHA256"]
     ):
-        raise ValueError("trusted engine/source/indexer pin mismatch")
+        raise ValueError("trusted engine/source/adapter pin mismatch")
     output.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     with tempfile.TemporaryDirectory(prefix="prepare-", dir=output.parent) as temp:
         private = Path(temp)
@@ -201,7 +215,8 @@ def publish(tag, revision, output):
             "archive_sha256": digest(archive),
             "quipu_sha256": digest(binary),
             "engine_source_revision": engine_revision,
-            "bobbin_sha256": digest(bobbin),
+            "adapter_sha256": digest(adapter),
+            "indexer_sha256": indexer_sha256,
             "quipu_server_sha256": digest(binary.with_name("quipu-server")),
             "destination": "outward",
         }

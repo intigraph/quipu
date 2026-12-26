@@ -5,9 +5,9 @@ use std::process::{Command, Output};
 
 fn fixture(auto_embed: bool) -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
-    std::fs::create_dir(dir.path().join(".bobbin")).unwrap();
+    std::fs::create_dir(dir.path().join(".quipu")).unwrap();
     std::fs::write(
-        dir.path().join(".bobbin/config.toml"),
+        dir.path().join(".quipu/config.toml"),
         format!("[quipu.embedding]\nauto_embed = {auto_embed}\n"),
     )
     .unwrap();

@@ -53,7 +53,7 @@ alone changes SHACL targets or makes every legacy instance validate.
 
 ## Configure and list
 
-Declare namespaces in `.bobbin/config.toml` or the normal user config:
+Declare namespaces in `.quipu/config.toml` or the normal user config:
 
 ```toml
 [[quipu.namespaces]]

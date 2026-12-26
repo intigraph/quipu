@@ -154,15 +154,21 @@ pub(super) fn execute(a: &Args, c: &Configuration, out: &mut Value) -> Result<i3
                 &a.name,
             )
     {
+        // Only inspect or abandon the existing proposal. Its recorded members
+        // cannot authorize a new registration under a catalog binding.
+        if matches!(a.verb.as_str(), "register" | "materialize") {
+            return Err(Failure::new(47, "catalog-unbound"));
+        }
+        let (graph, additional) = mini
+            .entry()
+            .writable
+            .split_first()
+            .ok_or_else(Failure::configuration)?;
         return super::unbound::execute(
             a,
             &super::config::UnboundConfiguration {
-                graph: mini
-                    .entry()
-                    .writable
-                    .first()
-                    .cloned()
-                    .ok_or_else(Failure::configuration)?,
+                graph: graph.clone(),
+                additional_writable: additional.to_vec(),
                 mini_directory: c.mini_directory.clone(),
             },
             out,

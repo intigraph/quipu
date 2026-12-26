@@ -312,11 +312,15 @@ project site:
 | Camayoc jobs profile | `…/camayoc/id/jobs/<name>` |
 
 Camayoc jobs names use a single lowercase ASCII token matching
-`[a-z][a-z0-9-]*` (for example, `capabilities` and `verdict`). The receiver
-admits this exact repository and family without a former internal name.
-Empty names, nested paths, trailing slashes, percent-encoded names, query
-strings and fragments are refused for this profile. Other `/id/` families
-and the prohibition on internal names and aliases retain their existing rules.
+`[a-z][a-z0-9-]*` (for example, `capabilities` and `verdict`). Camayoc owns
+and validates that form. Quipu does not admit this family by itself: the
+builder and the receiver accept only the exact public names listed in
+`QUIPU_SHARE_PUBLIC_NAMES`, a trusted JSON array such as
+`["https://w3id.org/intigraph/camayoc/id/jobs/verdict"]`. Set it for both.
+A share that uses an unlisted name is refused, and without the setting every
+name in this family is unlisted. Never derive the list from the share itself.
+Other `/id/` families and the
+prohibition on internal names and aliases retain their existing rules.
 
 The producer's store keeps its internal names; the release query renames
 subjects and entity-valued objects as it exports. Former names are not

@@ -24,6 +24,10 @@ finally:
     sys.dont_write_bytecode = _previous_bytecode
 
 
+def is_digest(value):
+    return isinstance(value, str) and re.fullmatch("[0-9a-f]{64}", value) is not None
+
+
 def verify(folder, tag, revision):
     if not re.fullmatch(
         r"quipu-ai-v\d+\.\d+\.\d+(?:[.-][A-Za-z0-9.-]+)?", tag
@@ -47,8 +51,16 @@ def verify(folder, tag, revision):
     }
     if any(proof.get(k) != v for k, v in expected.items()):
         raise ValueError("repository/source/tag/provenance mismatch")
+    # New archives record both of these. Older ones have neither, and carry the
+    # last digest in the list below instead.
+    tools = ("adapter_sha256", "indexer_sha256")
+    neutral = any(key in proof for key in tools)
+    if neutral and not all(is_digest(proof.get(key)) for key in tools):
+        raise ValueError("missing or malformed adapter/indexer digest")
     for key in ("quipu_sha256", "quipu_server_sha256", "bobbin_sha256"):
-        if not re.fullmatch("[0-9a-f]{64}", proof.get(key, "")):
+        if neutral and not key.startswith("quipu_"):
+            continue
+        if not is_digest(proof.get(key)):
             raise ValueError("missing engine/indexer digest")
     if not re.fullmatch("[0-9a-f]{40}", proof.get("engine_source_revision", "")):
         raise ValueError("missing engine source pin")

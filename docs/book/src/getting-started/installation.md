@@ -418,8 +418,8 @@ one, stop and disable **that exact unit**, remove its unit/plist file, then
 reload the relevant manager. Check both user and system managers as applicable;
 do not guess a service name or stop an unrelated shared service.
 
-Configuration can come from project `.bobbin/config.toml`, global
-`~/.config/bobbin/config.toml`, explicit flags and environment. These files can
+Configuration can come from project `.quipu/config.toml`, global
+`~/.config/quipu/config.toml`, explicit flags and environment. These files can
 also configure other stack tools: remove the **Quipu sections** you own, not the
 whole shared file. Remove dedicated token files and agent registrations only
 after their consumers are disconnected.

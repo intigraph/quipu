@@ -6,6 +6,7 @@
 
 import importlib.util
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -36,7 +37,7 @@ with tempfile.TemporaryDirectory(prefix="agent-reference-index-") as folder:
         "[quipu]\nstore_path = " + json.dumps(str(database)) + "\n"
     )
     (index / ".bobbin").mkdir(parents=True)
-    (index / ".bobbin/config.toml").write_text(builder.INDEX_CONFIG)
+    shutil.copyfile(os.environ["QUIPU_SHARE_PROBE_INDEX_CONFIG"], index / ".bobbin/config.toml")
     arguments = [
         bobbin, "index", index, "--source", corpus, "--repo", "quipu",
         "--force", "--skip-calibrate", "--json",

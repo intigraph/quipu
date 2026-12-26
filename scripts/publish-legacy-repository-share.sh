@@ -4,16 +4,22 @@ set -euo pipefail
 umask 077
 
 if [[ $# != 6 || ( $1 != --prepare && $1 != --publish ) ]]; then
-    echo "usage: $0 <--prepare|--publish> <tag> <quipu-bin> <bobbin-bin> <source-repo> <new-output-dir>" >&2
+    echo "usage: $0 <--prepare|--publish> <tag> <quipu-bin> <index-adapter> <source-repo> <new-output-dir>" >&2
     exit 2
 fi
 MODE=$1
 TAG=$2
 QUIPU_BIN=$(readlink -f "$3")
-BOBBIN_BIN=$(readlink -f "$4")
+ADAPTER=$(readlink -f "$4")
 SOURCE=$(readlink -f "$5")
 OUTPUT=$6
 [[ "$TAG" =~ ^quipu-ai-v[0-9]+\.[0-9]+\.[0-9]+([.-][a-zA-Z0-9.-]+)?$ ]] || exit 2
+# The adapter owner pins the indexer binary; this producer never sees that file.
+INDEXER_SHA256=${QUIPU_SHARE_INDEXER_SHA256:-}
+if [[ ! "$INDEXER_SHA256" =~ ^[0-9a-f]{64}$ ]]; then
+    echo 'QUIPU_SHARE_INDEXER_SHA256 must be the 64 lowercase hex character SHA-256 of the indexer binary that the adapter runs' >&2
+    exit 2
+fi
 test ! -e "$OUTPUT" || { echo 'output already exists' >&2; exit 2; }
 REVISION=$(git -C "$SOURCE" rev-parse HEAD)
 test "$REVISION" = "$(git -C "$SOURCE" rev-parse "refs/tags/$TAG^{commit}")"
@@ -26,7 +32,7 @@ export QUIPU_SHARE_IMPORT_RECEIPT=${QUIPU_SHARE_IMPORT_RECEIPT:-"${OUTPUT}.recei
 # Keep the deployed --prepare interface, but use the qualified builder and
 # flat, allowlisted package contract rather than the pre-recipe shell builder.
 python3 "$SOURCE/scripts/build-repository-share.py" \
-    "$REVISION" "$SOURCE" "$SOURCE" "$QUIPU_BIN" "$BOBBIN_BIN" "$PRIVATE/share"
+    "$REVISION" "$SOURCE" "$SOURCE" "$QUIPU_BIN" "$ADAPTER" "$PRIVATE/share"
 mkdir "$PRIVATE/artifacts"
 PACK="quipu-${TAG}-repository.pendant.tar.gz"
 python3 - "$SOURCE" "$PRIVATE/share" "$PRIVATE/artifacts/$PACK" <<'PACKAGE'
@@ -40,7 +46,7 @@ spec.loader.exec_module(publisher)
 publisher.package(Path(sys.argv[2]), Path(sys.argv[3]))
 PACKAGE
 (cd "$PRIVATE/artifacts" && sha256sum "$PACK" > "$PACK.sha256")
-python3 - "$PRIVATE/artifacts/$PACK" "$QUIPU_BIN" "$REVISION" "$TAG" "$BOBBIN_BIN" <<'PY'
+python3 - "$PRIVATE/artifacts/$PACK" "$QUIPU_BIN" "$REVISION" "$TAG" "$ADAPTER" "$INDEXER_SHA256" <<'PY'
 import datetime
 import hashlib
 import json
@@ -56,7 +62,8 @@ proof = {
     "archive_sha256": hashlib.sha256(pack.read_bytes()).hexdigest(),
     "quipu_sha256": hashlib.sha256(binary.read_bytes()).hexdigest(),
     "engine_source_revision": sys.argv[3],
-    "bobbin_sha256": hashlib.sha256(Path(sys.argv[5]).read_bytes()).hexdigest(),
+    "adapter_sha256": hashlib.sha256(Path(sys.argv[5]).read_bytes()).hexdigest(),
+    "indexer_sha256": sys.argv[6],
     "quipu_server_sha256": hashlib.sha256(binary.with_name("quipu-server").read_bytes()).hexdigest(),
     "destination": "outward",
     "verified_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),

@@ -5,14 +5,16 @@
 ### Merge-held standalone proposals
 
 In the protected owner map, an entry with only `graph` and `mini_directory`
-creates a standalone proposal mini without a home catalog:
+creates a standalone proposal mini without a home catalog. It makes exactly
+one graph writable:
 
 ```json
 {"version":1,"owners":{"proposal":{"graph":"urn:example:proposals","mini_directory":"/private/minis"}}}
 ```
 
 The directory must already exist, be canonical and private (mode 0700 on Unix).
-Protect the owner map with mode 0600. Then run:
+Protect the owner map with mode 0600 and set `QUIPU_MINI_OWNERS` to its path.
+Then run:
 
 ```sh
 quipu mini register --owner proposal --name working \
@@ -21,21 +23,50 @@ quipu mini list --owner proposal
 quipu mini status --owner proposal --name working
 ```
 
-A Seeds writer also records provenance in the derived companion graph
-(`#seeds-provenance` appended, or `-seeds-provenance` when the graph already has
-a fragment). Register both, the graph first; nothing else is admitted:
+To make more graphs writable, name each one in `additional_writable`. Quipu
+never derives a graph name, so a writer that records provenance in a second
+graph needs that graph listed too. This owner map authorizes two graphs:
+
+```json
+{
+  "version": 1,
+  "owners": {
+    "proposal": {
+      "graph": "urn:example:proposals",
+      "additional_writable": ["urn:example:proposals#seeds-provenance"],
+      "mini_directory": "/private/minis"
+    }
+  }
+}
+```
+
+Register both graphs under a new proposal name:
 
 ```sh
-quipu mini register --owner proposal --name working \
+quipu mini register --owner proposal --name with-provenance \
   --writable urn:example:proposals \
-  --writable urn:example:proposals#seeds-provenance --timestamp 2026-01-01T00:00:00Z
+  --writable urn:example:proposals#seeds-provenance \
+  --timestamp 2026-01-01T00:00:00Z
+quipu mini status --owner proposal --name with-provenance
 ```
+
+For `register` and `materialize`, pass `--writable` for `graph` first, then for
+each `additional_writable` name in the same order. A missing, extra or reordered
+name exits with status **64**, `error.code: "invalid-unbound-members"` and
+`error.writes: "NONE"`.
+
+**Upgrading:** earlier versions accepted the provenance graph
+(`#seeds-provenance` appended, or `-seeds-provenance` when the graph already has
+a fragment) without listing it. Add that name to `additional_writable` before
+the next `register` or `materialize`. Proposals that already exist need no
+change: `status` and `retire --reason abandoned` still work, before and after
+you edit `additional_writable`, while `graph` stays the same.
 
 `register` and `materialize` mint a new identity and epoch with an empty base.
 The descriptor and status explicitly say `base: "UNBOUND"`, state `unbound`;
 there is no home cut, catalog pin, pinned home shape revision or home path.
-Local writes use the ordinary store pipeline, restricted to the configured
-graph. Native callers use `local::unbound::UnboundMini::open` and `transact`.
+Local writes use the ordinary store pipeline, restricted to the registered
+graphs. Native callers use `local::unbound::UnboundMini::open` and `transact`.
 References refuse because no home is bound. Listing returns a name-sorted array
 of standalone identities in `listing`; it does not claim home registry coverage.
 

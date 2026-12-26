@@ -137,10 +137,13 @@ impl Fixture {
         self.call_named(args, "seat")
     }
     fn call_named(&self, args: &[&str], name: &str) -> (i32, Value) {
+        self.call_as("local", args, name)
+    }
+    fn call_as(&self, owner: &str, args: &[&str], name: &str) -> (i32, Value) {
         let result = Command::new(env!("CARGO_BIN_EXE_quipu"))
             .arg("mini")
             .args(args)
-            .args(["--owner", "local", "--name", name])
+            .args(["--owner", owner, "--name", name])
             .env("QUIPU_MINI_OWNERS", self.root.path().join("owners.json"))
             .current_dir(self.root.path())
             .output()

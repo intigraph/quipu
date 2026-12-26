@@ -4,8 +4,34 @@ The default-off scoped current-read profile is documented in
 [Scoped current reads](../reference/scoped-reads.md). It requires separate
 owner-controlled policy authority and independent rollout admission.
 
-Quipu is configured via `.bobbin/config.toml` in your project directory
-or `~/.config/bobbin/config.toml` for global defaults.
+Quipu is configured via `.quipu/config.toml` in your project directory
+or `~/.config/quipu/config.toml` for global defaults.
+
+## Migrate an existing installation
+
+The CLI and server still read the legacy project file `.bobbin/config.toml`
+and home file `~/.config/bobbin/config.toml`. They warn on stderr when they
+use one. Within each scope a valid Quipu file wins, with a warning naming
+both files if the legacy file exists. Project settings still take precedence
+over home settings. Files are never merged. A legacy file without a `[quipu]`
+table belongs to another tool: Quipu skips it without a warning.
+
+From the project root, run either or both commands with Python 3.11 or newer.
+Use the script from the Quipu checkout. Run the home migration as the user
+whose settings you are moving.
+
+```bash
+python3 scripts/migrate-config.py --project .bobbin/config.toml
+python3 scripts/migrate-config.py --home ~/.config/bobbin/config.toml
+```
+
+The script requires a `[quipu]` table and copies the whole TOML file,
+including other tools' settings, into a new private file. It never overwrites
+a destination or removes the original. Review the copy for unrelated secrets
+and keep it out of version control. Database and model paths do not change.
+Check server settings with `quipu-server --check-config <new-file>` before
+restart. To roll back, move the new file aside and retain the old one.
+Coordinate service configuration changes separately with the deployment owner.
 
 ## Config File
 
@@ -751,17 +777,18 @@ replication profile under
 Configuration is resolved in this order (highest priority first):
 
 1. **CLI flags** (`--db`, `--bind`)
-2. **Project config** (`.bobbin/config.toml` in working directory)
-3. **Global config** (`~/.config/bobbin/config.toml`)
+2. **Project config** (`.quipu/config.toml` in working directory)
+3. **Global config** (`~/.config/quipu/config.toml`)
 4. **Built-in defaults**
 
 Config files are not merged: the first file that loads supplies every
 configured key, and the rest come from the built-in defaults. The two binaries
 treat a bad file differently. `quipu-server` parses strictly and refuses to
 start when the selected file is unreadable or invalid. The `quipu` CLI parses
-permissively and skips an unreadable or invalid project file in favour of the
-global file, then the defaults. A valid project file without a `[quipu]`
-section supplies built-in defaults in both cases and stops the search.
+permissively and skips an unreadable or invalid file and tries the next
+candidate, then the defaults. A valid `.quipu/config.toml` without a `[quipu]`
+section supplies built-in defaults in both cases and stops the search. A legacy
+file without that section does not stop it.
 
 ## CLI Overrides
 

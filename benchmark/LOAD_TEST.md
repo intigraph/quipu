@@ -13,7 +13,7 @@ server log. No embedding model or external service is required: `/search` receiv
 a fixed 384-element vector.
 
 Start with an empty database in a scratch directory. In that directory’s
-`.bobbin/config.toml`, set `[quipu] base_ns` to the namespace in the
+`.quipu/config.toml`, set `[quipu] base_ns` to the namespace in the
 script's `ex:` prefix. See the [configuration reference](../docs/book/src/getting-started/configuration.md)
 for project and global settings. The fixture's Turtle and queries use that
 fixed namespace, while episode writes mint IRIs under `base_ns`. Without
