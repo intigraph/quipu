@@ -43,6 +43,7 @@ const CENSUS: &[&str] = &[
     "/ask",
     "/attest/challenge",
     "/attest/commit",
+    "/attest/grant",
     "/attest/receipt",
     "/cas",
     "/changes",

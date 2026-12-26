@@ -183,6 +183,7 @@ pub const READ_ENDPOINTS: &[&str] = &[
     "/identity",
     // aegis-blh.2: exact receipt lookup by nonce; no write.
     "/deck/receipt",
+    "/attest/grant",
     // aegis-25k: exact attested-write receipt lookup by nonce; no write.
     "/attest/receipt",
     "/knot/status",

@@ -61,6 +61,8 @@ pub(crate) struct StoreHandle {
     pub(crate) deck_http: bool,
     /// `[quipu.server] attest_http` (aegis-25k); off unless configured.
     pub(crate) attest_http: bool,
+    /// Allow exact signing grant reads in addition to the general HTTP switch.
+    pub(crate) attest_grant_http: bool,
     #[cfg(test)]
     pub(crate) query_execution_count: std::sync::atomic::AtomicU64,
     pub(crate) query_flights: Option<Arc<crate::query_endpoint::singleflight::Flights>>,
@@ -201,6 +203,7 @@ impl StoreHandle {
     pub(crate) fn signed_route_switches(&mut self, server: &quipu::config::ServerConfig) {
         self.deck_http = server.deck_http;
         self.attest_http = server.attest_http;
+        self.attest_grant_http = server.attest_grant_http;
     }
 
     pub(crate) fn commit_wake_for(store: &quipu::Store) -> tokio::sync::watch::Sender<()> {
@@ -266,6 +269,7 @@ impl StoreHandle {
             log_query_phases: false,
             deck_http: false,
             attest_http: false,
+            attest_grant_http: false,
             #[cfg(test)]
             query_execution_count: std::sync::atomic::AtomicU64::new(0),
             query_flights: None,
@@ -320,6 +324,7 @@ impl StoreHandle {
             log_query_phases: false,
             deck_http: false,
             attest_http: false,
+            attest_grant_http: false,
             #[cfg(test)]
             query_execution_count: std::sync::atomic::AtomicU64::new(0),
             query_flights: None,

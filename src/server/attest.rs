@@ -7,6 +7,9 @@
 //! atomic methods under the writer, and `receipt` is a pooled read. A commit
 //! is never retried here.
 
+#[path = "attest/grant.rs"]
+mod grant;
+
 use axum::extract::State;
 use serde_json::Value as JsonValue;
 
@@ -19,6 +22,11 @@ pub(crate) fn routes() -> axum::Router<SharedStore> {
     axum::Router::new()
         .route("/attest/challenge", axum::routing::post(attest_challenge))
         .route("/attest/commit", axum::routing::post(attest_commit))
+        .route(
+            "/attest/grant",
+            axum::routing::post(grant::lookup)
+                .layer(axum::extract::DefaultBodyLimit::max(16 * 1024)),
+        )
         .route("/attest/receipt", axum::routing::post(attest_receipt))
 }
 

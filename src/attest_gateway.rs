@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub(crate) mod carrier;
 pub mod pattern;
+pub mod terms;
 pub use carrier::Context;
 
 pub use crate::http_auth::AttestGatewayOperation as Operation;

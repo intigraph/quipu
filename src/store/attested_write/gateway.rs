@@ -8,6 +8,7 @@ use super::*;
 
 pub(super) mod reservation;
 mod selection;
+mod terms;
 
 impl Store {
     /// Configure this store connection; server and owner CLI load the same policy.

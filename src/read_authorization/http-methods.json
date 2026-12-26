@@ -32,6 +32,9 @@
   "/attest/commit": [
     "post"
   ],
+  "/attest/grant": [
+    "post"
+  ],
   "/attest/receipt": [
     "post"
   ],

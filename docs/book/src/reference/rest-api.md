@@ -587,6 +587,7 @@ separately at `/mcp` ([MCP tools](mcp-tools.md)).
 | [`/ask`](#post-ask) | POST | read |
 | [`/attest/challenge`](#attested-writes-post-attestchallenge-post-attestcommit-post-attestreceipt) | POST | write |
 | [`/attest/commit`](#attested-writes-post-attestchallenge-post-attestcommit-post-attestreceipt) | POST | write |
+| [`/attest/grant`](#post-attestgrant) | POST | read |
 | [`/attest/receipt`](#attested-writes-post-attestchallenge-post-attestcommit-post-attestreceipt) | POST | read |
 | [`/cas`](#post-cas) | POST | write |
 | [`/changes`](#get-changes) | GET | read |
@@ -1981,6 +1982,27 @@ operator has configured and enabled the store's deck, which no route can do.
   their own action binding, expiry, revocation and one-use execution policy.
 
 Unknown fields are refused on all three.
+
+### `POST /attest/grant`
+
+Set both `attest_http` and `attest_grant_http` in `[quipu.server]` to true
+to enable this read. Both default to false. As with receipt recovery, the
+default open-read profile allows anyone who can reach the route to query it.
+Restrict access at the proxy or require read authentication. Keep signing
+gateway credentials off this route. The lookup provides no authority and
+commit still checks the grant independently.
+
+Send a JSON object (16 KiB maximum, no URL query) with exactly
+`requestGraph`, `requestId`, `requestRevision` (integer), `manifestSha256`
+(lowercase hex SHA-256 of the pinned manifest string in UTF-8), `answerGraph`,
+`audience` (store ID) and `signer`. All except the revision are strings.
+An exact pattern grant returns those fields plus `validFrom` and `validUntil`
+(Unix seconds) and `revoked` (boolean), even after expiry or revocation.
+Display the earlier of request expiry and grant expiry. Never cache this read.
+
+A complete miss returns JSON `null`. Ambiguous matches, malformed or
+unreadable storage, or more than 256 grants or 16 MiB of grant payloads
+return `503`. Treat errors as unavailable evidence.
 
 ### Attested writes: `POST /attest/challenge`, `POST /attest/commit`, `POST /attest/receipt`
 

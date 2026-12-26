@@ -955,6 +955,8 @@ pub struct ServerConfig {
     /// Independent of, and in addition to, the store's operator-only
     /// attested-write switch: both must be on.
     pub attest_http: bool,
+    /// Allow exact signing grant reads in addition to the general HTTP switch.
+    pub attest_grant_http: bool,
 
     /// Expiring, operator-only private specimen capture; omitted by default.
     pub query_capture: Option<QueryCaptureConfig>,
@@ -1006,6 +1008,7 @@ impl Default for ServerConfig {
             inflight_snapshot_rss_bytes: 6 << 30,
             deck_http: false,
             attest_http: false,
+            attest_grant_http: false,
             query_capture: None,
             update_full_copy_max_facts: 250_000,
         }

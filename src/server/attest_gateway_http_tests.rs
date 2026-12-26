@@ -145,6 +145,7 @@ fn fixture_in(mut store: Store, pattern_enabled: bool, foreign: bool) -> Fixture
         .unwrap();
     let mut handle = crate::StoreHandle::writer_only(store);
     handle.attest_http = true;
+    handle.attest_grant_http = true;
     let shared = Arc::new(handle);
     let registry = CredentialRegistry::parse(
         &serde_json::to_vec(&json!({"version":1,"credentials":[{
@@ -376,3 +377,6 @@ fn fixture() -> Fixture {
 }
 #[path = "attest_gateway_pattern_http_tests.rs"]
 mod pattern_tests;
+
+#[path = "attest_grant_http_tests.rs"]
+mod grant_tests;
