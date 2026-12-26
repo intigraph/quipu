@@ -1,7 +1,7 @@
 //! Real verified TLS to the conditional-object emulator; no verifier bypass.
 use super::*;
 use crate::ownership_handoff_model::witness::objects::{Created, Objects};
-use crate::ownership_handoff_model::witness::s3_emulator::{BUCKET, Emulator, PREFIX};
+use crate::ownership_handoff_model::witness::s3_emulator::{BUCKET, EmuFault, Emulator, PREFIX};
 use crate::ownership_handoff_model::witness::s3_tls_bridge::TlsBridge;
 use crate::ownership_handoff_model::witness::{Reply, assumed_genesis_bytes};
 use crate::ownership_handoff_model::{Authority, AuthorityUnit, Journal, Placement};
@@ -174,10 +174,22 @@ fn a_witness_that_overwrites_records_refuses_the_start() {
     );
     assert!(!receipt.exists());
     // A witness that is away gives the answer that it always gave.
-    emulator.push(crate::ownership_handoff_model::witness::s3_emulator::EmuFault::Status500);
+    emulator.push(EmuFault::Status500);
     let refusal = start().unwrap_err();
     assert!(refusal.contains("witness head is UNKNOWN"), "{refusal}");
     emulator.state.lock().unwrap().overwrites = false;
+    // A credential scoped to the lineage cannot read the sibling probe key.
+    emulator
+        .state
+        .lock()
+        .unwrap()
+        .probe_faults
+        .extend([EmuFault::Forbidden; 2]);
+    let refusal = start().unwrap_err();
+    for hint in ["<prefix>-probe/", "s3:GetObject", "s3:PutObject"] {
+        assert!(refusal.contains(hint), "{refusal}");
+    }
+    assert!(!receipt.exists());
     start().expect("a sound witness admits the same files");
     assert!(receipt.exists());
 }

@@ -486,6 +486,12 @@ record of a key stays. The server must:
 - let the configured credential read and create below `<prefix>/` and below
   `<prefix>-probe/`, and list `<prefix>/`.
 
+**Before upgrading an enrolled store**, grant its witness credential read
+(`s3:GetObject`) and conditional create (`s3:PutObject`) on `<prefix>-probe/*`.
+A grant on `<prefix>/*` alone leaves the sibling probe keys inaccessible and
+every enrolled startup will refuse. For example, a store using `lineage/abc/`
+also needs access to `lineage/abc-probe/`.
+
 **Garage 2.2.0 and 2.6.0 are not suitable.** They ignore the header on `PUT`,
 answer 200 and overwrite the first record. Two hosts could then both be told
 that they own the store.
@@ -496,6 +502,7 @@ Quipu asks the configured endpoint itself, because a feature list can be wrong:
 |---|---|---|
 | `pilot enroll --execute`, before anything else is written | create one probe key, create it again with other bytes, read it back; then four pairs of concurrent creates | the fixed key and four small ones for each run |
 | every enrolled startup; `pilot retire --execute` and `pilot set-activate --execute`, before their first record | the same second create on the fixed key | the fixed key, made once |
+| `pilot set-admit --execute` and `pilot set-write --execute` | the same second create on the fixed key | the fixed key, made once |
 | set cutover and set reverse, **also as a dry run**, because they admit the file like a startup | the same | the same |
 
 A witness that fails gives one line that names the fault, for example `witness
