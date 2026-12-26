@@ -2,11 +2,11 @@
 .el .ds Aq '
 .TH QUIPU-STORE-RESTORE 1 "" quipu "Quipu Manual"
 .SH NAME
-quipu\-store\-restore \- Restore a SQLite snapshot to a new path and explicitly adopt it
+quipu\-store\-restore \- Restore a SQLite snapshot to a new path or recover it in place
 .SH SYNOPSIS
-\fBquipu store restore\fR [\fB\-\-db\fR] [\fB\-\-independent\-recovery\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fIsource.db\fR> 
+\fBquipu store restore\fR [\fB\-\-db\fR] [\fB\-\-independent\-recovery\fR] [\fB\-\-in\-place\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fIsource.db\fR> 
 .SH DESCRIPTION
-Restore a SQLite snapshot to a new path and explicitly adopt it
+Restore a SQLite snapshot to a new path or recover it in place
 .SH OPTIONS
 .TP
 \fB\-\-db\fR \fI<PATH>\fR
@@ -14,6 +14,9 @@ Store file (default: .bobbin/quipu/quipu.db; configuration may override it)
 .TP
 \fB\-\-independent\-recovery\fR
 Accept a non\-exclusive copy of an enforced store
+.TP
+\fB\-\-in\-place\fR
+Bind a bare snapshot on Linux with \-\-independent\-recovery and no \-\-db
 .TP
 \fB\-h\fR, \fB\-\-help\fR
 Print help

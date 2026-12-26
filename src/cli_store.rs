@@ -74,7 +74,33 @@ fn restore(args: &[String], destination: &str) {
         }
     };
     let independent = args.iter().any(|arg| arg == "--independent-recovery");
-    let restored = if independent {
+    let in_place = args
+        .windows(2)
+        .any(|pair| pair[0] != "--db" && pair[1] == "--in-place");
+    let destination = if in_place {
+        source.as_str()
+    } else {
+        destination
+    };
+    let restored = if in_place {
+        if !independent || args.iter().any(|arg| arg == "--db") {
+            eprintln!("--in-place requires --independent-recovery and refuses --db");
+            std::process::exit(1);
+        }
+        eprintln!(
+            "warning: the snapshot file itself becomes the store. The archive will be the only untouched copy."
+        );
+        #[cfg(target_os = "linux")]
+        {
+            quipu::Store::restore_independent_in_place(source)
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            Err(quipu::Error::Store(
+                "--in-place requires Linux file leases".into(),
+            ))
+        }
+    } else if independent {
         quipu::Store::restore_independent(source, destination)
     } else {
         quipu::Store::restore(source, destination)

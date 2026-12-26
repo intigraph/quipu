@@ -191,7 +191,12 @@ pub(crate) fn report_federation(store: &quipu::Store, federation: &quipu::Federa
     }
 }
 
-pub(crate) async fn health() -> impl IntoResponse {
+pub(crate) async fn health(State(store): State<SharedStore>) -> impl IntoResponse {
+    if store.ownership_read_only {
+        return axum::Json(
+            json!({"status":"ok", "read_only":true, "reason":"store_ownership_unverified"}),
+        );
+    }
     axum::Json(json!({"status": "ok"}))
 }
 
@@ -225,7 +230,7 @@ pub(crate) async fn metrics_handler(
 
 /// What build is actually running (aegis-odnr).
 ///
-/// `/health` answers `{"status":"ok"}` identically on every build ever made, so
+/// `/health` answers liveness without a build identity, so
 /// "is the fix deployed?" could not be answered from outside — a P0 was filed
 /// against the wrong root cause because source was read and the DEPLOYED server
 /// was measured. The git SHA is the field that matters: a semantic version does
@@ -261,7 +266,31 @@ pub(crate) async fn version() -> impl IntoResponse {
 }
 
 #[cfg(test)]
-mod episode_address_contract_tests {
+mod status_tests {
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn health_reports_an_unbound_snapshot_without_waiting_for_the_writer() {
+        let dir = tempfile::tempdir().unwrap();
+        let owner = dir.path().join("owner.db");
+        let copy = dir.path().join("copy.db");
+        drop(quipu::Store::open(owner.to_str().unwrap()).unwrap());
+        quipu::Store::adopt(owner.to_str().unwrap()).unwrap();
+        std::fs::copy(&owner, &copy).unwrap();
+        for (path, unbound) in [(owner, false), (copy, true)] {
+            let store = quipu::Store::open(path.to_str().unwrap()).unwrap();
+            let state = crate::StoreHandle::writer_only(store).into_shared();
+            let response = health(State(state)).await.into_response();
+            assert_eq!(response.status(), 200);
+            let body = axum::body::to_bytes(response.into_body(), 1024)
+                .await
+                .unwrap();
+            let value: JsonValue = serde_json::from_slice(&body).unwrap();
+            assert_eq!(value["status"], "ok");
+            assert_eq!(value["read_only"] == true, unbound);
+            assert_eq!(value["reason"] == "store_ownership_unverified", unbound);
+        }
+    }
+
     use super::*;
 
     #[tokio::test]

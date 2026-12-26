@@ -119,7 +119,7 @@ complete -c qp -n "__fish_qp_using_subcommand store; and not __fish_seen_subcomm
 complete -c qp -n "__fish_qp_using_subcommand store; and not __fish_seen_subcommand_from init status adopt restore" -f -a "init" -d 'Create a writable store in an explicit or home-allocated term space'
 complete -c qp -n "__fish_qp_using_subcommand store; and not __fish_seen_subcommand_from init status adopt restore" -f -a "status" -d 'Report inactive or enforced native store ownership without adopting'
 complete -c qp -n "__fish_qp_using_subcommand store; and not __fish_seen_subcommand_from init status adopt restore" -f -a "adopt" -d 'Bind an existing native store to this host and path with a fresh epoch'
-complete -c qp -n "__fish_qp_using_subcommand store; and not __fish_seen_subcommand_from init status adopt restore" -f -a "restore" -d 'Restore a SQLite snapshot to a new path and explicitly adopt it'
+complete -c qp -n "__fish_qp_using_subcommand store; and not __fish_seen_subcommand_from init status adopt restore" -f -a "restore" -d 'Restore a SQLite snapshot to a new path or recover it in place'
 complete -c qp -n "__fish_qp_using_subcommand store; and __fish_seen_subcommand_from init" -l db -d 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)' -r
 complete -c qp -n "__fish_qp_using_subcommand store; and __fish_seen_subcommand_from init" -l space -d 'Term space for this new writable store (default 0)' -r
 complete -c qp -n "__fish_qp_using_subcommand store; and __fish_seen_subcommand_from init" -l home -d 'Existing home database that reserves the next free term space' -r
@@ -130,6 +130,7 @@ complete -c qp -n "__fish_qp_using_subcommand store; and __fish_seen_subcommand_
 complete -c qp -n "__fish_qp_using_subcommand store; and __fish_seen_subcommand_from adopt" -s h -l help -d 'Print help'
 complete -c qp -n "__fish_qp_using_subcommand store; and __fish_seen_subcommand_from restore" -l db -d 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)' -r
 complete -c qp -n "__fish_qp_using_subcommand store; and __fish_seen_subcommand_from restore" -l independent-recovery -d 'Accept a non-exclusive copy of an enforced store'
+complete -c qp -n "__fish_qp_using_subcommand store; and __fish_seen_subcommand_from restore" -l in-place -d 'Bind a bare snapshot on Linux with --independent-recovery and no --db'
 complete -c qp -n "__fish_qp_using_subcommand store; and __fish_seen_subcommand_from restore" -s h -l help -d 'Print help'
 complete -c qp -n "__fish_qp_using_subcommand version" -s h -l help -d 'Print help'
 complete -c qp -n "__fish_qp_using_subcommand install-alias" -l bin-dir -d 'Directory containing the CLI alias' -r

@@ -1072,6 +1072,34 @@ is created, because its original owner may still be writing under the same
 `--independent-recovery`. The receipt reports `"exclusive": false` and the
 shared `store_id`. The flag does not lift any other refusal.
 
+### Recover an unpacked snapshot in place
+
+On Linux, stop every writer and successor for this store, keep the archive,
+and unpack the complete, consistent database into a private directory at its
+final path. Close all readers too. For a bare enforced snapshot, run
+
+```text
+quipu store restore /data/graph.db --in-place --independent-recovery
+quipu store status --db /data/graph.db
+```
+
+The snapshot file itself becomes the store. The archive is then the only
+untouched copy. Omit `--db` on restore. This avoids a second database copy,
+keeps the store ID and mints a fresh epoch. Bootstrap followers again.
+Recovery refuses enrolled, retired, incomplete or already bound placements,
+existing ownership records, hard links and open files. Use a local filesystem
+with Linux file leases and keep the directory offline throughout recovery.
+For an inactive legacy database use `store adopt`.
+
+After interruption, check status before starting the server. `ENFORCED`
+means the new binding committed. Before commit the snapshot stays unbound,
+even if a new ownership record reached disk. Preserve interrupted files
+together and unpack the archive into a fresh directory to retry.
+
+An unverified ownership binding triggers a read-only startup warning.
+`/health` still returns HTTP 200 for liveness and adds `"read_only": true`
+and `"reason": "store_ownership_unverified"` for this startup condition.
+
 These are operator actions, never automatic server startup repairs. Source
 installation does not authorize production adoption. See the
 ownership and failure contract in `docs/design/store-ownership.md` for partial
