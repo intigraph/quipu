@@ -19,6 +19,14 @@ pub fn is_rdf_type_pattern(tp: &TriplePattern) -> bool {
         && matches!(&tp.object, TermPattern::NamedNode(_))
 }
 
+/// Does a constant `rdf:type` pattern expand over subclasses in this scope?
+///
+/// The class hierarchy is rooted in graph 0, so only a scope that still
+/// contains the ROOT default graph expands; see the caller in `triple.rs`.
+pub(super) fn expands_subclasses(ctx: &TemporalContext) -> bool {
+    ctx.graph.is_root_default() || (ctx.entails_rdfs && ctx.graph.includes_root_default())
+}
+
 /// Collect a class and all its subclasses (transitive) from the fact log.
 ///
 /// Uses rdfs:subClassOf triples: `SubClass rdfs:subClassOf SuperClass`.
@@ -57,6 +65,34 @@ pub fn collect_class_and_subclasses(store: &Store, class_iri: &str) -> Result<Ve
     }
 
     Ok(result)
+}
+
+/// Add the conditions that select the facts visible in `ctx`.
+pub(super) fn push_visibility(
+    ctx: &TemporalContext,
+    conditions: &mut Vec<String>,
+    params: &mut Vec<Box<dyn rusqlite::types::ToSql>>,
+) {
+    if let Some(vt) = &ctx.valid_at {
+        conditions.push(format!("valid_from <= ?{}", params.len() + 1));
+        params.push(Box::new(vt.clone()));
+        conditions.push(format!(
+            "(valid_to IS NULL OR valid_to > ?{})",
+            params.len()
+        ));
+    } else if let Some(tx) = ctx.as_of_tx {
+        conditions.push(format!(
+            "(valid_to IS NULL OR retracted_tx > ?{})",
+            params.len() + 1
+        ));
+        params.push(Box::new(tx));
+    } else {
+        conditions.push("valid_to IS NULL".to_string());
+    }
+    if let Some(tx) = ctx.as_of_tx {
+        conditions.push(format!("tx <= ?{}", params.len() + 1));
+        params.push(Box::new(tx));
+    }
 }
 
 /// Evaluate a constant rdf:type pattern over the class and all subclasses.
@@ -100,26 +136,7 @@ pub fn eval_type_pattern_with_subclasses(
         if let Some(ids) = &subject_ids {
             conditions.push(super::sql_in::sql_id_in("e", ids, &mut params));
         }
-        if let Some(vt) = &ctx.valid_at {
-            conditions.push(format!("valid_from <= ?{}", params.len() + 1));
-            params.push(Box::new(vt.clone()));
-            conditions.push(format!(
-                "(valid_to IS NULL OR valid_to > ?{})",
-                params.len()
-            ));
-        } else if let Some(tx) = ctx.as_of_tx {
-            conditions.push(format!(
-                "(valid_to IS NULL OR retracted_tx > ?{})",
-                params.len() + 1
-            ));
-            params.push(Box::new(tx));
-        } else {
-            conditions.push("valid_to IS NULL".to_string());
-        }
-        if let Some(tx) = ctx.as_of_tx {
-            conditions.push(format!("tx <= ?{}", params.len() + 1));
-            params.push(Box::new(tx));
-        }
+        push_visibility(ctx, &mut conditions, &mut params);
         let sql = format!(
             "SELECT DISTINCT e, v FROM facts WHERE {}",
             conditions.join(" AND ")
@@ -136,13 +153,17 @@ pub fn eval_type_pattern_with_subclasses(
             if !seen_entities.insert(canonical) {
                 continue;
             }
-            if let TermPattern::Variable(var) = &tp.subject {
-                bind_var(
-                    &mut next,
-                    var.as_str(),
-                    Value::Ref(canonical),
-                    &mut compatible,
-                );
+            // A blank node is a join variable: the patterns that run after
+            // this one must see the subject it matched.
+            let name = if let TermPattern::Variable(var) = &tp.subject {
+                Some(var.as_str())
+            } else if let TermPattern::BlankNode(node) = &tp.subject {
+                Some(node.as_str())
+            } else {
+                None
+            };
+            if let Some(name) = name {
+                bind_var(&mut next, name, Value::Ref(canonical), &mut compatible);
             }
             if compatible {
                 results.push(next);
@@ -185,7 +206,7 @@ pub fn withheld_types(store: &Store, query: &str, ctx: &TemporalContext) -> Vec<
     // entailment-regime case (aegis-g6bu6d). These two gates must agree: if the
     // evaluator expands and this does not, the answer is inferred and carries no
     // marker saying so — the silent direction this marker exists to end.
-    if !(ctx.graph.is_root_default() || (ctx.entails_rdfs && ctx.graph.includes_root_default())) {
+    if !expands_subclasses(ctx) {
         return Vec::new();
     }
     let Ok(Ok(parsed)) = crate::sparql_structure::parse_query(super::sparql_parser(), query) else {
