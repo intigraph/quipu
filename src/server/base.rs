@@ -583,9 +583,7 @@ impl AppError {
             // "explodes".
             quipu::Error::QueryComplexity { .. }
             | quipu::Error::UnanchoredScan { .. }
-            | quipu::Error::GroupByOverBudget { .. } => {
-                StatusCode::UNPROCESSABLE_ENTITY
-            }
+            | quipu::Error::GroupByOverBudget { .. } => StatusCode::UNPROCESSABLE_ENTITY,
             _ => StatusCode::BAD_REQUEST,
         };
         if let quipu::Error::WriteAdmissionTimeout { waited_ms } = &self.0 {
