@@ -46,9 +46,14 @@ function lattice(typeCount) {
 }
 const GRAPH = lattice(10);
 
-function project(seed) {
+function project(request) {
+  // The Explorer sends one starting IRI as the only array in the projection request.
+  const [start] = Object.values(request).filter(Array.isArray);
+  if (start?.length !== 1 || !GRAPH.nodes.some(n => n.iri === start[0])) {
+    throw new Error('Expected one starting node from the synthetic graph');
+  }
   const scores = new Map();
-  let front = [GRAPH.nodes.findIndex(n => n.iri === seed)];
+  let front = [GRAPH.nodes.findIndex(n => n.iri === start[0])];
   for (let score = 1; front.length; score /= 2) {
     front = front.filter(i => !scores.has(i));
     front.forEach(i => scores.set(i, score));
@@ -76,7 +81,7 @@ async function serve(typeCount) {
       const api = {
         '/graph': () => lattice(typeCount), '/health': () => ({ status: 'ok' }),
         '/stats': () => ({ entities: 63, facts: 300, predicates: 4 }), '/cord': () => ({ entities: [], count: 0 }),
-        '/project': () => project(JSON.parse(body).seeds[0]), '/query': () => query(JSON.parse(body).query),
+        '/project': () => project(JSON.parse(body)), '/query': () => query(JSON.parse(body).query),
       }[path];
       if (api) { res.setHeader('content-type', MIME['.json']); return res.end(JSON.stringify(api())); }
       const file = resolve(ui, path === '/' || path.startsWith('/entity/') ? 'index.html' : `.${path}`);
