@@ -156,6 +156,10 @@ impl Batch {
 }
 
 #[cfg(test)]
+#[path = "shared/gate.rs"]
+pub(crate) mod gate;
+
+#[cfg(test)]
 pub(crate) mod counts {
     use std::collections::HashMap;
     use std::sync::{LazyLock, Mutex};

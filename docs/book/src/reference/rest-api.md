@@ -4105,6 +4105,43 @@ histogram_quantile(0.99,
 sum by (shards) (increase(quipu_search_request_duration_seconds_count[1h]))
 ```
 
+Three process-wide counters show whether a multi-graph search was complete and
+whether its graphs shared one lexical ranking scan. A search can return HTTP
+200 with graphs missing.
+
+- `quipu_search_graph_outcomes_total{outcome}`: each planned graph's final
+  status, `complete`, `timeout`, `capacity`, `busy`, `unavailable` or `error`.
+  Searches planned for one graph, or refused for invalid input, are not counted.
+- `quipu_search_rank_attachments_total{result}`: graph workers that `attached`
+  to the request's shared scan or were `refused`. A refused worker ranks
+  independently. A worker can be refused if a commit lands between its
+  version check and snapshot attachment, or if it cannot verify its snapshot.
+  Later workers can share a new scan for the new version.
+- `quipu_search_rank_scans_total{kind}`: `shared` and `independent` ranking
+  scans started by those workers. One shared scan serves many graphs, while
+  each independent scan serves one.
+
+The last two count only searches that can share a scan: current keyword
+ranking, alone or in a hybrid search, over several graphs of one database.
+Historical searches (`valid_at`) and searches filtered by `entity_type`,
+`group_ids` or `fields` rank
+each graph separately, so they are not counted. Searches without keyword
+ranking, such as semantic searches or a hybrid search with `alpha` 1, are not
+counted either.
+
+Independent scans alone do not show that a commit interrupted sharing. An
+attached worker also ranks independently when the shared scan fails. Use
+`refused` for workers that could not share, and remember that it includes
+workers that could not verify the database version. With read processes
+enabled, these counters stay in the worker process that ran the search. No
+graph, caller or query text becomes a label.
+
+```promql
+sum by (outcome) (increase(quipu_search_graph_outcomes_total[1h]))
+
+sum by (kind) (increase(quipu_search_rank_scans_total[1h]))
+```
+
 Resolution label-cache counters distinguish full scans from snapshot reuse:
 
 - `quipu_resolution_label_index_total{outcome}`: `hit`, `catch_up`,

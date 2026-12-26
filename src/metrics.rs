@@ -427,6 +427,7 @@ impl Metrics {
         self.search_phases.render(&mut out);
         self.search_phases.neighborhood.render(&mut out);
         self.search_shards.render(&mut out);
+        self.search_shards.render_fanout(&mut out);
         self.episode_phases.render(&mut out);
         crate::search_outcome::render_capture_health(&mut out);
         crate::search_outcome::render_counter_health(&mut out);
