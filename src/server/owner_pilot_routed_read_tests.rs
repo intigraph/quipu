@@ -43,6 +43,7 @@ fn reads(dir: &Path) -> PilotReadsConfig {
     policy
         .apply(
             &ReadGrant {
+                store_wide_shapes: Default::default(),
                 version: 1,
                 id: "urn:grant:routed".into(),
                 principal: "urn:test:startup".into(),

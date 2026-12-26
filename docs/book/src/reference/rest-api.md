@@ -758,9 +758,45 @@ differs from the configured source, key or graphs before restarting it.
 By default a relay requests `X-Quipu-Shapes: v1` on the stream, and one that
 cannot verify shapes never answers as current. For graph-scoped
 credentials the source refuses this request unless
-the server starts with `QUIPU_SCOPED_REPLICATION_ALLOW_SHAPES=true`. Enable this
-only if **every** admitted follower may read the entire store's shape history,
-including closed versions. Graph grants still apply to all fact data.
+the server starts with `QUIPU_SCOPED_REPLICATION_ALLOW_SHAPES=true`. The
+default is off. With the switch on, classify each history by its exact
+registry name on the source. For example, add this table to an existing
+scoped replication profile.
+
+```toml
+[quipu.server.scoped_replication.shape_scopes]
+board_rules = { graph = "urn:graph:board" }
+project_rules = { graph = "urn:graph:project" }
+common_rules = "store_wide"
+```
+
+The classification covers **all versions**, including closed rows. Use a
+new name if ownership changes. Never assign a mixed history to one graph.
+The source omits unclassified names and histories outside the requested,
+authorized graphs. A board subscription in this example receives only
+`board_rules` in full. To include `common_rules` in full, the owner must add
+`"store_wide_shapes": ["common_rules"]` to an active `replicate` grant for a
+graph in this subscription. This optional array cannot override graph
+ownership. Existing grants default to an empty array.
+
+If any unnamed store-wide rule is current, the full `shapes_v1` object has
+a `store_wide` field containing the SHA-256 of the ASCII string
+`quipu.shapes/store-wide/present`. This single marker reveals existence
+without names, counts, contents or edit history. The signed revision binds
+the visible history and marker. Compare pins only within the same view.
+An edit outside the view sends no shape notification. Requested freshness
+proofs still use the global transaction watermark.
+
+**Compatibility and rollback.** Leave the source switch off while upgrading
+both ends. Older scoped sources can disclose the entire registry. Older
+relays reject the new marker. Review all name bindings and reconnect with a
+fresh bootstrap before accepting pins. Existing Rust struct literals need
+empty defaults for `ReadGrant.store_wide_shapes` and
+`ScopedReplicationConfig.shape_scopes`. To roll back, disable the switch
+and restart the source before downgrading either end. A disconnected
+shape-aware relay refuses reads with 503 until it verifies fresh coverage.
+Revocation stops delivery but cannot recall previously copied history.
+Retire old copies according to the owner's retention policy.
 
 To follow a graph-scoped source without that grant, set `request_shapes = false`
 under `[quipu.server.relay]`. The relay then omits the header and copies facts

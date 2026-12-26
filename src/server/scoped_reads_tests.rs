@@ -114,6 +114,7 @@ impl Fixture {
                 policy
                     .apply(
                         &ReadGrant {
+                            store_wide_shapes: Default::default(),
                             version: 1,
                             id: format!("urn:grant:{principal}:{operation:?}"),
                             principal: principal.into(),
@@ -395,6 +396,7 @@ async fn scoped_reads_concurrent_owned_views_error_cleanup_and_current_revocatio
         .policy
         .apply(
             &ReadGrant {
+                store_wide_shapes: Default::default(),
                 version: 1,
                 id: "urn:grant:urn:p:Query".into(),
                 principal: "urn:p".into(),

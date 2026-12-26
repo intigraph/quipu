@@ -70,6 +70,7 @@ async fn disjoint_registries_keep_each_principal_to_its_own_semantics() {
     let owner = "urn:owner";
     let mut authority = OwnerReadPolicy::open(policy.to_str().unwrap(), owner).unwrap();
     let grant = ReadGrant {
+        store_wide_shapes: Default::default(),
         version: 1,
         id: "urn:grant".into(),
         principal: "urn:relay".into(),
@@ -90,6 +91,7 @@ async fn disjoint_registries_keep_each_principal_to_its_own_semantics() {
         replication_credentials_file: Some(legacy.display().to_string()),
         scoped_replication: Some(
             quipu::read_authorization::profile::ScopedReplicationConfig {
+                shape_scopes: Default::default(),
                 credentials_file: scoped.display().to_string(),
                 policy: quipu::read_authorization::profile::ScopedReadConfig {
                     policy_path: policy.display().to_string(),

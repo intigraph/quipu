@@ -504,6 +504,7 @@ fn enrolled_startup_composes_authorized_root_owner_join_with_one_memory_budget()
     };
     let mut policy = OwnerReadPolicy::open(":memory:", "urn:principal:owner").unwrap();
     let grant = ReadGrant {
+        store_wide_shapes: Default::default(),
         version: 1,
         id: "urn:grant:startup".into(),
         principal: "urn:test:startup".into(),

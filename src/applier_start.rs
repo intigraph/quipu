@@ -149,7 +149,7 @@ impl Applier {
             return Ok(None);
         }
         let local = crate::replicate_shapes::revision(store)?;
-        Ok((local == *revision).then_some(local))
+        Ok(crate::replicate_shapes::matches(&local, revision).then(|| revision.clone()))
     }
 
     /// Read verified coverage and its optional commit time on the caller's snapshot.

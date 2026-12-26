@@ -1142,3 +1142,101 @@ fn unrelated_fence_preserves_signed_stream_bytes() {
     src.fence_routed_graph(OTHER, 1, 1).unwrap();
     assert_eq!(frames(), before);
 }
+
+#[test]
+fn scoped_shape_history_filters_before_signing_and_installation() {
+    let mut src = source();
+    let key = identity();
+    let req = request(&src, 0);
+    let next = "2026-10-25T00:00:00Z";
+    let last = "2026-10-26T00:00:00Z";
+    for name in ["board", "foreign", "shared", "hidden"] {
+        for (t, v) in [(T, 1), (next, 2)] {
+            src.load_shapes(name, &format!("<urn:{name}> <urn:p> <urn:v{v}> ."), t)
+                .unwrap();
+        }
+    }
+    let (mut session, open) = Session::open(&src, &req, "scope".into(), key.clone()).unwrap();
+    use crate::read_authorization::profile::ShapeScope::{Graph, StoreWide};
+    session.include_scoped_shapes(
+        &[
+            ("board".into(), Graph(BOARD.into())),
+            ("foreign".into(), Graph(OTHER.into())),
+            ("shared".into(), StoreWide),
+            ("hidden".into(), StoreWide),
+        ]
+        .into(),
+        &[BOARD.into()].into(),
+        &["shared".into(), "foreign".into()].into(),
+    );
+    let (mut dst, mut applier) = follower(&key, session.scope());
+    applier
+        .bind_relay(
+            &dst,
+            &req.expected_store_id,
+            &key.public_key_hex(),
+            session.scope(),
+        )
+        .unwrap();
+    feed(&mut dst, &mut applier, &[open], 1);
+    let (frames, _) = session.poll(&src, 100, None).unwrap();
+    let check = |frames: &[Frame], count| {
+        let raw = &frames.last().unwrap().data;
+        let data: Json = serde_json::from_str(raw).unwrap();
+        let shape = &data["shapes_v1"];
+        assert!(!raw.contains("foreign") && !raw.contains("hidden"));
+        assert_eq!(shape["rows"].as_array().unwrap().len(), count);
+        assert_eq!(shape["store_wide"].as_str().unwrap().len(), 64);
+        shape["revision"].as_str().unwrap().to_owned()
+    };
+    feed(&mut dst, &mut applier, &frames, 2);
+    let names = |store: &Store| {
+        store
+            .conn
+            .prepare("SELECT name FROM shapes ORDER BY rowid")
+            .unwrap()
+            .query_map([], |r| r.get::<_, String>(0))
+            .unwrap()
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .unwrap()
+    };
+    assert_eq!(names(&dst), ["board", "board", "shared", "shared"]);
+    let before = check(&frames, 4);
+    assert_eq!(
+        applier.relay_shapes_revision(&dst).unwrap().unwrap(),
+        before
+    );
+    src.load_shapes("foreign", "<urn:foreign> <urn:p> <urn:v3> .", last)
+        .unwrap();
+    assert!(session.poll(&src, 100, None).unwrap().0.is_empty());
+    src.load_shapes("hidden", "<urn:hidden> <urn:p> <urn:v3> .", last)
+        .unwrap();
+    assert!(session.poll(&src, 100, None).unwrap().0.is_empty());
+    let heartbeat = session.heartbeat_checked().unwrap();
+    let beat: Json = serde_json::from_str(&heartbeat.data).unwrap();
+    assert_eq!(beat["shapes_v1"]["revision"], before);
+    assert!(beat["shapes_v1"].get("rows").is_none());
+    feed(&mut dst, &mut applier, &[heartbeat], 3);
+    src.load_shapes("board", "<urn:board> <urn:p> <urn:v3> .", last)
+        .unwrap();
+    let (frames, _) = session.poll(&src, 100, None).unwrap();
+    let after = check(&frames, 5);
+    assert_ne!(after, before);
+    feed(&mut dst, &mut applier, &frames, 4);
+    assert_eq!(names(&dst), ["board", "board", "shared", "shared", "board"]);
+    assert_eq!(applier.relay_shapes_revision(&dst).unwrap().unwrap(), after);
+
+    src.remove_shapes("hidden").unwrap();
+    let (frames, _) = session.poll(&src, 100, None).unwrap();
+    let mut frame = frames.into_iter().next().unwrap();
+    let mut data: Json = serde_json::from_str(&frame.data).unwrap();
+    assert!(data["shapes_v1"].get("store_wide").is_none());
+    assert_ne!(data["shapes_v1"]["revision"], after);
+    data["shapes_v1"]["store_wide"] = json!("bad");
+    frame.data = data.to_string();
+    assert!(matches!(
+        feed(&mut dst, &mut applier, &[frame], 5)[0],
+        Outcome::Refused { .. }
+    ));
+    assert!(applier.relay_shapes_revision(&dst).unwrap().is_none());
+}

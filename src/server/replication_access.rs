@@ -58,33 +58,37 @@ pub(super) async fn run(
 struct Binding {
     caller: Arc<Caller>,
     graphs: BTreeSet<String>,
+    named: BTreeSet<String>,
 }
 
 impl Binding {
     fn allowed(&self) -> bool {
+        self.authorized_names()
+            .is_some_and(|names| names == self.named)
+    }
+
+    fn authorized_names(&self) -> Option<BTreeSet<String>> {
         let c = &self.caller;
-        let Ok(registry) = crate::auth::load_registry(&c.profile.credentials_file) else {
-            return false;
-        };
+        let registry = crate::auth::load_registry(&c.profile.credentials_file).ok()?;
         if registry != c.registry {
-            return false;
+            return None;
         }
         let authority = &c.profile.policy;
-        let Ok(policy) =
-            OwnerReadPolicy::existing_snapshot(&authority.policy_path, &authority.owner)
-        else {
-            return false;
-        };
+        let policy =
+            OwnerReadPolicy::existing_snapshot(&authority.policy_path, &authority.owner).ok()?;
         let now = quipu::time::epoch_secs();
-        now != 0
-            && policy
-                .authorize(
-                    &c.identity,
-                    ReadOperation::Replicate,
-                    Some(&self.graphs),
-                    now,
-                )
-                .is_ok()
+        if now == 0 {
+            return None;
+        }
+        let read = policy
+            .authorize(
+                &c.identity,
+                ReadOperation::Replicate,
+                Some(&self.graphs),
+                now,
+            )
+            .ok()?;
+        Some(read.store_wide_shapes().clone())
     }
 }
 
@@ -110,11 +114,21 @@ impl Scope {
             return Some(Access(None));
         };
         let (scope, context) = quipu::asof_share::scope_lists(graphs, context).ok()?;
-        let access = Access(Some(Arc::new(Binding {
+        let mut binding = Binding {
             caller,
             graphs: scope.into_iter().chain(context).collect(),
-        })));
-        access.allowed().await.then_some(access)
+            named: BTreeSet::new(),
+        };
+        crate::base::blocking(move || {
+            let Some(names) = binding.authorized_names() else {
+                return Ok(None);
+            };
+            binding.named = names;
+            Ok(Some(Access(Some(Arc::new(binding)))))
+        })
+        .await
+        .ok()
+        .flatten()
     }
 
     /// A scoped caller authenticated by `header` against `profile`, as the
@@ -156,6 +170,15 @@ impl Access {
                 self.allowed().await
             }
             _ => false,
+        }
+    }
+
+    pub(crate) fn include_shapes(&self, session: &mut quipu::replicate_source::Session) {
+        match &self.0 {
+            None => session.include_shapes(),
+            Some(b) => {
+                session.include_scoped_shapes(&b.caller.profile.shape_scopes, &b.graphs, &b.named)
+            }
         }
     }
 

@@ -158,6 +158,7 @@ fn fx() -> Fx {
     let mut policy = OwnerReadPolicy::open(policy_path.to_str().unwrap(), "urn:owner").unwrap();
     let now = quipu::time::epoch_secs();
     let grant = ReadGrant {
+        store_wide_shapes: Default::default(),
         version: 1,
         id: "urn:grant:sets".into(),
         principal: "urn:test:reads".into(),

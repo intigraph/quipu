@@ -1065,6 +1065,7 @@ fn composition_authority(
     policy
         .apply(
             &ReadGrant {
+                store_wide_shapes: Default::default(),
                 version: 1,
                 id: "urn:grant:composition".into(),
                 principal: "urn:principal:reader".into(),
@@ -1285,6 +1286,7 @@ fn composed_cut_recheck_binds_generation_policy_and_expired_buffer() {
         view.recheck(&policy, &identity, reads, 2)?;
         owner_policy.apply(
             &ReadGrant {
+                store_wide_shapes: Default::default(),
                 version: 1,
                 id: "urn:grant:composition".into(),
                 principal: "urn:principal:reader".into(),

@@ -109,6 +109,7 @@ pub struct Session {
     cursor: i64,
     coverage: Option<i64>,
     shapes: bool,
+    shape_view: Option<shapes::View>,
     shapes_revision: Option<String>,
     seq: u64,
     ended: bool,
@@ -194,6 +195,7 @@ impl Session {
             cursor: request.since,
             coverage: None,
             shapes: false,
+            shape_view: None,
             shapes_revision: None,
             seq: 0,
             ended: false,
@@ -253,6 +255,32 @@ impl Session {
     pub fn with_limits(mut self, limits: Limits) -> Self {
         self.limits = limits;
         self
+    }
+
+    /// Select histories using the owner profile and this stream's admitted
+    /// graphs. A grant naming a store-wide shape cannot override graph scope.
+    pub fn include_scoped_shapes(
+        &mut self,
+        scopes: &std::collections::BTreeMap<String, crate::read_authorization::profile::ShapeScope>,
+        graphs: &std::collections::BTreeSet<String>,
+        named: &std::collections::BTreeSet<String>,
+    ) {
+        use crate::read_authorization::profile::ShapeScope;
+        let mut visible = Vec::new();
+        let mut withheld = Vec::new();
+        for (name, scope) in scopes {
+            match scope {
+                ShapeScope::Graph(g) if graphs.contains(g) => visible.push(name),
+                ShapeScope::Graph(_) => (),
+                ShapeScope::StoreWide if named.contains(name) => visible.push(name),
+                ShapeScope::StoreWide => withheld.push(name),
+            }
+        }
+        self.shape_view = Some(shapes::View {
+            visible: json!(visible).to_string(),
+            withheld: json!(withheld).to_string(),
+        });
+        self.shapes = true;
     }
 
     /// Enable store-wide shape history for an authorized relay before polling.
@@ -369,7 +397,10 @@ impl Session {
         let held = self.shapes_revision.as_deref();
         let changed = match self
             .shapes
-            .then(|| shapes::changed(store, held))
+            .then(|| match &self.shape_view {
+                Some(view) => view.changed(store, held),
+                None => shapes::changed(store, held),
+            })
             .transpose()?
         {
             Some(shapes::Change::Oversized) => {
@@ -380,7 +411,14 @@ impl Session {
             Some(shapes::Change::New(snapshot)) => Some(snapshot),
             Some(shapes::Change::Same) | None => None,
         };
-        if changed.is_some() || answer.is_some() || self.coverage.is_none_or(|c| watermark > c) {
+        // A scoped view must not announce an unrelated registry write. A
+        // challenge still proves the source watermark, including skipped txs.
+        let advanced = if self.shape_view.is_some() {
+            self.cursor
+        } else {
+            watermark
+        };
+        if changed.is_some() || answer.is_some() || self.coverage.is_none_or(|c| advanced > c) {
             let time = crate::applier::map::coverage_time(store, watermark, self.relay)?;
             let frame = self.coverage_frame(watermark, answer, time.as_deref(), changed);
             frames.push(frame);

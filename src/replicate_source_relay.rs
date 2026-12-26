@@ -89,6 +89,7 @@ impl Session {
             cursor: request.since,
             coverage: None,
             shapes: false,
+            shape_view: None,
             shapes_revision: None,
             seq: 0,
             ended: false,
