@@ -79,7 +79,7 @@ pub(super) fn predicate(
 /// The answer only changes with the schema, so it is memoized against the
 /// schema cookie: a correlated leaf asks once per outer row, and scanning
 /// `sqlite_master` for it was a third of a board aggregate (aegis-ek4).
-fn current_g_index(store: &Store) -> Result<bool> {
+pub(super) fn current_g_index(store: &Store) -> Result<bool> {
     let version: i64 = store
         .conn
         .prepare_cached("PRAGMA main.schema_version")?

@@ -226,6 +226,11 @@ async fn answer_query(
     // shared function is a stronger guarantee of agreement than one shared value
     // passed through two layers.
     let client = super::query_usage::client(&headers);
+    // An agent's native MCP query may not hold the store on an all-graph scan
+    // that no LIMIT bounds. Other clients keep the deadline alone.
+    let native_mcp = headers
+        .get("x-quipu-client")
+        .is_some_and(|v| v == quipu::request_usage::NATIVE_MCP_CLIENT);
     // Carry the same declared attribution into uncancellable worker accounting.
     let agent_bucket = quipu::metrics::agents::metrics_agent_for(&headers);
     let require_substring = match headers.get("x-quipu-require-substring") {
@@ -490,6 +495,9 @@ async fn answer_query(
                 result_size,
             ))
         };
+
+        let run =
+            |store: &quipu::Store| quipu::sparql::open_scan::enforced(native_mcp, || run(store));
 
         // Pin readiness and evaluation to the same schema/fact snapshot: a
         // concurrent explicit index drop cannot turn this into a scan fallback.

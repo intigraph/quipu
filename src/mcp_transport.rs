@@ -188,7 +188,7 @@ impl McpServer {
             .uri(path)
             .header("content-type", content_type)
             .header("accept", "application/json")
-            .header("x-quipu-client", "native-mcp");
+            .header("x-quipu-client", crate::request_usage::NATIVE_MCP_CLIENT);
         for key in [
             "authorization",
             "x-quipu-task",

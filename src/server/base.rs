@@ -581,7 +581,9 @@ impl AppError {
             // limit and how to fix the query) — 422: well-formed, unprocessable
             // as written. Distinct from 408 so dashboards can tell "slow" from
             // "explodes".
-            quipu::Error::QueryComplexity { .. } => StatusCode::UNPROCESSABLE_ENTITY,
+            quipu::Error::QueryComplexity { .. } | quipu::Error::UnanchoredScan { .. } => {
+                StatusCode::UNPROCESSABLE_ENTITY
+            }
             _ => StatusCode::BAD_REQUEST,
         };
         if let quipu::Error::WriteAdmissionTimeout { waited_ms } = &self.0 {

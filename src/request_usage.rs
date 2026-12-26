@@ -222,6 +222,11 @@ pub fn bytes_class(bytes: u64) -> &'static str {
     }
 }
 
+/// The `X-Quipu-Client` value the native MCP transport stamps on every call it
+/// dispatches. It replaces a caller's own value and survives the hand-off to a
+/// read worker process, so it marks a native MCP request on every read route.
+pub const NATIVE_MCP_CLIENT: &str = "native-mcp";
+
 /// Whether the caller sent a usable `X-Quipu-Client` header, given its value
 /// (`None` when absent or not UTF-8). The `client` label alone cannot say: a
 /// missing header falls back to the User-Agent or to `unattributed`, which

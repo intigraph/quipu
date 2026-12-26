@@ -100,6 +100,7 @@ mod literal_exclusion;
 mod minus;
 mod nested_loop;
 mod nested_order;
+pub mod open_scan;
 pub(crate) mod profile;
 mod progress;
 mod read_snapshot;
