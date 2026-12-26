@@ -20,7 +20,7 @@ const PAGES = [
   { w: 390, h: 844, touch: true }, { w: 500, h: 844, touch: true },
   { w: 767, h: 900 }, { w: 768, h: 900 }, { w: 1280, h: 900 },
 ];
-const CHECKS_PER_PAGE = 14, CHECKS_ONCE = 4;
+const CHECKS_PER_PAGE = 15, CHECKS_ONCE = 12;
 
 // ── Synthetic store ──
 function lattice(typeCount) {
@@ -118,7 +118,7 @@ const settled = () => {
 };
 // A visible node whose centre picks that node, and which is NOT what the
 // pointer's resting place would pick: only a press aimed at it selects it.
-const target = () => {
+const target = (underPreview = false) => {
   const dl = state.datalinks, b = dl.renderer.domElement.getBoundingClientRect();
   const at = (p) => {
     dl._raycaster.setFromCamera(p, dl.camera);
@@ -130,7 +130,12 @@ const target = () => {
   for (const n of dl.nodes) {
     const v = n.pos.clone().project(dl.camera);
     if (Math.abs(v.x) > 0.95 || Math.abs(v.y) > 0.95 || n === resting || at({ x: v.x, y: v.y }) !== n) continue;
-    return { x: b.x + (v.x + 1) / 2 * b.width, y: b.y + (1 - v.y) / 2 * b.height, label: n.label };
+    const x = b.x + (v.x + 1) / 2 * b.width, y = b.y + (1 - v.y) / 2 * b.height;
+    if (underPreview) {
+      const r = document.querySelector('#dl-legend').getBoundingClientRect();
+      if (x < r.left || x > r.right || y < r.top || y > r.bottom) continue;
+    }
+    return { x, y, label: n.label };
   }
   return null;
 };
@@ -174,6 +179,7 @@ async function checkPage(browser, origin, size) {
 
   const m = await page.evaluate(measure);
   const { stage, entry } = m;
+  check(at, 'short legend needs no button', !await page.locator('#dl-types').isVisible());
   await shoot(page, `datalinks-${at}`);
   check(at, narrow ? 'the entry is below the graph' : 'the 380px entry is beside the graph',
     narrow ? stage[2] === w && entry[2] === w && entry[1] === stage[1] + stage[3]
@@ -295,10 +301,64 @@ async function checkOnce(browser, origin) {
 async function checkLongLegend(browser) {
   const server = await serve(40);
   const { context, page } = await open(browser, server.origin, PAGES[0]);
-  const { stage, legend } = await page.evaluate(measure);
-  check('390x844', 'a 40-type legend stays inside the graph', legend[0] + legend[2] <= stage[0] + stage[2] && legend[1] + legend[3] <= stage[1] + stage[3], { stage, legend });
-  await context.close();
-  server.close();
+  try {
+    const { stage, legend, canvas } = await page.evaluate(measure);
+    check('390x844', 'a 40-type legend stays inside the graph', legend[0] + legend[2] <= stage[0] + stage[2] && legend[1] + legend[3] <= stage[1] + stage[3], { stage, legend });
+    const button = page.getByRole('button', { name: 'All 40 types' });
+    await shoot(page, 'legend-closed');
+    check('legend', 'one collapsed tap target', await button.count() === 1
+      && (await button.boundingBox()).height >= 44 && await button.getAttribute('aria-expanded') === 'false');
+    await button.focus();
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('End');
+    const lastVisible = () => {
+      const list = document.querySelector('#dl-legend');
+      const last = list.lastElementChild, box = last.getBoundingClientRect();
+      const bounds = list.getBoundingClientRect();
+      return document.activeElement === list && list.scrollTop > 0
+        && last.textContent.trim() === 'ExtraTypeNumber39 7'
+        && box.top >= bounds.top && box.bottom <= bounds.bottom
+        && box.left >= bounds.left && box.right <= bounds.right
+        && [last, last.querySelector('em')].every(el => {
+          const r = el.getBoundingClientRect();
+          return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+        });
+    };
+    await page.waitForFunction(lastVisible);
+    await shoot(page, 'legend-open');
+    check('legend', 'keyboard reveals last label and count', await button.getAttribute('aria-expanded') === 'true'
+      && await page.evaluate(lastVisible));
+    check('legend', 'opening keeps the canvas fixed', String((await page.evaluate(measure)).canvas) === String(canvas));
+    await page.keyboard.press('Escape');
+    const closed = () => button.evaluate(b => b.getAttribute('aria-expanded') === 'false' && document.activeElement === b);
+    check('legend', 'Escape restores focus', await closed());
+    await button.tap();
+    const opened = await button.getAttribute('aria-expanded');
+    await button.tap();
+    check('legend', 'same button closes and regains focus', opened === 'true' && await closed());
+    const node = await page.evaluate(target, true);
+    if (node) await page.touchscreen.tap(node.x, node.y);
+    await page.waitForFunction(heading, null, { timeout: 5000 }).catch(() => {});
+    check('legend', 'tap through the collapsed preview selects a node', node && await page.evaluate(heading) === node.label
+      && await page.locator('#dl-legend').evaluate(l => getComputedStyle(l).pointerEvents === 'none'), node);
+    await button.tap();
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.waitForSelector('#dl-types', { state: 'hidden' });
+    check('legend', 'desktop restores the original column', await page.locator('#dl-legend').evaluate(l =>
+      getComputedStyle(l).flexDirection === 'column' && getComputedStyle(l).pointerEvents === 'none'
+      && !l.hasAttribute('tabindex') && l.childElementCount === 40));
+    await page.setViewportSize({ width: 390, height: 844 });
+    await button.tap();
+    await page.evaluate(() => {
+      state.datalinks.types = state.datalinks.types.slice(0, 3);
+      renderDatalinkLegend(state.datalinks);
+    });
+    check('legend', 'shorter data dismisses the open list', await page.locator('#dl-types').evaluate(b =>
+      b.hidden && b.getAttribute('aria-expanded') === 'false' && !b.nextElementSibling.hasAttribute('tabindex')));
+  } finally {
+    await context.close();
+    server.close();
+  }
 }
 
 (async () => {

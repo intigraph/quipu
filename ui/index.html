@@ -188,7 +188,21 @@ main {
   .dl-entry { width: auto; flex: 0 0 40%; min-height: 0; border-left: none; border-top: 1px solid var(--bg-elevated); }
   .dl-entry h3 { overflow-wrap: anywhere; }
   .dl-links a { padding: 10px 0; overflow-wrap: anywhere; }
-  .dl-legend { right: 12px; max-height: 25%; overflow: hidden; flex-flow: row wrap; gap: 2px 10px; }
+  .dl-legend { right: 12px; max-height: 25%; overflow: clip; flex-flow: row wrap; gap: 2px 10px; }
+  .dl-legend span { min-width: 0; overflow-wrap: anywhere; }
+  .dl-legend i { flex-shrink: 0; }
+  #dl-types {
+    position: absolute; z-index: 3; top: 12px; left: 12px; min-height: 44px;
+    padding: 0 14px; background: var(--bg-elevated); color: var(--text);
+    border: 1px solid var(--text-muted); border-radius: 6px; cursor: pointer;
+  }
+  #dl-types:not([hidden]) + .dl-legend { top: 62px; max-height: max(0px, calc(25% - 50px)); }
+  #dl-types[aria-expanded="true"] + .dl-legend {
+    bottom: 12px; max-height: none; overflow: auto; overscroll-behavior: contain;
+    pointer-events: auto; background: var(--bg-surface); padding: 12px;
+    flex-flow: column nowrap; gap: 8px; font-size: 14px;
+  }
+  #dl-types[aria-expanded="true"] + .dl-legend span { flex-shrink: 0; }
   .dl-hint { right: 12px; }
 }
 
@@ -1128,7 +1142,8 @@ pre.json-result {
   <section id="datalinks" class="view">
     <div class="dl-stage" id="dl-stage">
       <div class="dl-hint">drag rotate · shift-drag height · wheel zoom · click select · [ ] prev/next prerequisite</div>
-      <div class="dl-legend" id="dl-legend"></div>
+      <button id="dl-types" type="button" hidden aria-expanded="false" aria-controls="dl-legend"></button>
+      <div class="dl-legend" id="dl-legend" role="region" aria-label="Graph types"></div>
       <div class="dl-empty" id="dl-empty"><span class="spinner"></span><p>Loading lattice…</p></div>
     </div>
     <div class="dl-entry" id="dl-entry">
@@ -1537,6 +1552,7 @@ async function loadDatalinks() {
     });
     state.datalinks = dl;
     dl.setData(payload);
+    setupLegendToggle(stage);
     empty.style.display = 'none';
     renderDatalinkLegend(dl);
     loadDatalinkEnrichment(dl);
@@ -1591,6 +1607,45 @@ async function loadDatalinkEnrichment(dl) {
     dl.setEnrichment(byIri);
     renderDatalinkLegend(dl);
   } catch { /* enrichment is optional — a non-SMAC store simply has none */ }
+}
+
+function setupLegendToggle(stage) {
+  const button = document.getElementById('dl-types');
+  const legend = document.getElementById('dl-legend');
+  const expanded = () => button.getAttribute('aria-expanded') === 'true';
+
+  function toggle(open) {
+    button.setAttribute('aria-expanded', String(open));
+    legend.scrollTop = 0;
+    if (open) legend.tabIndex = 0;
+    else legend.removeAttribute('tabindex');
+    (open ? legend : button).focus({ preventScroll: true });
+  }
+  button.addEventListener('click', () => toggle(!expanded()));
+  stage.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && expanded()) toggle(false);
+  });
+
+  function update() {
+    // Measure the wrapped rows with the full preview space, even while open.
+    const wasOpen = expanded();
+    const scroll = legend.scrollTop;
+    button.setAttribute('aria-expanded', 'false');
+    button.hidden = true;
+    const overflow = matchMedia('(max-width: 767.98px)').matches
+      && legend.scrollHeight > legend.clientHeight;
+    button.hidden = !overflow;
+    button.textContent = `All ${legend.childElementCount} types`;
+    if (overflow && wasOpen) {
+      button.setAttribute('aria-expanded', 'true');
+      legend.scrollTop = scroll;
+    } else {
+      legend.removeAttribute('tabindex');
+    }
+  }
+  new ResizeObserver(update).observe(stage);
+  new MutationObserver(update).observe(legend, { childList: true });
+  document.fonts.ready.then(update);
 }
 
 function renderDatalinkLegend(dl) {

@@ -236,6 +236,9 @@ Explorer passes two options; the published demo passes neither.
 
 Below 768px the Explorer puts the entry panel under the graph. Its height is
 fixed at 40% of the view, so selecting a node never resizes the canvas.
+If the legend exceeds a quarter of the graph height, **All N types** opens
+a scrollable list of type names and counts. Press Escape or use the same
+button to close it. Taps pass through the collapsed preview to the graph.
 
 ## The published demo
 
