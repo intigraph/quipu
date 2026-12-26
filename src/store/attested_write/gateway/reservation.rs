@@ -25,10 +25,12 @@ const TABLE: &str = "CREATE TABLE IF NOT EXISTS attest_gateway_uses (
 /// used the grant up. Rebuild it under the new key with every row unchanged.
 /// Names and columns stay the same: the version before opens and uses the
 /// changed table, and the unique index still stops a second commit there.
+/// Layers are already attached here, so the key is asked for in `main`: without
+/// the name SQLite answers from an old layer when `main` has no table yet.
 pub(in crate::store::attested_write) fn migrate(conn: &rusqlite::Connection) -> Result<()> {
     let keyed_by_grant = || -> rusqlite::Result<bool> {
         conn.query_row(
-            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('attest_gateway_uses')
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('attest_gateway_uses','main')
              WHERE name='grant_id' AND pk>0)",
             [],
             |r| r.get(0),

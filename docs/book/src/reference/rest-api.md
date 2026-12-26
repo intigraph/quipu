@@ -2093,6 +2093,14 @@ the limit clears by itself. A removed challenge is refused as
 `unknown challenge`. A challenge issued through a gateway grant cannot be
 committed with the operator credential.
 
+The limit is shared by everybody who can reach the gateway. Somebody who keeps
+asking can hold all 16 places, one request about every 19 seconds, and so delay
+the signature for as long as they continue. They cannot sign, change or use up
+the question, and a challenge that is already on a screen stays valid. When they
+stop, a place is free within 300 seconds. Quipu does not tell senders apart, so
+limit challenge requests per sender in the gateway deployment, below 16 in 300
+seconds.
+
 Stores from versions that spent the grant on its first challenge are changed
 once, when a writer opens them. `attest_gateway_uses` is then keyed by nonce,
 with a unique index that admits one committed row per grant revision. Names,

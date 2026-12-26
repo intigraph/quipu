@@ -16,11 +16,16 @@ const OLD_TABLE: &str = "CREATE TEMP TABLE keep AS SELECT * FROM attest_gateway_
     INSERT INTO attest_gateway_uses SELECT * FROM keep;
     DROP TABLE keep;";
 
-fn ask(store: &mut Store, proposal: &Proposal) -> Result<Challenge> {
+pub(super) fn ask(store: &mut Store, proposal: &Proposal) -> Result<Challenge> {
     with_identity(Some(identity()), || store.attest_challenge(proposal))
 }
 
-fn commit(store: &mut Store, auth: &Authenticator, c: &Challenge, count: u32) -> Result<Receipt> {
+pub(super) fn commit(
+    store: &mut Store,
+    auth: &Authenticator,
+    c: &Challenge,
+    count: u32,
+) -> Result<Receipt> {
     let signed = sign(auth, c, count);
     with_identity(Some(identity()), || {
         store.attest_commit(&c.nonce, &signed.as_assertion())
@@ -28,7 +33,7 @@ fn commit(store: &mut Store, auth: &Authenticator, c: &Challenge, count: u32) ->
 }
 
 /// Let the challenge's own life time pass, as the stored bytes see it.
-fn expire(store: &Store, challenge: &Challenge) {
+pub(super) fn expire(store: &Store, challenge: &Challenge) {
     let mut old = challenge.clone();
     old.expires_at = now().unwrap() - 1;
     let changed = store
@@ -41,11 +46,11 @@ fn expire(store: &Store, challenge: &Challenge) {
     assert_eq!(changed, 1);
 }
 
-fn count(store: &Store, sql: &str) -> i64 {
+pub(super) fn count(store: &Store, sql: &str) -> i64 {
     store.conn.query_row(sql, [], |r| r.get(0)).unwrap()
 }
 
-fn receipts(store: &Store) -> i64 {
+pub(super) fn receipts(store: &Store) -> i64 {
     count(store, "SELECT COUNT(*) FROM attest_receipts")
 }
 
@@ -257,6 +262,69 @@ fn gateway_old_store_opens_and_keeps_its_meaning() {
     commit(&mut store, &auth, &reserved, 2).unwrap();
     refused(ask(&mut store, &other[1]), "already signed");
     assert_eq!(receipts(&store), 2);
+}
+
+/// Layers are attached before the store's own tables are migrated. The old key
+/// of a layer must not be read as this store's: the layer stays as it is, and
+/// the store gets the new table, whether it had none or an old one.
+#[test]
+fn gateway_store_with_an_attached_old_layer_opens() {
+    const LAYER: &str = "https://example.org/graph/layer";
+    let keyed_by_grant = |store: &Store, schema: &str| {
+        count(
+            store,
+            &format!(
+                "SELECT COUNT(*) FROM pragma_table_info('attest_gateway_uses','{schema}')
+                 WHERE name='grant_id' AND pk>0"
+            ),
+        ) == 1
+    };
+    for fresh in [true, false] {
+        let auth = Authenticator::es256();
+        let root = tempfile::tempdir().unwrap();
+        let (source, layer) = (root.path().join("source.db"), root.path().join("layer.db"));
+        let mut old = Store::open(source.to_str().unwrap()).unwrap();
+        set(&mut old, LAYER, ITEM, STATUS, None, Value::Str("x".into()));
+        drop(old);
+        crate::store::respace::respace_file(&source, &layer, 7).unwrap();
+        let raw = rusqlite::Connection::open(&layer).unwrap();
+        raw.execute_batch(OLD_TABLE).unwrap();
+        raw.execute(
+            "INSERT INTO attest_gateway_uses VALUES('layer',1,'n',0)",
+            [],
+        )
+        .unwrap();
+        drop(raw);
+        if !fresh {
+            let store = file_store(&root);
+            store.conn.execute_batch(OLD_TABLE).unwrap();
+            assert!(keyed_by_grant(&store, "main"));
+        }
+
+        let mut store = Store::open_with_attachments(
+            root.path().join("store.db").to_str().unwrap(),
+            &[crate::store::attach::Attachment::read_only(
+                "layer",
+                layer.to_str().unwrap(),
+            )],
+        )
+        .unwrap();
+        store.set_base_ns(DEFAULT_BASE_NS.to_string());
+        assert!(!keyed_by_grant(&store, "main"), "fresh={fresh}");
+        assert!(keyed_by_grant(&store, "layer"), "fresh={fresh}");
+        let rows = |schema: &str| format!("SELECT COUNT(*) FROM {schema}.attest_gateway_uses");
+        assert_eq!(count(&store, &rows("main")), 0);
+        assert_eq!(count(&store, &rows("layer")), 1);
+
+        // The store's own table is the one that is used.
+        let (mut store, _, proposals) = pattern_fixture_in(store, &auth);
+        ask(&mut store, &proposals[0]).unwrap();
+        let again = ask(&mut store, &proposals[0]).unwrap();
+        commit(&mut store, &auth, &again, 1).unwrap();
+        refused(ask(&mut store, &proposals[0]), "already signed");
+        assert_eq!(count(&store, &rows("main")), 2);
+        assert_eq!(count(&store, &rows("layer")), 1);
+    }
 }
 
 /// The version before opens the changed store: the table and column names are
