@@ -40,7 +40,8 @@ pub fn tool_resolve_entity(store: &Store, input: &JsonValue) -> Result<JsonValue
         .and_then(serde_json::Value::as_f64)
         .unwrap_or(cfg.threshold);
 
-    let result = crate::resolution::resolve_entity(store, name, &properties, threshold, top_k)?;
+    crate::moved_graphs::refuse_require_complete(store, input)?;
+    let result = crate::resolution::resolve_probe(store, name, &properties, threshold, top_k)?;
 
     use crate::resolution::observation::{Event, record};
     record(Event::Serialize);
@@ -60,10 +61,13 @@ pub fn tool_resolve_entity(store: &Store, input: &JsonValue) -> Result<JsonValue
     // does not search attached layers, so an empty candidate list can mean "no
     // duplicates" or "the layer your duplicate is in was never searched". The
     // caller cannot tell those apart without being told which one it got.
-    Ok(serde_json::json!({
+    let mut response = serde_json::json!({
         "has_matches": result.has_matches,
         "candidates": candidates,
         "count": candidates.len(),
         "vector_scope": result.vector_scope
-    }))
+    });
+    // The same distinction for a graph that moved to its own file.
+    crate::moved_graphs::note_all(store, &mut response);
+    Ok(response)
 }

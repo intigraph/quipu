@@ -700,6 +700,10 @@ pub fn tool_export(store: &Store, input: &JsonValue) -> Result<JsonValue> {
             "export accepts only one of graph, group_id, or construct".into(),
         ));
     }
+    crate::moved_graphs::unmoved(store, graph)?;
+    if let Some(query) = construct {
+        crate::moved_graphs::refuse_query(store, query)?;
+    }
     let (bytes, triples) = match (group, construct) {
         (Some(group_id), None) => crate::export_rdf_group(store, format, group_id)?,
         (None, Some(query)) => crate::export_rdf_construct(store, format, query)?,

@@ -22,6 +22,29 @@ fn fail(why: impl std::fmt::Display) -> ! {
     std::process::exit(1)
 }
 
+/// Tell the central store which graphs it holds only as a frozen copy, so its
+/// searches leave them out and say so. Runs after the search policy is applied
+/// and before any reader copies it. Returns the catalog for [`start`], so one
+/// startup never decides from two versions of the file. Changes nothing unless
+/// the table is enabled.
+pub(crate) fn note_moved(
+    store: &mut quipu::Store,
+    config: &quipu::QuipuConfig,
+    admitted: Option<quipu::graph_catalog::GraphSetCatalog>,
+) -> Option<quipu::graph_catalog::GraphSetCatalog> {
+    let sets = config.graph_sets.as_ref().filter(|s| s.enabled)?;
+    let catalog = match admitted {
+        Some(catalog) => catalog,
+        // `start` reports the refusal of a build that cannot admit owners.
+        None if !cfg!(all(unix, feature = "ownership-witness-s3")) => return None,
+        None => sets
+            .preflight(config.ingest_pilot.as_ref())
+            .unwrap_or_else(|e| fail(e)),
+    };
+    store.set_moved_graphs(catalog.routed_members().map(Into::into).collect());
+    Some(catalog)
+}
+
 /// Run before any route is mounted. Returns only when the table is inert or
 /// every routed owner was admitted, with the `/graph-sets/query` routes when
 /// reads are configured. The caller merges them BEFORE `protected_app`, so
@@ -191,3 +214,7 @@ fn configure(store: &mut quipu::Store, config: &quipu::QuipuConfig) {
     store.shacl_config_mut().clone_from(&config.shacl);
     crate::base::apply_governance(store, config);
 }
+
+#[cfg(all(test, unix, feature = "ownership-witness-s3"))]
+#[path = "search_moved_tests.rs"]
+mod moved_tests;

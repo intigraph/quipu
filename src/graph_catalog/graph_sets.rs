@@ -157,6 +157,15 @@ impl GraphSetCatalog {
             .any(|owner| owner != crate::schema::ROOT_GRAPH_IRI)
     }
 
+    /// Every logical graph that lives in a routed owner file, never a read
+    /// grant. The legacy file holds at most a frozen copy of these.
+    pub fn routed_members(&self) -> impl Iterator<Item = &str> {
+        self.members
+            .iter()
+            .filter(|(_, owner)| *owner != crate::schema::ROOT_GRAPH_IRI)
+            .map(|(graph, _)| graph.as_str())
+    }
+
     /// Complete configured membership of a physical owner, never a read grant.
     pub fn owner_graphs(&self, graph: &str) -> Result<Vec<&str>> {
         let owner = self

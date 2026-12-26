@@ -247,6 +247,17 @@ impl LabelIndex {
     }
 
     pub(super) fn candidates(&self, name: &str, threshold: f64) -> Result<Vec<Candidate>> {
+        self.candidates_where(name, threshold, |_| Ok(true))
+    }
+
+    /// [`Self::candidates`] whose label `keep` accepts. Only a label that
+    /// already reached the threshold is asked about.
+    pub(super) fn candidates_where(
+        &self,
+        name: &str,
+        threshold: f64,
+        mut keep: impl FnMut(&LabelEntry) -> Result<bool>,
+    ) -> Result<Vec<Candidate>> {
         let _phase = crate::episode_profile::phase(crate::episode_profile::Phase::NearDuplicate);
         let name_lower = name.to_lowercase();
         let name_profile = LabelProfile::of(&name_lower);
@@ -259,6 +270,9 @@ impl LabelIndex {
 
             // Exact match (case-insensitive).
             if name_lower == *label_lower {
+                if !keep(entry)? {
+                    continue;
+                }
                 candidates.push(Candidate::Name {
                     entity_id: *entity_id,
                     score: 1.0,
@@ -303,7 +317,7 @@ impl LabelIndex {
             let Some(jw) = matcher.score(label_lower, threshold) else {
                 continue;
             };
-            if jw >= threshold {
+            if jw >= threshold && keep(entry)? {
                 candidates.push(Candidate::Name {
                     entity_id: *entity_id,
                     score: jw,

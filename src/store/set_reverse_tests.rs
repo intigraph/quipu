@@ -567,6 +567,66 @@ fn missing_or_empty_admission_journal_is_never_created_or_initialized() {
     }
 }
 
+/// A planned reverse takes the graphs off the moved list, so the central
+/// search finds them again, with what their owner added meanwhile.
+#[test]
+fn a_reversed_set_is_searchable_again() {
+    use crate::graph_catalog::GraphSetCatalog;
+    let mut lab = Lab::new();
+    let owner = lab.owner.as_mut().unwrap();
+    let g = owner.graph_create(GRAPHS[0]).unwrap();
+    let label = Datum {
+        entity: owner.intern("urn:after").unwrap(),
+        attribute: owner
+            .intern("http://www.w3.org/2000/01/rdf-schema#label")
+            .unwrap(),
+        value: Value::Str("Compass after".into()),
+        valid_from: AT.into(),
+        valid_to: None,
+        op: Op::Assert,
+    };
+    owner
+        .transact_to_graph(&[label], AT, None, Some("producer"), g)
+        .unwrap();
+    let tell = |store: &mut Store, catalog: &[u8]| {
+        let catalog = GraphSetCatalog::from_json(catalog).unwrap();
+        store.set_moved_graphs(catalog.routed_members().map(Into::into).collect());
+    };
+    let named =
+        json!({"query":"compass","mode":"keyword","graph":GRAPHS[0],"require_complete":true});
+    let wide = json!({"query":"compass","mode":"keyword"});
+    let resolve = json!({"name":"Compass after"});
+
+    lab.legacy.search_config_mut().keyword = true;
+    lab.legacy.initialize_lexical_index().unwrap();
+    while !lab.legacy.backfill_lexical_batch(100).unwrap().complete {}
+    let current = lab.current.clone();
+    tell(&mut lab.legacy, &current);
+    assert!(matches!(
+        crate::tool_search(&lab.legacy, &named),
+        Err(Error::GraphMoved { .. })
+    ));
+    assert_eq!(
+        crate::tool_search(&lab.legacy, &wide).unwrap()["complete"],
+        false
+    );
+
+    let lock = lab.lock();
+    assert!(lab.run(&lock, true).unwrap().catalog_published);
+    let published = std::fs::read(lab.dir.path().join("catalog.json")).unwrap();
+    tell(&mut lab.legacy, &published);
+    for input in [&named, &wide] {
+        let answer = crate::tool_search(&lab.legacy, input).unwrap();
+        assert_eq!(answer["results"][0]["entity"], "urn:after", "{answer}");
+        assert!(answer["search_scope"].get("moved_graphs").is_none());
+        // This fixture registers ROOT's name twice, so a wide search is partial.
+        assert_eq!(answer["complete"], *input == named, "{answer}");
+    }
+    let answer = crate::tool_resolve_entity(&lab.legacy, &resolve).unwrap();
+    assert_eq!(answer["candidates"][0]["iri"], "urn:after");
+    assert!(answer.get("search_scope").is_none());
+}
+
 /// Runs the reverse with a hook after each durable step.
 fn run_with(
     lab: &mut Lab,
