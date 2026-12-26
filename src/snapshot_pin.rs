@@ -73,12 +73,14 @@ impl SnapshotPin {
 /// Readers of an older state keep what they already hold.
 pub(crate) struct PerState<T> {
     pin: Arc<SnapshotPin>,
+    start: Option<i64>,
     newest: Mutex<Option<(i64, Arc<T>)>>,
 }
 
 impl<T> PerState<T> {
     pub(crate) fn new(pin: Arc<SnapshotPin>) -> Self {
         Self {
+            start: pin.current(),
             pin,
             newest: Mutex::new(None),
         }
@@ -98,7 +100,7 @@ impl<T> PerState<T> {
         version: i64,
         make: impl FnOnce() -> T,
     ) -> Option<Arc<T>> {
-        if !self.pin.holds_version(reader, version) {
+        if self.start != Some(version) || !self.pin.holds_version(reader, version) {
             return None;
         }
         let mut newest = acquire(&self.newest).ok()??;
