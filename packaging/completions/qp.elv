@@ -132,7 +132,7 @@ set edit:completion:arg-completer[qp] = {|@words|
             cand init 'Create a writable store in an explicit or home-allocated term space'
             cand status 'Report inactive or enforced native store ownership without adopting'
             cand adopt 'Bind an existing native store to this host and path with a fresh epoch'
-            cand restore 'Restore a SQLite snapshot to a new path and explicitly adopt it'
+            cand restore 'Restore a SQLite snapshot to a new path or recover it in place'
         }
         &'qp;store;init'= {
             cand --db 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)'
@@ -154,6 +154,7 @@ set edit:completion:arg-completer[qp] = {|@words|
         &'qp;store;restore'= {
             cand --db 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)'
             cand --independent-recovery 'Accept a non-exclusive copy of an enforced store'
+            cand --in-place 'Bind a bare snapshot on Linux with --independent-recovery and no --db'
             cand -h 'Print help'
             cand --help 'Print help'
         }

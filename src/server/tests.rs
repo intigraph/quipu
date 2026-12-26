@@ -1140,6 +1140,7 @@ pub(super) fn pooled_handle_with_provider(
         conns.push(parking_lot::FairMutex::new(r));
     }
     let handle = super::StoreHandle {
+        ownership_read_only: store.ownership_state().is_err(),
         commit_wake: super::StoreHandle::commit_wake_for(&store),
         changes_hub: std::sync::OnceLock::new(),
         scanner: None,

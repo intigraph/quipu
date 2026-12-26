@@ -360,6 +360,11 @@ async fn main() {
     );
     let relay = relay::open_configured(&store, &config);
     let mut handle = StoreHandle::serving(store, read_pool, &db_path, config.federation.clone());
+    if handle.ownership_read_only {
+        eprintln!(
+            "warning: server is READ-ONLY because store ownership could not be verified for this host and path"
+        );
+    }
     handle.query_flights = query_flights;
     handle.process_writer_lock = _writer_lock;
     handle.relay = relay.clone();

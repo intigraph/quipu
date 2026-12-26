@@ -59,7 +59,7 @@ pub(super) static SPECS: &[Spec] = &[
     spec!("store init", "", 0, 0, "space home", ""),
     spec!("store status", "", 0, 0, "", ""),
     spec!("store adopt", "", 0, 0, "", ""),
-    spec!("store restore", "<source.db>", 1, 1, "", "independent-recovery"),
+    spec!("store restore", "<source.db>", 1, 1, "", "independent-recovery in-place"),
     spec!("version", "", 0, 0, "", ""),
     spec!("install-alias", "", 0, 0, "bin-dir", "check"),
     spec!("knot", "<file.ttl>", 1, 1, "shapes graph timestamp blank-node-scope", ""),

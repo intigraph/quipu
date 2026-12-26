@@ -137,3 +137,7 @@ impl Store {
 #[cfg(all(test, unix))]
 #[path = "ownership_restore_tests.rs"]
 mod tests;
+
+#[cfg(target_os = "linux")]
+#[path = "ownership_in_place.rs"]
+mod in_place;

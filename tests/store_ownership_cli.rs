@@ -147,3 +147,51 @@ fn restoring_an_enforced_store_needs_the_recovery_flag() {
     assert_eq!(receipt["store_id"], source.store_id().unwrap());
     assert!(String::from_utf8_lossy(&accepted.stderr).contains("not exclusive"));
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn in_place_requires_consent_and_an_offline_snapshot() {
+    use std::os::unix::fs::MetadataExt;
+    let dir = tempfile::tempdir().unwrap();
+    let owner = dir.path().join("owner.db");
+    let path = dir.path().join("snapshot.db");
+    drop(quipu::Store::open(owner.to_str().unwrap()).unwrap());
+    let old = quipu::Store::adopt(owner.to_str().unwrap()).unwrap();
+    std::fs::copy(&owner, &path).unwrap();
+    let inode = path.metadata().unwrap().ino();
+    let restore = |flags: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_quipu"))
+            .args(["store", "restore", "snapshot.db", "--in-place"])
+            .args(flags)
+            .current_dir(dir.path())
+            .output()
+            .unwrap()
+    };
+    assert!(!restore(&[]).status.success());
+    assert!(
+        !restore(&["--independent-recovery", "--db", "other.db"])
+            .status
+            .success()
+    );
+    assert!(!dir.path().join("other.db").exists());
+    let reader = quipu::Store::open_read_only(path.to_str().unwrap()).unwrap();
+    let refused = restore(&["--independent-recovery"]);
+    assert!(!refused.status.success());
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("snapshot is open"));
+    assert_eq!(reader.log_epoch().unwrap(), old);
+    let id = reader.store_id().unwrap();
+    drop(reader);
+    let result = restore(&["--independent-recovery"]);
+    assert!(result.status.success(), "{result:?}");
+    let warning = String::from_utf8_lossy(&result.stderr);
+    assert!(warning.contains("snapshot file itself becomes the store"));
+    assert!(warning.contains("only untouched copy"));
+    let receipt: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(receipt["exclusive"], false);
+    assert_eq!(receipt["store_id"], id);
+    assert_ne!(receipt["log_epoch"], old);
+    assert_eq!(path.metadata().unwrap().ino(), inode);
+    let store = quipu::Store::open(path.to_str().unwrap()).unwrap();
+    store.require_ownership().unwrap();
+    assert_eq!(receipt["log_epoch"], store.log_epoch().unwrap());
+}

@@ -129,6 +129,7 @@ _arguments "${_arguments_options[@]}" : \
 _arguments "${_arguments_options[@]}" : \
 '--db=[Store file (default\: .bobbin/quipu/quipu.db; configuration may override it)]:PATH:_default' \
 '--independent-recovery[Accept a non-exclusive copy of an enforced store]' \
+'--in-place[Bind a bare snapshot on Linux with --independent-recovery and no --db]' \
 '-h[Print help]' \
 '--help[Print help]' \
 ':arg-source-db:_default' \
@@ -4060,7 +4061,7 @@ _qp__subcmd__store_commands() {
 'init:Create a writable store in an explicit or home-allocated term space' \
 'status:Report inactive or enforced native store ownership without adopting' \
 'adopt:Bind an existing native store to this host and path with a fresh epoch' \
-'restore:Restore a SQLite snapshot to a new path and explicitly adopt it' \
+'restore:Restore a SQLite snapshot to a new path or recover it in place' \
     )
     _describe -t commands 'qp store commands' commands "$@"
 }
