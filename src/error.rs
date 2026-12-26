@@ -144,6 +144,22 @@ pub enum Error {
     )]
     UnanchoredScan { limit: usize },
 
+    /// A `GROUP BY` over `GRAPH ?g` stopped before its deadline because the
+    /// graphs still to read could not fit in the time left. No rows are
+    /// returned: a partial aggregate would look like a complete one.
+    #[error(
+        "query over budget: GROUP BY read {graphs_read} of {graphs} graphs in {elapsed_ms}ms and \
+         cannot finish within {limit_ms}ms, so it stopped early with no partial result — \
+         restrict the graphs (FROM NAMED or GRAPH <iri>), bind the predicate and object, \
+         or raise [quipu.search] query_timeout_ms"
+    )]
+    GroupByOverBudget {
+        graphs_read: usize,
+        graphs: usize,
+        elapsed_ms: u128,
+        limit_ms: u128,
+    },
+
     #[error("store error: {0}")]
     Store(String),
 

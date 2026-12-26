@@ -6065,8 +6065,9 @@ and logical result count; failed responses retain the shape with an unknown
 result size. Member capture failures, changed publication bindings and exhausted
 composition admission return HTTP 503 with `outcome: "incomplete-read"`.
 Evaluation, response-size and view refusals retain the ordinary query error
-status (400, or 403 for policy denial); expired deadlines return 408 and query
-complexity limits return 422.
+status (400, or 403 for policy denial); expired deadlines return 408. Query
+complexity limits and a `GROUP BY` that stops early because it cannot finish in
+time return 422.
 
 When configured, `POST /graph-sets/query` checks the query's `GRAPH`, dataset
 and `SERVICE` scopes against the authorized selection before physical owner
