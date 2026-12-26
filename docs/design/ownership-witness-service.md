@@ -34,8 +34,11 @@ else gets 405, and a `PUT` without `If-None-Match: *` gets 400.
 Every answer after the signature check, the 503 too, carries the current *opening* and the
 *height* of the witness: its identity, the newest record number and the running digest up to that
 number. Every request carries, inside its signature, the height that this host
-[remembers](#what-each-host-remembers), and the opening that it is meant for. Only *ask* is meant for
+[remembers](#what-each-host-remembers) or "nothing remembered", and the opening that it is meant for. Only *ask* is meant for
 no opening: it carries the one-time number instead.
+
+A host with missing or damaged memory can only ask and show "nothing remembered".
+It ignores every answer, even with a valid permit. The last column assumes intact memory.
 
 **The order of the checks is fixed:**
 
@@ -45,7 +48,7 @@ no opening: it carries the one-time number instead.
 | 2 | The remembered height contradicts the database | 503 `history-lost`; from now on for everyone | Loss. The permit does not help, a human is paged |
 | 3 | The service refuses after a loss | 503 `history-lost`, for *ask* and *show* too | Loss, as in 2 |
 | 4 | *Ask* | 200 with the opening and the number, while waiting and while serving | [This is the current opening](#which-opening-is-the-current-one), if the number is still open |
-| 5 | *Show* | For the current opening 204, and it counts once. For another opening, or with nothing remembered: 503, not counted | 204: my memory is known. It does **not** say that the service serves |
+| 5 | *Show* | For the current opening with a remembered height, 204. It counts once. For another opening, or with nothing remembered: 503, not counted | 204: my memory is known. It does **not** say that the service serves |
 | 6 | The service waits, for hosts or for a human | 503 `waiting`, nothing done | Away. A valid permit of this boot counts |
 | 7 | The request is meant for another opening | 503 with the current opening, nothing done | Ask, show, then repeat |
 | 8 | Everything else | As in the table above | |
@@ -60,11 +63,13 @@ too, have no effect until then. A start with the hosts A and B, opening 2, both 
 | A shows for opening 1 | 503 | |
 | A shows for opening 2 | 204 | A |
 | A creates or reads for opening 2 | 503 `waiting` | A |
-| B shows for opening 2, nothing remembered | 503 | A |
 | B asks, then shows for opening 2 | 200, 204 | A, B: the service now serves |
 | A creates for opening 2 | 200 | |
 
-The host also checks for itself, before it looks at the status: another identity, a lower
+If B has lost its file instead, every *ask* gets 200 and every *show* gets 503.
+Only A counts. A create still gets 503, even after B restarts.
+
+A host with intact memory also checks for itself, before it looks at the status: another identity, a lower
 number, or the same number with another digest means loss, **even on a 503**. Only then does it
 ask whether the witness is away. A 502 or 503 from the proxy carries no height; no connection and
 a timeout do not either. Those are ordinary outages. Today's client reports a 403 and a 503 as
@@ -108,8 +113,26 @@ that lies in its own database, in the same transaction:
 - for each member, that reservation is the newest record of its chain, and the generation in it follows
   the active one.
 
-Any difference: 422, nothing stored, and an `Abandon` can still win the key. The service does not
-verify the human signature. It knows no approvers, and every reader verifies it.
+For any difference in these comparisons the service returns 422 and stores nothing.
+An `Abandon` can still win the key in those cases.
+
+The comparisons miss a bad human signature when every reference is right. Quipu checks
+the signature before sending. A faulty client with a host key or someone with a stolen
+host key can still submit such a record. Without its own signature check the service
+stores the `Recover`. Readers reject it. Every `Abandon` then gets 412. Recovery of this
+set is locked for good. Each store needs a new store ID and a new enrollment.
+
+### Open before PR 2
+
+Choose before building PR 2. I recommend (a). The choice is still open.
+
+- (a) Before inserting `Recover`, the service checks the human signature on the
+  `recover` decision in the anchor reservation. The [plan](enrolled-store-recovery.md#what-the-decision-is-bound-to)
+  in that reservation gives the digest of `approvers_file`. The service needs the file
+  separately. It checks the digest before using the named human's Ed25519 key.
+  If it cannot verify the decision, it returns 422 and leaves the key free.
+- (b) Leave the check to Quipu and the readers. Accept the permanent lockout and
+  enroll each store under a new ID if it happens.
 
 **No update, no delete.** Three triggers, not two. With triggers on `UPDATE` and `DELETE` alone,
 `INSERT OR REPLACE` still replaced a record without an error (tested), because SQLite does not
@@ -152,10 +175,17 @@ No answer shows a record that the file does not cover.
 ### What each host remembers
 
 A copy of the **whole machine** brings database and number file back together, and they agree. Only
-somebody else can notice. So each Quipu host stores the newest height that it was shown,
-durably and **before it acts on the answer**. In the same file it stores the opening for which it
-last showed its memory. The file lies next to the journal and is in no backup. All processes of a
-host use it under one lock. A host without it says "nothing remembered".
+somebody else can notice. Only enrollment creates a host's memory file, when adding the
+host to the first list or to a changed list. An ordinary start, an *ask* and an answer
+never create it. The file lies next to the journal and is in no backup. All processes of
+a host use it under one lock.
+
+With an intact file the host stores the newest height it was shown, durably and
+**before it acts on the answer**. It also stores the opening for which it last showed its memory.
+
+With a missing or damaged file the host says "nothing remembered". It saves no height
+or opening from any answer and never acts. This holds across host restarts. The host
+never counts, even for a human `open`. Treat it as lost or enroll it anew.
 
 The service keeps the running digest of every record. So it can compare a remembered height with its own
 history at that number, also when it has gone on since. A higher number or another digest is a loss.
@@ -171,9 +201,9 @@ An ordinary request does not prove that. It may have been signed before the host
 and arrive later. So each wait is an **opening** with a random ID that is never used again:
 
 1. The service starts an opening and writes it to the number file. Every answer names it.
-2. A host [asks for the current opening](#which-opening-is-the-current-one). Under its lock it reads
+2. A host with intact memory [asks for the current opening](#which-opening-is-the-current-one). Under its lock it reads
    its durable memory, stores the opening ID beside it, and signs both together. That is a *show*.
-3. Only a show for the **current** opening counts. An older one never counts, but a contradiction
+3. Only a show with a remembered height for the **current** opening counts. An older one never counts, but a contradiction
    in it still proves a loss.
 4. When every host has been counted, the service writes "completed" to the number file, then the
    marker in `/run`, and serves.
@@ -188,7 +218,7 @@ The IDs are random and have no order. A host that has stored opening B cannot se
 with opening A that A is older. So **an ordinary answer never changes the stored opening**, neither a
 503 nor a success. If it names another one, that is only a reason to ask:
 
-1. Under its lock, the host writes a new random number durably into its file, and then sends it with
+1. Under its lock, a host with intact memory writes a new random number durably into its file, and then sends it with
    the question. There is one open question for each host, not for each process. A new number replaces the
    old one.
 2. The service repeats the number in its answer.
@@ -215,21 +245,21 @@ memory when it does. If a show was lost, the host reads its memory again and sen
 A process that finds an open question waits for its answer first, up to the timeout of a request.
 Only then does it ask a new one. So several processes do not cancel each other all the time.
 
-| Found at start | State |
+| Found at service start | State |
 | --- | --- |
 | A recorded loss | **Refuse**, after every restart |
 | The marker in `/run` names the opening that the number file calls completed, and the file agrees | **Serve**, same opening |
 | Anything else, also a restart of the program in the middle of a wait, and the file agrees or is exactly one record behind | **Wait** with a new opening; nothing that was counted before stays |
 | Database behind the file, empty or different | **Refuse** as lost |
-| Number file missing or damaged | **Wait for a [human](#when-a-human-must-decide)**. A new file is written with this state, so a restart does not turn it into an ordinary wait |
+| Number file missing or damaged | **Wait for a [human](#when-a-human-must-decide)**. Only the service number file is rewritten. A restart still waits for a human |
 
 | While it runs | State |
 | --- | --- |
 | Every host that the list asks for was counted, none contradicts | **Serve**, by itself. If it waits for a human: go on waiting until `open` |
 | A contradiction, at any time, also while serving | **Refuse** as lost. The loss is written to the number file before the answer |
-| A host says "nothing remembered" | It is **not counted**. The service goes on waiting |
+| A required host starts or restarts with missing or damaged memory | It shows "nothing remembered" every time. It **never counts**. Neither wait can end |
 
-After a power cut this needs no hand: a host whose witness is away asks every 10 seconds, and
+With intact files after a power cut this needs no hand: a host whose witness is away asks every 10 seconds, and
 shows its memory when the opening is a new one. One record more than the file is the crash between
 commit and number file; nobody was told about it, and the service completes the file.
 
@@ -320,14 +350,14 @@ quipu-witness open --decision decision.json --execute
 It is a dry run without `--execute`. The decision is signed by a named human and is valid once. It
 binds the identity, the current opening, the height of the database, and the list of hosts with the
 height that each one showed for this opening. The command compares each of these with the digest at
-that number, and records the opening in
-the history.
+that number, and records the opening in the history. A human cannot supply a missing
+height. If any host says "nothing remembered", `open` refuses even after repeated shows.
 
 | Situation | Can it be opened? |
 | --- | --- |
 | Number file missing or damaged, every host has shown its memory, none contradicts | Yes |
 | The file, or any host, knows a higher number or another digest | **Never.** Lower numbers from other hosts change nothing |
-| One host cannot be asked, or remembers nothing | **No.** It counts as lost |
+| One host cannot be asked, or its memory file is missing or damaged | **No.** It counts as lost |
 
 **Lost means:** a new witness with a new identity. Each store then gets a **new store ID** and a new
 enrollment, as in the [recovery design](enrolled-store-recovery.md#b-the-witness-decides).
@@ -355,17 +385,17 @@ enrollment, as in the [recovery design](enrolled-store-recovery.md#b-the-witness
 | Upgrade | Stop, replace, start. No schema change in this version |
 | Metrics | Up, waiting or refusing with the reason, hosts still missing in this opening, a change without `done`, clock trusted, newest number, refused creates by reason, age of the last good backup |
 
-**When it is away:** a running owner goes on; a restart in the same boot goes on with its permit;
+**When it is away, with intact host memory:** a running owner goes on; a restart in the same boot goes on with its permit;
 a restart after a new boot is read-only. Recovery and handover wait.
 
 ## Steps
 
 | PR | Content | Proof against the real program over HTTP |
 | --- | --- | --- |
-| 1 | Create, read, list, keys, triggers, number file, remembered heights, list of hosts, waiting and refusing, metrics | 40 races with two clients and with eight: one winner, first bytes stay. `kill -9` after an answer, 100 times: every answered record is there. Older, empty or missing files: 503. **Whole state put back to an older copy, two clients with their own memories, the behind one first: no create is accepted; the other one then shows the loss.** The same with a show and a request that were signed before the boot and arrive late: not counted. **Program stopped in the middle of a wait, and again after a contradiction: it never serves.** Same number with another record: loss. **A start from waiting to serving, as in the table: ask 200, old show 503 and not counted, current show 204, every other request 503 until all hosts have shown. The same while it waits for a human: it serves only after `open`.** Foreign prefix and revoked key: 403, also while refusing, and a height sent with them changes nothing. `Recover`: 422 |
-| 2 | Clock and `Recover`; after the record types exist in the shared decoder | Expiry between arrival and transaction, slow body, **pause between check and insert**, clock not synchronised, clock set back: nothing stored. The same record again after the expiry: 412. Member missing, twice, foreign, with another digest, operation or generation, or with a link to another anchor: 422, and an `Abandon` still wins the key |
+| 1 | Create, read, list, keys, triggers, number file, remembered heights, list of hosts, waiting and refusing, metrics | 40 races with two clients and with eight: one winner, first bytes stay. `kill -9` after an answer, 100 times: every answered record is there. Older, empty or missing files: 503. **Whole state put back to an older copy, two clients with their own memories, the behind one first: no create is accepted; the other one then shows the loss.** The same with a show and a request that were signed before the boot and arrive late: not counted. **Program stopped in the middle of a wait, and again after a contradiction: it never serves.** Same number with another record: loss. **A start from waiting to serving, as in the table: ask 200, old show 503 and not counted, current show 204, every other request 503 until all hosts have shown. The same while it waits for a human: it serves only after `open`.** One required host repeatedly asks and shows "nothing remembered" across a host restart. Each show gets 503, the count stays short and the service never serves. Foreign prefix and revoked key: 403, also while refusing, and a height sent with them changes nothing. `Recover`: 422 |
+| 2 | Clock and `Recover`; after the record types exist in the shared decoder | Expiry between arrival and transaction, slow body, **pause between check and insert**, clock not synchronised, clock set back: nothing stored. The same record again after the expiry: 412. Member missing, twice, foreign, with another digest, operation or generation, or with a link to another anchor: 422, and an `Abandon` still wins the key. All references right, human signature wrong: with (a), 422 and an `Abandon` still wins the key. With (b), readers refuse the stored decision and `Abandon` gets 412 |
 | 3 | `open`, change of the list, backup, operator page | Whole state put back to before and into each step of a change, for {A} to {A, B} to {B}, for {A} to {B}, and for two replacements in a row: never a create. The leaving host is away: no `done`. A removed host with its old key: 403. A higher number in the file or at any host, another digest, one host not named: refused. A decision used twice: refused |
-| 4 | Client: pin the identity, show its memory, remember before acting, drop answers of another opening, read the answer in the fixed order | An answer with a new record is held back, the host shows, the answer is released: not acted on. Two processes of one host, one lock: after B was shown, one gets the old 503 with A, the other the late answer to an older question with A, then both get an old success for A. The stored opening stays B, and nobody acts. 503 with another identity or lower height and a valid permit: no writes. 403 and a valid permit: no writes. **No connection, or a 503 that fits, with a valid permit of this boot: writes.** Crash between answer and memory: nothing was acted on |
+| 4 | Client: pin the identity, show its memory, remember before acting, drop answers of another opening, read the answer in the fixed order | An answer with a new record is held back, the host shows, the answer is released: not acted on. Two processes of one host, one lock: after B was shown, one gets the old 503 with A, the other the late answer to an older question with A, then both get an old success for A. The stored opening stays B, and nobody acts. 503 with another identity or lower height and a valid permit: no writes. 403 and a valid permit: no writes. **No connection, or a 503 that fits, with a valid permit of this boot: writes.** Crash between answer and memory: nothing was acted on. Remove the file before a new opening. Ask and show several times, restart the host and repeat. No height or opening saved, no action even with a permit, never counted, `open` refused, service never serves. Repeat with a damaged file |
 
 Each rule gets one test that fails without it. PR 1, 3 and 4 come before a store is enrolled in
 production. PR 2 is needed before a recovery on another host.
