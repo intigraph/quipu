@@ -325,6 +325,29 @@ fn census(graphs: usize, other: usize, hits: usize) -> Store {
 }
 
 #[test]
+fn grouped_rows_share_one_budget_across_in_lookups() {
+    let mut store = census(4, 0, 1);
+    let outside = "SELECT ?g (COUNT(?s) AS ?n) WHERE { GRAPH ?g { ?s a ?t } \
+                   FILTER(?t IN (e:Handoff, e:Directive)) } GROUP BY ?g";
+    for placement in [outside, CENSUS] {
+        let text = format!("{PREFIX}{placement}");
+        store.search_config_mut().max_join_rows = 6;
+        assert!(matches!(
+            query(&store, &text),
+            Err(crate::Error::QueryComplexity { limit: 6 })
+        ));
+        for limit in [8, 0] {
+            store.search_config_mut().max_join_rows = limit;
+            let result = query(&store, &text).unwrap();
+            assert_eq!(result.rows().len(), 4);
+            for row in result.rows() {
+                assert_eq!(row["n"], crate::Value::Int(2));
+            }
+        }
+    }
+}
+
+#[test]
 fn unrelated_types_and_other_graphs_are_not_read() {
     let store = census(30, 100, 2);
     let (steps, rows, _) = cost(&store, CENSUS);

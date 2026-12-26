@@ -65,7 +65,12 @@ pub(super) fn try_eval(
     let mut rows = Vec::new();
     for bound in &starts {
         // The variable is bound now, so this cannot choose the same IN again.
-        rows.append(&mut eval_pattern_seeded(store, filter, ctx, bound)?.0);
+        let (mut batch, _) = eval_pattern_seeded(store, filter, ctx, bound)?;
+        // Each seeded GRAPH loop sees only its own share of the aggregate input.
+        if ctx.grouped {
+            super::pattern_util::check_eval_budget(ctx, 0, rows.len() + batch.len())?;
+        }
+        rows.append(&mut batch);
     }
     super::profile::choice("filter_in_lookups", starts.len(), Some(rows.len()));
     Ok(Some((rows, seed_safe_vars(inner))))
