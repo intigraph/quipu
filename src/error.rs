@@ -2,6 +2,13 @@ use thiserror::Error;
 
 pub mod capture_contention;
 
+/// How to narrow a text scan. One wording for the query that timed out and the
+/// one refused before it ran.
+pub(crate) const NARROW_TEXT_SCAN: &str = "narrow the query \
+     (exact-IRI or rdfs:label lookups, not FILTER(CONTAINS(...)) over unbound patterns). \
+     For exploratory text discovery use quipu_search instead; search is not an authoritative \
+     exact-ID, owner-plate, named-graph or absence check.";
+
 /// All errors produced by Quipu.
 #[derive(Debug, Error)]
 pub enum Error {
@@ -77,11 +84,9 @@ pub enum Error {
     CannotVerify(String),
 
     #[error(
-        "query timeout: exceeded {limit_ms}ms (ran {elapsed_ms}ms) — narrow the query \
-         (exact-IRI or rdfs:label lookups, not FILTER(CONTAINS(...)) over unbound patterns). \
-         For exploratory text discovery use quipu_search instead; search is not an authoritative \
-         exact-ID, owner-plate, named-graph or absence check. Otherwise narrow the authoritative \
-         query or explicitly raise [quipu.search] query_timeout_ms"
+        "query timeout: exceeded {limit_ms}ms (ran {elapsed_ms}ms) — {advice} \
+         Otherwise narrow the authoritative query or explicitly raise [quipu.search] query_timeout_ms",
+        advice = NARROW_TEXT_SCAN
     )]
     QueryTimeout { elapsed_ms: u128, limit_ms: u128 },
 

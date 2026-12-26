@@ -1,0 +1,19 @@
+/* Second palette, "daylight". Load it after theme.css. It changes token values
+   only, so any part that needs more than this file to look right is a bug. */
+:root{
+  color-scheme:light;
+  --c-field:#f6f0e1;
+  --c-panel:#fffaf0;
+  --c-cord:#14283a;
+  --c-dim:#4c5b68;
+  --c-live:#0b6257;
+  --c-ask:#7d4e00;
+  --c-fail:#a32c20;
+  --c-quiet:#4c5d49;
+  --c-hatch:#e4dcc8;
+  --c-chart-1:#2063b0;
+  --c-chart-2:#2d9570;
+  --c-chart-3:#7e3179;
+  --c-chart-4:#af73c9;
+  --c-chart-5:#e06623;
+}

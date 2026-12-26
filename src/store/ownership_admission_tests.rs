@@ -621,6 +621,9 @@ fn enrolled_handle_takes_the_native_writer_lease() {
 #[path = "ownership_admission_owner_tests.rs"]
 mod graph_owner_startup;
 
+#[path = "ownership_admission_reader_tests.rs"]
+mod pool_reader;
+
 /// The keyword-index DDL that the `cc1416eb` startup ran in autocommit, before
 /// startup stopped writing entity keyword schema. It is kept verbatim so the
 /// regression below replays the real statement and not a stand-in.

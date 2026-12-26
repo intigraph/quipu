@@ -117,7 +117,7 @@ fn gateway_late_scope_change_rolls_back_every_effect_and_observer() {
 }
 
 #[test]
-fn gateway_concurrent_alternative_choices_reserve_one_grant() {
+fn gateway_concurrent_alternative_choices_each_get_a_challenge() {
     let auth = Authenticator::es256();
     let (store, _, proposals) = pattern_fixture(&auth);
     let store = Arc::new(Mutex::new(store));
@@ -144,7 +144,7 @@ fn gateway_concurrent_alternative_choices_reserve_one_grant() {
             .filter_map(|w| w.join().ok())
             .filter(|b| *b)
             .count(),
-        1
+        2
     );
     let store = store.lock().unwrap();
     assert_eq!(
@@ -153,7 +153,7 @@ fn gateway_concurrent_alternative_choices_reserve_one_grant() {
             .query_row("SELECT COUNT(*) FROM attest_challenges", [], |r| r
                 .get::<_, i64>(0))
             .unwrap(),
-        1
+        2
     );
     assert_eq!(
         store
@@ -161,6 +161,6 @@ fn gateway_concurrent_alternative_choices_reserve_one_grant() {
             .query_row("SELECT COUNT(*) FROM attest_gateway_uses", [], |r| r
                 .get::<_, i64>(0))
             .unwrap(),
-        1
+        2
     );
 }

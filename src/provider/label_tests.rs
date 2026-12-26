@@ -477,23 +477,52 @@ fn service_to_an_undeclared_remote_fails_a_configured_floor() {
     assert!(listener.accept().is_err(), "no request reaches the remote");
 }
 
+/// Answer one request with a single row, and return the request.
 #[cfg(feature = "remote")]
-#[test]
-fn service_to_a_remote_at_the_floor_is_read() {
-    use std::io::{Read, Write};
+fn one_row_server() -> (std::net::SocketAddr, std::thread::JoinHandle<String>) {
+    use std::io::Write;
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let url = format!("http://{}", listener.local_addr().unwrap());
+    let address = listener.local_addr().unwrap();
     let server = std::thread::spawn(move || {
         let (mut sock, _) = listener.accept().unwrap();
-        let mut buf = [0u8; 8192];
-        let _ = sock.read(&mut buf);
+        let request = crate::provider::test_http::read_request(&mut sock);
         let body = r#"{"head":{"vars":["s"]},"results":{"bindings":[{"s":{"type":"uri","value":"http://example.org/a"}}]}}"#;
         let _ = write!(
             sock,
             "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
             body.len()
         );
+        request
     });
+    (address, server)
+}
+
+/// The body arrives in two late parts. A server that closes after one read
+/// breaks the second write, so this fails without the full read.
+#[cfg(feature = "remote")]
+#[test]
+fn the_test_server_waits_for_a_late_request_body() {
+    use std::io::{Read, Write};
+    let (address, server) = one_row_server();
+    let mut client = std::net::TcpStream::connect(address).unwrap();
+    client
+        .write_all(b"POST /query HTTP/1.1\r\ncontent-length: 10\r\n\r\n")
+        .unwrap();
+    for part in [b"01234", b"56789"] {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        client.write_all(part).unwrap();
+    }
+    let mut answer = String::new();
+    client.read_to_string(&mut answer).unwrap();
+    assert!(answer.ends_with("}]}}"), "{answer}");
+    assert!(server.join().unwrap().ends_with("\r\n\r\n0123456789"));
+}
+
+#[cfg(feature = "remote")]
+#[test]
+fn service_to_a_remote_at_the_floor_is_read() {
+    let (address, server) = one_row_server();
+    let url = format!("http://{address}");
     let mut store = store_with_local_trust(50);
     *store.labels_config_mut() = floor(30);
     let remote = RemoteEndpoint {

@@ -373,13 +373,12 @@ mod tests {
 
     #[test]
     fn service_timeout_is_enforced_by_the_configured_remote() {
-        use std::io::{Read, Write};
+        use std::io::Write;
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
         let server = std::thread::spawn(move || {
             let (mut sock, _) = listener.accept().unwrap();
-            let mut buf = [0u8; 4096];
-            let _ = sock.read(&mut buf);
+            crate::provider::test_http::read_request(&mut sock);
             std::thread::sleep(std::time::Duration::from_millis(150));
             let body = r#"{"variables":[],"rows":[]}"#;
             let response = format!(
@@ -419,14 +418,13 @@ mod tests {
 
     #[test]
     fn service_http_uses_only_the_budget_left_after_prior_work() {
-        use std::io::{Read, Write};
+        use std::io::Write;
         use std::time::{Duration, Instant};
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
         let server = std::thread::spawn(move || {
             let (mut socket, _) = listener.accept().unwrap();
-            let mut buf = [0u8; 4096];
-            let _ = socket.read(&mut buf);
+            crate::provider::test_http::read_request(&mut socket);
             std::thread::sleep(Duration::from_millis(200));
             let body = r#"{"head":{"vars":[]},"results":{"bindings":[]}}"#;
             let _ = write!(

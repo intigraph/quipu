@@ -882,6 +882,9 @@ mod root_cut;
 #[path = "composition_alias_tests.rs"]
 mod bounded_alias;
 
+#[path = "composition_values_tests.rs"]
+mod values_subjects;
+
 #[test]
 fn grouped_right_dictionary_work() {
     use std::fmt::Write;

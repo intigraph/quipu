@@ -502,3 +502,7 @@ mod phase_benchmark;
 #[cfg(test)]
 #[path = "cold_start_benchmark_tests.rs"]
 mod cold_start;
+
+#[cfg(test)]
+#[path = "scan_split_benchmark_tests.rs"]
+mod scan_split;

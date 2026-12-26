@@ -1,0 +1,26 @@
+/* Theme tokens: one colour, one meaning. tokens.json holds the same values for
+   tools that are not web pages; tests/theme-core.test.mjs keeps the two equal
+   and keeps every ink on every surface at WCAG AA. */
+:root{
+  color-scheme:dark;
+  --c-field:#0e1822;    /* page */
+  --c-panel:#172533;    /* raised surface */
+  --c-cord:#efe2c3;     /* structure and text */
+  --c-dim:#8fa0af;      /* secondary text */
+  --c-live:#5cc8b8;     /* ready: verified */
+  --c-ask:#f0a94a;      /* waiting: needs attention */
+  --c-fail:#e9715f;     /* failed or refused */
+  --c-quiet:#b9c4b5;    /* stale: gone quiet */
+  --c-hatch:#22323f;    /* unknown stripe, rules, hover */
+  --c-chart-1:#2d6fbe;  /* series colours carry no state meaning */
+  --c-chart-2:#6ab138;
+  --c-chart-3:#c54476;
+  --c-chart-4:#ad7ff4;
+  --c-chart-5:#876b01;
+  --display:"Saira Extra Condensed","Arial Narrow","Roboto Condensed",sans-serif-condensed,sans-serif;
+  --body:"Saira","Segoe UI",system-ui,sans-serif;
+  --rail:40px;
+  --rail-small:24px;
+  --control:48px;
+  --ease:cubic-bezier(.2,.7,.2,1);
+}

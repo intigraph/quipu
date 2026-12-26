@@ -1,6 +1,9 @@
 use super::*;
 use std::sync::Arc;
 
+#[path = "../provider/test_http.rs"]
+mod test_http;
+
 fn config(primary: &str) -> QuipuConfig {
     let mut config = QuipuConfig::default();
     config.server.replica = Some(ReplicaConfig {
@@ -80,7 +83,7 @@ fn lag_is_unknown_before_observation_and_after_staleness() {
 }
 
 fn primary(body: String) -> (String, std::thread::JoinHandle<()>) {
-    use std::io::{Read, Write};
+    use std::io::Write;
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     let join = std::thread::spawn(move || {
@@ -88,9 +91,7 @@ fn primary(body: String) -> (String, std::thread::JoinHandle<()>) {
         stream
             .set_read_timeout(Some(Duration::from_secs(3)))
             .unwrap();
-        let mut request = [0u8; 4096];
-        let n = stream.read(&mut request).unwrap();
-        let request = String::from_utf8_lossy(&request[..n]).to_lowercase();
+        let request = test_http::read_request(&mut stream).to_lowercase();
         assert!(request.starts_with("get /watermark http/1.1"));
         assert!(request.contains("x-quipu-client: replica-metadata"));
         let response = format!(

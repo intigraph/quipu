@@ -139,6 +139,8 @@ pub fn query_result_with_federation(
     federation: Option<std::sync::Arc<crate::config::FederationConfig>>,
 ) -> Result<(QueryResult, bool)> {
     let (query_str, mut ctx) = query_context(store, input)?;
+    // Here and not in the evaluator: internal text fallbacks use that directly.
+    sparql::unbound_text_scan::check(store, query_str)?;
     ctx.service_remotes = federation;
     let max_rows = store.search_config().max_sparql_rows;
     // Stop a wholly prefix-safe SELECT after one row beyond the response

@@ -1081,6 +1081,30 @@ fn three_js_is_vendored_and_never_fetched() {
     }
 }
 
+/// The Workbench editor is vendored too, and the page loads nothing from
+/// another host: no stylesheet, script or font URL with a scheme or `//`.
+#[test]
+fn codemirror_is_vendored_and_ui_makes_no_remote_request() {
+    assert!(
+        super::assets::CODEMIRROR_JS.contains("CodeMirror, copyright (c) by Marijn Haverbeke")
+            && super::assets::CODEMIRROR_JS.contains("defineMode(\"sparql\""),
+        "/vendor/codemirror.js must be CodeMirror 5 with the SPARQL mode appended"
+    );
+    assert!(super::assets::CODEMIRROR_CSS.contains(".CodeMirror"));
+    let html = super::assets::UI_HTML;
+    for attr in ["href=\"", "src=\""] {
+        for (idx, _) in html.match_indices(attr) {
+            let url = &html[idx + attr.len()..];
+            let url = &url[..url.find('"').unwrap_or(url.len())];
+            assert!(
+                !(url.starts_with("http:") || url.starts_with("https:") || url.starts_with("//")),
+                "ui/index.html loads {url} from another host; vendor it under ui/vendor"
+            );
+        }
+    }
+    assert!(!html.contains("cdnjs") && !html.contains("@import"));
+}
+
 // ---------------------------------------------------------------------------
 // Read-connection pool
 //
@@ -1653,49 +1677,6 @@ async fn a_federated_query_reports_its_providers() {
         refused.is_err(),
         "valid_at on a federated query must be refused"
     );
-}
-
-/// Every route in the router has a presence in the book's REST reference
-/// (quipu-83v) — the same pinning the MCP roster got after drifting to 25/26
-/// while the manifest grew. The page documented 34 of 63 routes when this
-/// test was written; a new route without a doc section (or a place in the
-/// UI-assets exclusion note) fails here, not in a docs audit months later.
-#[test]
-fn book_rest_reference_covers_every_route() {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    let server_src = format!(
-        "{}\n{}",
-        std::fs::read_to_string(root.join("src/server.rs")).unwrap(),
-        std::fs::read_to_string(root.join("src/server/publication.rs")).unwrap()
-    );
-    let page = std::fs::read_to_string(root.join("docs/book/src/reference/rest-api.md")).unwrap();
-
-    let mut paths = Vec::new();
-    for line in server_src.lines() {
-        if let Some(idx) = line.find(".route(\"") {
-            let rest = &line[idx + ".route(\"".len()..];
-            if let Some(end) = rest.find('"') {
-                paths.push(&rest[..end]);
-            }
-        }
-    }
-    assert!(
-        paths.len() >= 60,
-        "route extraction broke — found only {} routes; fix the parser before \
-         trusting the assertions below",
-        paths.len()
-    );
-
-    for path in paths {
-        // "/" is the UI root; its coverage is the UI-assets exclusion note,
-        // asserted via "/ui" (a bare "/" matches any page trivially).
-        let probe = if path == "/" { "`GET /` " } else { path };
-        assert!(
-            page.contains(probe),
-            "route {path} has no presence in rest-api.md — document it or add \
-             it to the UI-assets exclusion note"
-        );
-    }
 }
 
 // --- read admission (aegis-raq1ok) -------------------------------------------

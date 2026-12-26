@@ -18,6 +18,9 @@
 //!   the database, not in this code.
 //! - The read path uses the mirror only when `search.compact_vectors` is on AND
 //!   the table and all three triggers exist. Otherwise it reads `vectors`.
+//! - An enrolled file refuses every schema change, so the mirror must be there
+//!   before enrollment. `quipu pilot set-prepare` installs it in the owner file.
+//!   A server that finds an enrolled file without it serves without it.
 //! - Rollback is turning the flag off (reads return to `vectors` at once) and,
 //!   to reclaim the space and stop the doubled embedding write,
 //!   [`Store::drop_compact_vectors`]: it drops the triggers and the table.
@@ -113,15 +116,24 @@ impl Store {
     pub fn ensure_compact_vectors(&self) -> Result<usize> {
         if !self.compact_vectors_installed()? {
             let tx = self.conn.unchecked_transaction()?;
-            tx.execute_batch(TABLE_SQL)?;
-            tx.execute_batch(TRIGGERS_SQL)?;
-            tx.execute_batch(BACKFILL_SQL)?;
+            self.install_compact_vectors()?;
             tx.commit()?;
         }
         let rows: i64 = self
             .conn
             .query_row("SELECT COUNT(*) FROM vectors_current", [], |r| r.get(0))?;
         Ok(usize::try_from(rows).unwrap_or(0))
+    }
+
+    /// Create and fill the mirror inside the caller's transaction, unless it is
+    /// already complete.
+    pub(crate) fn install_compact_vectors(&self) -> Result<()> {
+        if !self.compact_vectors_installed()? {
+            self.conn.execute_batch(TABLE_SQL)?;
+            self.conn.execute_batch(TRIGGERS_SQL)?;
+            self.conn.execute_batch(BACKFILL_SQL)?;
+        }
+        Ok(())
     }
 
     /// Remove the compact mirror and its triggers. `vectors` is untouched, so

@@ -26,7 +26,7 @@ List the effective owner namespace registry without writing or minting. Optional
 
 Mint a typed stable identity in an explicitly applied namespace, or describe an
 exact registered IRI with optional source and `asOf`. This authenticated writer
-tool accepts `action: mint|resolve`; resolution makes no network request.
+tool accepts `action: mint|resolve|verify`; resolution makes no network request.
 An uncertain mint response must be reconciled before another mint. See
 [namespaces](namespaces.md) for selectors, audience policy and examples.
 
@@ -101,6 +101,9 @@ Execute a SPARQL SELECT query.
 | `fork` | No | Fork name to read (see `quipu fork`); unknown/dropped forks are refused; mutually exclusive with `graph` |
 | `include_kinds` | No | `dataKind` tokens (e.g. `["archive"]`) that widen the default graph set with every graph declaring one of them. Absent/empty = unchanged scope; malformed tokens are refused; mutually exclusive with `fork`; a `FROM` in the query text still overrides |
 | `verbose` | No | Return full IRIs instead of the default CURIE-compacted values |
+| `entailment` | No | Entailment regime; only `rdfs` is implemented and any other value is refused. The answer then carries an `entailment` block |
+| `row_labels` | No | Annotate each row bound under `GRAPH ?g` with that graph's labels (default false) |
+| `execution_profile` | No | Return bounded local execution-path counts and timings (default false); not a static plan or SQL `EXPLAIN` |
 
 Query results use prefixes declared by the loaded shape sets for compact CURIE
 values by default. IRIs in unknown namespaces remain full IRIs.
@@ -189,6 +192,12 @@ that fork (CLI: `quipu fork promote <name> --emit-decisions <file> [--propose]`)
 to show the user unchanged, and its JSON form (see
 [Reconciling a failed merge](../sharing/reconcile.md)).
 
+An explicit `profile` (`quipu-merge-profile/v1`) opts into authenticated profiled
+planning, with typed `choices` per `[subject, predicate]` slot; omitted choices stay
+held. `resume` continues a retained parent merge's held remainder and needs `ledger`
+(an admitted private receipt graph) and receipt ownership. `slot_scoped: true` opts
+into v3 slot values bound to their last modifying transaction.
+
 ### `quipu_mini_promote`
 
 Submit an inline signed `proposal` to the authenticated home. Set `action` to
@@ -219,9 +228,12 @@ and write gates as a clean promote. Applying the same decisions a second time re
 ### `quipu_merge_resolve`
 
 Records one choice on one row of a decisions file (share or fork) and returns
-`{decisions, presentation, view}`. `choose` is `ours`, `theirs`, `base`, `both` (only
-when ours and theirs together fit the slot's `sh:maxCount`), `value` (with `values`, as
-N-Triples terms) or `defer`; `by` names who decided. The choice is validated against the
+`{decisions, presentation, view}`. Pass the `row` id and `choose`. A convergent row
+accepts `continue`, `base` or `value`. A conflict accepts `ours`, `theirs`, `base`,
+`both` (only when ours and theirs together fit the slot's `sh:maxCount`), `value` (with
+`values`, as N-Triples terms) or `defer`. `by` names who decided. A profiled session file
+takes `slot` (`[subject, predicate]`) and a typed `decision` instead of `row`, `choose`
+and `by`. The choice is validated against the
 row. It touches no store: pass the returned `decisions` to `quipu_merge_apply`. REST:
 `POST /merge/resolve`. CLI: `quipu merge resolve <file> <row> --choose <choice> --by <who>`.
 
@@ -249,7 +261,7 @@ stored, and whether validation passed.
 different questions — `valid_from` is queried with `valid_at`, `timestamp` with
 `tx`/`as_of_tx`. A commit authored in March and ingested tonight wants
 `valid_from` in March and `timestamp` tonight; passing only `timestamp`
-collapses both, which is what this surface did before aegis-sb8of5.
+collapses both.
 
 Valid-time is compared as **text**, so `valid_from` is normalised to
 `YYYY-MM-DDTHH:MM:SSZ`: a UTC offset is applied (git's `%aI` emits the author's
@@ -301,17 +313,26 @@ Dry-run SHACL validation without writing.
 |-----------|----------|-------------|
 | `shapes` | Yes | SHACL shapes as Turtle |
 | `data` | Yes | Data to validate as Turtle |
+| `as_of_tx` | No | Transaction ceiling for selecting stored shapes |
+| `valid_at` | No | Valid-time instant for selecting stored shapes |
 
-Returns: `conforms` boolean, plus arrays of violations, warnings, and informational issues.
+The schema marks `shapes` required, but the handler validates against the
+stored shapes when it is omitted, as they stood at `as_of_tx` / `valid_at`
+(default: now). It refuses when no shapes are stored for that window.
+
+Returns: `conforms` boolean, `violations` and `warnings` counts, and an `issues`
+array (`severity`, `focus_node`, `component`, `path`, `value`, `source_shape`,
+`message`).
 
 ### `quipu_shapes`
 
-Manage persistent SHACL shapes that auto-validate writes.
+Manage persistent SHACL shapes that auto-validate writes, and inspect the
+loaded class vocabulary.
 
 | Parameter | Required | Description |
 |-----------|----------|-------------|
-| `action` | Yes | `load`, `list`, or `remove` |
-| `name` | For load/remove | Shape set identifier |
+| `action` | No | `load`, `list`, `get`, `remove`, or `vocabulary` (default: `list`); an unknown action is refused |
+| `name` | For load/get/remove | Shape set identifier |
 | `turtle` | For load | SHACL Turtle content |
 | `timestamp` | No | Timestamp for load |
 
@@ -324,8 +345,13 @@ supplying `graph`, including `null`, is refused before mutation.
 |-----------|----------|-------------|
 | `entity` | Yes | Entity IRI to retract |
 | `predicate` | No | Only retract this predicate |
+| `value` | No | Only retract this object value (same forms as `quipu_set`); with `predicate` it removes exactly one statement |
+| `allow_orphan` | No | Allow removing the last `rdf:type` while other facts of the entity survive (default false: refused) |
+| `source` | No | Provenance source of the retraction (default `retract:<actor>`) |
 | `timestamp` | No | Retraction timestamp |
 | `actor` | No | Who is retracting |
+
+Response: `tx_id`, `retracted` (count) and `entity`.
 
 ### `quipu_set`
 
@@ -344,6 +370,7 @@ untouched, and supplying `graph`, including `null`, is refused before mutation.
 | `value` | Yes | Bare string = literal; `{"iri": …}` for an edge; typed forms for int/float/bool/lang/datatype |
 | `timestamp` | No | ISO-8601 valid-time for the supersede |
 | `actor` | No | Who is performing the set |
+| `source` | No | Provenance source of the update |
 
 ### `quipu_retract_episode`
 
@@ -374,8 +401,8 @@ graph: `graph`, `tx_id`, `retracted`), plus identity accounting — `on_orphan`,
 (+`identity_orphan_entities`, each naming its `graph`).
 
 Retraction is a more sensitive write than assertion. The endpoint honours
-read-only mode and bearer auth today; when per-principal scopes (hq-azs) and
-crew identity (hq-otm) land it should require an authorized principal.
+read-only mode and bearer auth today; when per-principal scopes and agent
+identity land it should require an authorized principal.
 
 ### `quipu_retract_source`
 
@@ -460,8 +487,12 @@ Ingest structured agent knowledge as an episode.
 | `episode_body` | No | Natural language description |
 | `source` | No | Source agent/system |
 | `group_id` | No | Provenance label for the episode (not an isolation boundary — see [Episodes](../architecture/episodes.md)) |
-| `nodes` | No | Array of `{name, type, description, properties}` |
+| `nodes` | No | Array of `{name, type, iri?, description, properties}`; `iri` is an optional exact HTTP(S) or URN subject |
 | `edges` | No | Array of `{source, target, relation}` |
+| `graph` | No | Destination graph for the episode |
+| `shapes` | No | SHACL shapes in Turtle to validate the episode against |
+| `replace_snapshot` | No | Replace the facts this episode asserted before |
+| `strict_new_entities` | No | Request-local strict new-entity validation (default false); needs an existing committed named graph and grants no write authority. Probe `quipu.episode-strict-new/v1` first |
 
 ### `quipu_search`
 
@@ -488,10 +519,21 @@ but not the rest; and keyword otherwise. Hybrid fuses the two with RRF
 | `group_ids` | No | Best-effort filter to entities from these provenance groups (episode-scoped label, **not** an isolation boundary; `/knot` facts are ungrouped and dropped from a group scope) |
 | `entity_type` | No | Restrict to entities of this rdf:type IRI |
 | `explain` | No | Boolean requesting evidence for the selected ranking mode |
+| `fields` | No | Plain keyword mode: restrict matching to these assertion fields (`title` aliases the label predicates) |
+| `infer_types` | No | Keyword mode: `entity_type` includes subclasses (default false: asserted types only) |
+| `require_complete` | No | Plain keyword mode: refuse truncated or partial results |
+| `structured_query` | No | Boolean field/phrase/prefix candidate expression; needs `[quipu.search] structured = true` and SQLite |
+| `filters` | No | The same expression as a strict AST (`term`, `not`, `and`, `or`); exclusive with `structured_query` |
+| `context_similarity_floor` | No | Raw cosine floor for context admission only; MCP refuses values below 0.52 |
+| `neighborhood`, `ontology` | No | Experimental strict ROOT hybrid search, off by default; needs `ontology`, an explicit graph and `mode` |
 
 Semantic ranking needs a supplied vector or an embedding provider. Semantic
 hits include `similarity`, adjusted `score` and `ranking_reason`. See
 [Embeddings and Semantic Search](../concepts/embeddings.md).
+
+A query that is the exact name of a node, or that name with `host`, `service`,
+`server` or `repository` before or after it, returns that node first. Its row has
+`exact_name`. See [exact names](./rest-api.md#exact-names).
 
 For example, request matched fields and a highlighted snippet from the keyword index.
 
@@ -597,6 +639,7 @@ ranked by degree and capped, and the response states what was dropped.
 | `limit` | No | Max nodes, ranked by degree (default 250, hard max 2000) |
 | `type` | No | Restrict to nodes of this rdf:type IRI |
 | `include_episodes` | No | Include `prov:Activity` episode nodes (default false) |
+| `edge_budget` | No | Max edges drawn (default 4000, hard max 50000); over budget, edges among the highest-degree nodes are kept |
 
 ### `quipu_project`
 
@@ -615,6 +658,7 @@ Graph projection and algorithms.
 | `tolerance` | No | PageRank convergence tolerance (default: 1e-6) |
 | `from` / `to` | No | Source/target entity IRIs for `shortest_path` |
 | `persist` | No | `louvain`: persist `quipu:memberOfCommunity` facts; `pagerank` (global runs only — a seeded run refuses): persist `quipu:pageRank` scores. Both supersede any prior derivation (default: `false`). Communities are emergent clustering, **not** an access boundary. |
+| `timestamp` | No | Timestamp for persisted facts (default: now) |
 
 The `louvain` algorithm runs deterministic modularity-based community detection
 and returns `{ communities: [{ community, entities, size }], modularity }`.
@@ -684,6 +728,7 @@ The stored query text, target identity, and signature inputs are preserved.
 | `predicate_id` | No | Predicate identifier recorded in the verdict (inline claims; default `inline`) |
 | `evidence_probe` | No | Inline ASK for "does the evidence exist?" — false yields `unknown` |
 | `valid_at` | No | ISO-8601 point-in-time for valid-time evaluation |
+| `tx` | No | Maximum transaction for the evaluation (default: latest) |
 
 ### `quipu_verdict_verify`
 
@@ -696,7 +741,7 @@ A registration is governed when it carries an asserted ROOT
 `aegis:trustTier` of `"human"` or `"agent"`. Only a trust-root amendment
 signed by an enrolled human key can write, change or remove that marker (or
 anything else on a governed registration), so trust always chains to the
-human trust root (aegis-c97o). A registration without the marker is still
+human trust root. A registration without the marker is still
 read and reported, but it never makes a verdict trusted: any writer can create
 one, so trusting it would let a key enroll itself. The result says why:
 
@@ -1314,7 +1359,9 @@ Inspect `replaced`, `retired` and any warning before repeating the call with
 
 Run stored or inline Datalog rules to fixpoint and persist derivations. Omitted graph means ROOT; pass graph to scope premises. Derivations persist in that graph's reserved companion inferred graph, not alongside asserted facts.
 
-Fields: `rules`, `prefix`, `graph`, `timestamp`.
+Fields: `rules`, `prefix`, `graph`, `timestamp`, `withdraw` (ids of rules no
+longer stored: withdraws their derived facts from every graph and evaluates
+nothing else).
 
 ### `quipu_update`
 
@@ -1372,9 +1419,11 @@ Fields: `iri` (required), `graph`, `source_store_id`, `expected_generation`, `si
 
 ### `quipu_transactions`
 
-Read bounded transaction metadata after since; does not change a cursor.
+Read bounded transaction metadata after since; does not change a cursor. On
+routed stores, `qualified: true` or a `cursor` (the JSON-encoded `next_cursor`
+vector) opts into owner-qualified history, which refuses a scalar `since`.
 
-Fields: `since`, `limit`.
+Fields: `since`, `limit`, `qualified`, `cursor`.
 
 ### `quipu_acquire`
 

@@ -29,6 +29,9 @@ pub(super) struct Staged {
     /// What this write did, for `quipu_write_facts_total` (aegis-gwkd76). Taken
     /// from values staging computes anyway: no extra store read.
     counts: StagedCounts,
+    /// Subjects of the inferred facts in this write. They are absent from the
+    /// caller's datums, but their search text changed too.
+    inferred_entities: Vec<i64>,
     /// Native fluent rows constructed after transaction allocation.
     materialized: Option<Vec<Datum>>,
     /// An exact native replay rolls back its tentative allocation.
@@ -155,6 +158,7 @@ impl Store {
             Some(crate::fluent::writer::Prepared::Replay(tx_id)) => {
                 return Ok(Staged {
                     tx_id,
+                    inferred_entities: Vec::new(),
                     materialized: None,
                     replayed: true,
                     counts: StagedCounts {
@@ -202,6 +206,8 @@ impl Store {
             .map_err(|e| self.stash_refusal("key-identity", e, staged_datums.len()))?;
         // Whether anything beyond the caller's datums entered this write.
         let inferred = staged_datums.len() != datums.len();
+        let inferred_entities =
+            crate::embedding::touched_entity_ids(&staged_datums[datums.len()..]);
 
         let fluent_admission = if fluent.is_some() {
             super::fluent_guard::check_native_inferences(
@@ -368,6 +374,7 @@ impl Store {
                 superseded,
             },
             effective,
+            inferred_entities,
             materialized,
             replayed: false,
             #[cfg(feature = "reactive-reasoner")]

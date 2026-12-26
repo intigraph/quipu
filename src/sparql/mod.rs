@@ -61,6 +61,7 @@ mod text_validate;
 mod triple_alias;
 #[cfg(test)]
 pub(crate) use triple_alias::probes;
+mod type_step;
 #[cfg(test)]
 mod type_test_count_tests;
 pub mod update_graphs;
@@ -90,11 +91,16 @@ mod group;
 pub(crate) mod historical_page;
 pub use historical_page::HistoricalPageIndex;
 mod join;
+mod join_key;
+#[cfg(test)]
+mod join_key_tests;
 #[cfg(test)]
 mod left_bind_join_tests;
 mod limited_scan;
 mod literal_exclusion;
 mod minus;
+mod nested_loop;
+mod nested_order;
 pub(crate) mod profile;
 mod progress;
 mod read_snapshot;
@@ -103,8 +109,13 @@ mod read_snapshot_tests;
 mod sql_in;
 pub mod triple;
 mod triple_bind;
+pub(crate) mod unbound_text_scan;
 mod union_eval;
 pub mod values;
+#[cfg(test)]
+mod values_subject_tests;
+#[cfg(test)]
+mod values_union_tests;
 
 use std::collections::HashMap;
 

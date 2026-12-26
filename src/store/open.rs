@@ -591,6 +591,8 @@ impl Store {
             resolution_cache: Default::default(),
             search_config: SearchConfig::default(),
             rank_batch: Default::default(),
+            vector_ranking: Default::default(),
+            shared_names: Default::default(),
             #[cfg(not(target_arch = "wasm32"))]
             attest_gateway_max_lifetime_secs: crate::attest_gateway::DEFAULT_MAX_LIFETIME_SECS,
             #[cfg(not(target_arch = "wasm32"))]
@@ -608,7 +610,7 @@ impl Store {
             #[cfg(feature = "owl")]
             owl_cache_source: None,
             current_g_index: std::cell::Cell::new(None),
-            prefix_cache: std::cell::RefCell::new(None),
+            prefix_memo: Default::default(),
             page_index: Default::default(),
             shapes_revision: std::cell::RefCell::new(None),
             owl_config: OwlConfig::default(),

@@ -120,6 +120,7 @@ pub(crate) static ABOUT: &[(&str, &str)] = &[
     ("pilot set-cutover", "Cut a prepared graph set over with authenticated witness receipts"),
     ("pilot set-cutover-status", "Read graph-set cutover state with the set-cutover flags; never writes"),
     ("pilot set-admit", "Admit and fence the complete graph set with witness receipts"),
+    ("pilot set-move", "Admit, fence and cut over the complete graph set in one stop"),
     ("pilot read-policy", "Build a local owner read policy from a protected grant file"),
     ("pilot enroll", "Enroll a full store under a witness-backed owner principal"),
     ("pilot reverse", "Reverse a cut-over graph back to the legacy store"),
