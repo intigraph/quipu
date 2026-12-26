@@ -160,6 +160,12 @@ table much larger than the rows it scores.
 - **Trusted only when complete.** Search reads the mirror only if the table
   and all three triggers exist; otherwise it reads `vectors`. The next startup
   with the flag on rebuilds a partial mirror.
+- **Enrolled files.** A file that is enrolled for a
+  [graph-set move](../recipes/graph-set-preparation.md) refuses the install.
+  `quipu pilot set-prepare` therefore puts the mirror in the owner file before
+  enrollment. If an enrolled file has no complete mirror, the server starts
+  without it, warns once and reports the file in
+  `quipu_search_index_missing_files{index="compact_vectors"}`.
 - **Keys.** Rows are keyed by `(entity_id, valid_from)`, the natural key of
   `vectors`. No rowid is stored, so `VACUUM` renumbering rowids cannot detach
   the mirror. An entity can hold more than one current row, so `entity_id`
@@ -221,8 +227,10 @@ walks that ranking, keeping its own graph's entities. The ranking depends on
 the query and the snapshot, not on the graph, so the readers of one request
 share it: the first computes it, the others wait for it within the request
 budget. Readers share only when they are proven to hold the same committed
-snapshot. A reader that sees a later commit, or a graph in an attached file,
-ranks for itself.
+snapshot. A reader opens its snapshot when its turn comes, so a commit during the
+request splits the readers: those that start after it share a new ranking, and
+the commit costs one more ranking in all. The keyword ranking and the name lookup
+are shared in the same way. A graph in an attached file is ranked for itself.
 
 A reader whose graph owns fewer vectors scores only its members' rows. It finds
 their places in `idx_vectors_current` and reads the wide `vectors` table in file

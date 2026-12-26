@@ -22,10 +22,9 @@ fn inspect(owner: &Path, plan: &[u8], path: &Path, execute: bool) -> Result<Prog
     )?;
     // The owner may have accepted writes since preparation. Check the sealed
     // plan and file pin, without requiring the original snapshot to be current.
-    let preparation = store
-        .read_prepare()?
+    let seal = &store
+        .read_prepare_status()?
         .ok_or_else(|| refused("missing preparation"))?;
-    let seal = preparation.status();
     if seal.phase != Phase::AwaitingAdmission || seal.catalog_sha256 != io::digest(plan) {
         return Err(refused(
             "incomplete preparation or changed planning catalog",

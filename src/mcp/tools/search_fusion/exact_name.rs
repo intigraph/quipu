@@ -10,20 +10,11 @@ use std::collections::{BTreeMap, HashSet};
 use serde_json::{Map, Value as JsonValue, json};
 
 use crate::search_graph_scope::GraphScope;
-use crate::{Result, Store, Value};
+use crate::{Result, Store};
+use lookup::{WHOLE, local_part};
 
-/// Words that say what kind of thing is wanted, not what it is called.
-const TYPE_WORDS: [&str; 4] = ["host", "service", "server", "repository"];
-const LABELS: [&str; 2] = [
-    "http://www.w3.org/2000/01/rdf-schema#label",
-    "http://www.w3.org/2004/02/skos/core#prefLabel",
-];
-const MAX_NAME_BYTES: usize = 512;
-/// Index entries read per probe. Names are looked up, never searched for.
-const PROBE_LIMIT: usize = 1024;
-
-const WHOLE: &str = "query";
-const WITHOUT_TYPE: &str = "query_without_type_word";
+pub(crate) mod lookup;
+pub(crate) mod shared;
 
 /// Position of a row's group in a response: whole name, name plus a type word,
 /// then every other row.
@@ -45,185 +36,10 @@ pub(crate) fn lift<'a>(scores: impl DoubleEndedIterator<Item = &'a mut f64>) {
     }
 }
 
-/// The names a query can stand for: all of it, or all but one type word.
-fn names(query: &str) -> Vec<(String, &'static str)> {
-    if query.len() > MAX_NAME_BYTES {
-        return Vec::new();
-    }
-    let words: Vec<&str> = query.split_whitespace().collect();
-    let is_type = |word: &str| TYPE_WORDS.iter().any(|t| t.eq_ignore_ascii_case(word));
-    let mut out = Vec::new();
-    if let [first, rest @ ..] = words.as_slice() {
-        out.push((words.join(" "), WHOLE));
-        if let [middle @ .., last] = rest {
-            if is_type(last) {
-                let name = std::iter::once(first).chain(middle).copied();
-                out.push((name.collect::<Vec<_>>().join(" "), WITHOUT_TYPE));
-            }
-            if is_type(first) {
-                out.push((rest.join(" "), WITHOUT_TYPE));
-            }
-        }
-    }
-    out
-}
-
-fn fold(name: &str) -> String {
-    name.split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-        .to_lowercase()
-}
-
-/// Spellings that an exact, case-sensitive index seek can answer.
-fn spellings(name: &str) -> Vec<String> {
-    let lower = name.to_lowercase();
-    let mut chars = lower.chars();
-    let capital = chars
-        .next()
-        .map_or_else(String::new, |c| c.to_uppercase().chain(chars).collect());
-    let mut out = vec![name.to_owned(), name.to_uppercase(), capital, lower];
-    out.sort();
-    out.dedup();
-    out
-}
-
-fn local_part(iri: &str) -> &str {
-    iri.rsplit(['/', '#', ':']).next().unwrap_or(iri)
-}
-
-/// Fact visibility: `?2` holds the graph ids, `?3` the instant if there is one.
-/// Current visibility stays literal so SQLite can use its partial indexes.
-fn visible(at: Option<&str>) -> &'static str {
-    if at.is_some() {
-        "op=1 AND +g IN (SELECT value FROM json_each(?2)) AND valid_from<=?3 AND (valid_to IS NULL OR valid_to>?3)"
-    } else {
-        "op=1 AND +g IN (SELECT value FROM json_each(?2)) AND valid_to IS NULL AND ?3 IS NULL"
-    }
-}
-
-struct Lookup<'a> {
+struct Placement<'a> {
     store: &'a Store,
     scope: &'a GraphScope,
-    graphs: String,
     at: Option<&'a str>,
-    keyword_index: bool,
-}
-
-impl Lookup<'_> {
-    /// Nodes in scope whose label or last IRI part is `name`.
-    fn find(&self, name: &str) -> Result<HashSet<i64>> {
-        crate::time::check_request_deadline()?;
-        let mut ids = HashSet::new();
-        let spellings = spellings(name);
-        for predicate in LABELS {
-            for attribute in self.store.lookup_all(predicate)? {
-                for spelling in &spellings {
-                    let value = Value::Str(spelling.clone()).to_bytes();
-                    self.labelled(attribute, &value, &mut ids)?;
-                }
-            }
-        }
-        let iri_part = !name.contains([' ', '/', '#', ':']);
-        if iri_part {
-            for spelling in &spellings {
-                let iri = format!("{}{spelling}", self.store.base_ns());
-                for id in self.store.lookup_all(&iri)? {
-                    if self.scope.contains(self.store, id, self.at)? {
-                        ids.insert(id);
-                    }
-                }
-            }
-        }
-        if self.keyword_index && name.chars().any(char::is_alphanumeric) {
-            let wanted = fold(name);
-            self.indexed("label", "label", name, &mut ids, |v| fold(v) == wanted)?;
-            if iri_part {
-                // The index holds the last part twice (as written, then split
-                // into words), so the doubled phrase passes over longer names.
-                // The single phrase finds a camel-case name in another case.
-                for phrase in [crate::lexical::local_tokens(name), name.to_owned()] {
-                    self.indexed("iri_tokens", "entity_iri", &phrase, &mut ids, |v| {
-                        local_part(v).to_lowercase() == wanted
-                    })?;
-                }
-            }
-        }
-        Ok(ids)
-    }
-
-    /// Seek each distinct subject of one label value. Repeated claims of the
-    /// same label do not add work.
-    fn labelled(&self, attribute: i64, value: &[u8], ids: &mut HashSet<i64>) -> Result<()> {
-        let conn = &self.store.conn;
-        let mut next = conn.prepare_cached(
-            "SELECT e FROM facts WHERE v=?1 AND a=?2 AND e>?3 ORDER BY e LIMIT 1",
-        )?;
-        let mut live = conn.prepare_cached(&format!(
-            "SELECT 1 FROM facts WHERE e=?1 AND a=?4 AND v=?5 AND {} LIMIT 1",
-            visible(self.at)
-        ))?;
-        let mut after = i64::MIN;
-        for _ in 0..PROBE_LIMIT {
-            use rusqlite::OptionalExtension;
-            let Some(entity) = next
-                .query_row(rusqlite::params![value, attribute, after], |r| r.get(0))
-                .optional()?
-            else {
-                break;
-            };
-            after = entity;
-            if live.exists(rusqlite::params![
-                entity,
-                self.graphs,
-                self.at,
-                attribute,
-                value
-            ])? {
-                ids.insert(entity);
-            }
-        }
-        Ok(())
-    }
-
-    /// Read keyword index entries whose `column` starts with `phrase`, keep
-    /// those whose stored `field` is the whole name, and check their facts.
-    fn indexed(
-        &self,
-        column: &str,
-        field: &str,
-        phrase: &str,
-        ids: &mut HashSet<i64>,
-        is_name: impl Fn(&str) -> bool,
-    ) -> Result<()> {
-        let conn = &self.store.conn;
-        // Current entity documents have negative row ids. They describe the
-        // present, so a historical request reads assertions only.
-        let rows = if self.at.is_some() { "AND rowid>0" } else { "" };
-        let mut entries = conn.prepare_cached(&format!(
-            "SELECT rowid,{field} FROM lexical_fts WHERE lexical_fts MATCH ?1 {rows} LIMIT ?2"
-        ))?;
-        let expression = format!("{{{column}}} : ^\"{}\"", phrase.replace('"', "\"\""));
-        let entries = entries
-            .query_map(rusqlite::params![expression, PROBE_LIMIT as i64], |r| {
-                Ok((r.get::<_, i64>(0)?, r.get::<_, Option<String>>(1)?))
-            })?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
-        let mut fact = conn.prepare_cached(&format!(
-            "SELECT e FROM facts WHERE rowid=?1 AND {}",
-            visible(self.at)
-        ))?;
-        for (row, value) in entries {
-            if !value.is_some_and(|value| is_name(&value)) {
-                continue;
-            }
-            let mut found = fact.query(rusqlite::params![row.abs(), self.graphs, self.at])?;
-            if let Some(found) = found.next()? {
-                ids.insert(found.get(0)?);
-            }
-        }
-        Ok(())
-    }
 }
 
 /// Put the nodes that `input`'s query names in front of `response`'s rows.
@@ -251,20 +67,17 @@ pub(crate) fn place_named_first(
         .unwrap_or("semantic")
         .to_owned();
     let scope = GraphScope::parse_keyword(store, input)?;
-    let lookup = Lookup {
-        store,
-        graphs: json!(scope.ids).to_string(),
-        at: input["valid_at"].as_str(),
-        // Pure semantic requests do not read the keyword index.
-        keyword_index: matches!(ranking.as_str(), "hybrid" | "keyword")
-            && store.scoped_lexical_ready()?,
-        scope: &scope,
-    };
+    let at = input["valid_at"].as_str();
+    // Pure semantic requests do not read the keyword index.
+    let keyword_index =
+        matches!(ranking.as_str(), "hybrid" | "keyword") && store.scoped_lexical_ready()?;
     // One IRI can have several term ids in a composed store.
     let mut named: BTreeMap<String, (&'static str, i64)> = BTreeMap::new();
-    for (name, how) in names(query) {
-        for id in lookup.find(&name)? {
-            named.entry(store.resolve(id)?).or_insert((how, id));
+    for (how, matches) in shared::find(store, query, &scope.ids, at, keyword_index)?.iter() {
+        for (id, graph) in matches {
+            if scope.ids.binary_search(graph).is_ok() {
+                named.entry(store.resolve(*id)?).or_insert((how, *id));
+            }
         }
     }
     if named.is_empty() {
@@ -299,6 +112,11 @@ pub(crate) fn place_named_first(
         }
     }
     named.retain(|iri, _| !returned.contains(iri));
+    let placement = Placement {
+        store,
+        scope: &scope,
+        at,
+    };
     // An added row starts from the lowest score that ranking gave.
     let lowest = front
         .iter()
@@ -306,7 +124,7 @@ pub(crate) fn place_named_first(
         .filter_map(|row| row["score"].as_f64())
         .reduce(f64::min)
         .unwrap_or(1.0);
-    for mut row in lookup.added(input, &ranking, named, &display)? {
+    for mut row in placement.added(input, &ranking, named, &display)? {
         if ranking != "lexical" {
             row["score"] = json!(lowest);
         }
@@ -349,7 +167,7 @@ pub(crate) fn place_named_first(
     Ok(())
 }
 
-impl Lookup<'_> {
+impl Placement<'_> {
     /// Rows for named nodes that ranking did not return, nearest first.
     fn added(
         &self,
