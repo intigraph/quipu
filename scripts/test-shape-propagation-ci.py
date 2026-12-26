@@ -1,4 +1,5 @@
 """Counterexamples for the existing-target CI integration, without network."""
+from http.client import HTTPResponse
 from io import BytesIO
 from urllib.error import HTTPError, URLError
 import importlib.util
@@ -8,7 +9,7 @@ import subprocess
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 spec = importlib.util.spec_from_file_location('ci', Path(__file__).with_name('shape-propagation-ci.py'))
 m = importlib.util.module_from_spec(spec)
@@ -22,19 +23,71 @@ class RemoteSource(unittest.TestCase):
             mock = patch.object(target, name)
             self.addCleanup(mock.stop)
             setattr(self, attr, mock.start())
-        env = patch.dict(m.os.environ, {'QUIPU_PROPAGATION_QUECHUA_REPO': ''})
-        self.addCleanup(env.stop)
-        env.start()
+        for change in (patch.dict(m.PINS, {'fixture': 'a'*40}, clear=True),
+                       patch.dict(m.os.environ, {'QUIPU_PROPAGATION_FIXTURE_REPO': ''})):
+            self.addCleanup(change.stop)
+            change.start()
 
     def read(self):
-        return m.source_file('quechua', 'ns.ttl')
+        return m.source_file('fixture', 'source.ttl')
+
+    @staticmethod
+    def response(body, length=None):
+        sock = Mock()
+        headers = b'' if length is None else f'Content-Length: {length}\r\n'.encode()
+        sock.makefile.return_value = BytesIO(b'HTTP/1.1 200 OK\r\n' + headers + b'\r\n' + body)
+        response = HTTPResponse(sock)
+        response.begin()
+        return response
+
+    def test_early_eof_never_returns_a_prefix(self):
+        self.open_url.return_value = self.response(b'x'*20, 100)
+        with self.assertRaisesRegex(OSError, '1 attempt.*20 bytes read.*80 more'):
+            self.read()
+        self.open_url.assert_called_once()
+        self.sleep.assert_not_called()
+
+    def test_alarm_interrupts_read_and_is_cleared(self):
+        response = self.response(b'ok', 2)
+        self.open_url.return_value = response
+        previous = m.signal.getsignal(m.signal.SIGALRM)
+
+        def blocked(limit):
+            self.assertGreater(m.signal.getitimer(m.signal.ITIMER_REAL)[0], 0)
+            m.signal.raise_signal(m.signal.SIGALRM)
+            self.fail('read continued after deadline')
+
+        response.read = blocked
+        with self.assertRaisesRegex(OSError, '1 attempt.*deadline'):
+            self.read()
+        self.assertEqual(m.signal.getitimer(m.signal.ITIMER_REAL)[0], 0)
+        self.assertIs(m.signal.getsignal(m.signal.SIGALRM), previous)
+        self.sleep.assert_not_called()
+
+    def test_slow_success_misses_deadline(self):
+        response = self.response(b'payload', 7)
+        read = response.read
+        self.open_url.return_value = response
+        with patch.object(m.time, 'monotonic', return_value=0) as clock:
+            def trickle(limit):
+                data = bytearray()
+                while len(data) < limit and (byte := read(1)):
+                    clock.return_value += 10
+                    data.extend(byte)
+                return bytes(data)
+
+            response.read = trickle
+            with self.assertRaisesRegex(OSError, '1 attempt.*deadline'):
+                self.read()
+        self.open_url.assert_called_once()
+        self.sleep.assert_not_called()
 
     def test_transient_fault_then_success(self):
         for error in [HTTPError('url', 503, 'busy', {}, None),
                       HTTPError('url', 429, 'limited', {}, None),
                       URLError('offline'), TimeoutError(), ConnectionResetError()]:
             with self.subTest(error=error):
-                self.open_url.side_effect = [error, BytesIO(b'ok')]
+                self.open_url.side_effect = [error, self.response(b'ok', 2)]
                 self.assertEqual(self.read(), b'ok')
                 self.sleep.assert_called_once()
                 self.sleep.reset_mock()
@@ -54,7 +107,7 @@ class RemoteSource(unittest.TestCase):
         self.sleep.assert_not_called()
 
     def test_size_limit_fails_immediately(self):
-        self.open_url.return_value = BytesIO(b'x' * (2*1024*1024 + 1))
+        self.open_url.return_value = self.response(b'x' * (2*1024*1024 + 1))
         with self.assertRaisesRegex(ValueError, 'read budget'):
             self.read()
         self.open_url.assert_called_once()
