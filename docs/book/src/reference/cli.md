@@ -1383,6 +1383,17 @@ until `thaw`. `list` prints `iri  class  kind  lifecycle  source` per graph, or
 JSON with `--json`. `list --graph <IRI>` reads one graph through the metadata
 reader and always prints JSON.
 
+While a graph is frozen, `quipu export --graph`, `POST /export` with a graph
+selector and `GET` or `HEAD /rdf-graph-store` refuse the request, including
+compact RDF. Use a SPARQL query to read the archive or run
+`quipu graph thaw <IRI>` before exporting.
+
+Keyword searches across graphs skip frozen packs because the packs have no
+keyword index. When the scope includes one, the response lists its IRI in
+`search_scope.frozen_graphs` and sets `complete` to `false`. Naming a frozen
+graph explicitly, requiring complete results or selecting only frozen graphs
+returns an error with thaw instructions.
+
 ### `quipu import`
 
 Stage a git-native share directory without touching ROOT:

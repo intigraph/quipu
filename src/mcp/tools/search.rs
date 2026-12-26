@@ -48,7 +48,7 @@ pub fn tool_search(store: &Store, input: &JsonValue) -> Result<JsonValue> {
                 response["complete"] == true && response["search_scope"]["partial"] != true;
             response["complete"] = complete.into();
         }
-        if response["search_scope"]["moved_graphs"].is_array() {
+        if response["search_scope"]["complete"] == false {
             response["complete"] = false.into();
         }
         if input["require_complete"] == true {

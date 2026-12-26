@@ -182,6 +182,7 @@ impl Store {
     /// Every current fact of the named `graph` with its source tag
     /// (step 1). Refuses an unregistered or non-committed graph.
     pub fn export_routed_graph(&self, graph: &str) -> Result<Vec<GraphFact>> {
+        crate::moved_graphs::refuse_archived(self, graph)?;
         self.graph_facts(self.routed_graph_id(graph)?)
     }
 

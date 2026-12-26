@@ -31,6 +31,7 @@ pub(crate) fn declared_member_digest(store: &Store, graph: &str) -> Result<Strin
 
 /// The digest of local graph `g`, or of an empty member when there is none.
 pub(crate) fn sorted_digest(store: &Store, graph: &str, g: Option<i64>) -> Result<String> {
+    crate::moved_graphs::refuse_archived(store, graph)?;
     let mut rows = SortedRows::new(store);
     if let Some(g) = g {
         store.each_graph_fact(GRAPH_FACTS_SQL, [g], |fact| {
