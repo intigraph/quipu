@@ -2,10 +2,11 @@ use std::sync::Arc;
 
 use super::*;
 use crate::embedding::EmbeddingProvider;
+use crate::mcp::tools::search_fusion::exact_name::lookup::names;
 use crate::mcp::tools::search_fusion::{dispatch_search_fusion, fusion_with_candidates};
 
-const AT: &str = "2026-12-01T00:00:00Z";
-const NODE: &str = "https://example.org/n1";
+pub(super) const AT: &str = "2026-12-01T00:00:00Z";
+pub(super) const NODE: &str = "https://example.org/n1";
 
 /// Bag of known words. Text that only repeats a word is nearest to that word.
 struct Words;
@@ -27,7 +28,7 @@ impl EmbeddingProvider for Words {
     }
 }
 
-fn write(store: &mut Store, graph: i64, turtle: &str) {
+pub(super) fn write(store: &mut Store, graph: i64, turtle: &str) {
     let turtle = format!(
         "@prefix ex: <https://example.org/> .\n\
          @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n{turtle}"
@@ -45,7 +46,7 @@ fn write(store: &mut Store, graph: i64, turtle: &str) {
     .unwrap();
 }
 
-fn prepare(mut store: Store) -> Store {
+pub(super) fn prepare(mut store: Store) -> Store {
     store.set_base_ns("https://example.org/");
     store.search_config_mut().keyword = true;
     store.search_config_mut().hybrid = true;
@@ -57,10 +58,10 @@ fn prepare(mut store: Store) -> Store {
     store
 }
 
-const HOST: &str = "ex:n1 a ex:Host ; rdfs:label \"alpha\" ; \
+pub(super) const HOST: &str = "ex:n1 a ex:Host ; rdfs:label \"alpha\" ; \
      rdfs:comment \"Runs the scheduled jobs and keeps the backup copies\" .";
 
-fn chunks(from: usize, to: usize) -> String {
+pub(super) fn chunks(from: usize, to: usize) -> String {
     (from..to)
         .map(|i| {
             format!(

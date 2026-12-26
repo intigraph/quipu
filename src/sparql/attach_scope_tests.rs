@@ -390,3 +390,6 @@ fn an_error_inside_a_suspended_query_restores_the_composed_view() {
 
 #[path = "attach_scope_tests/expression_exists.rs"]
 mod expression_exists;
+
+#[path = "attach_scope_tests/iri_filters.rs"]
+mod iri_filters;

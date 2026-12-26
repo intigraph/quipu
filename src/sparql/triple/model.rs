@@ -95,12 +95,15 @@ pub(in crate::sparql) fn eval_triple_pattern_from_model(
 type Positions = (Option<i64>, Option<i64>, Option<Value>);
 
 /// The pattern's bound positions, or `None` when a bound IRI is not in the
-/// dictionary (so nothing can match).
+/// dictionary or a bound value is no node (so nothing can match).
 fn resolve_positions(
     store: &Store,
     tp: &TriplePattern,
     bindings: &Bindings,
 ) -> Result<Option<Positions>> {
+    if crate::sparql::pattern_util::binds_no_node(tp, bindings) {
+        return Ok(None);
+    }
     let subject = match resolve_subject_pattern(store, &tp.subject, bindings)? {
         Some(iri) => match store.lookup(&iri)? {
             Some(id) => Some(id),

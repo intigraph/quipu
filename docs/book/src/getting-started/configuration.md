@@ -133,11 +133,12 @@ stops being read.
 | `search.max_search_shards` | `16` | Maximum concurrent graph readers per search handle, in 1..64. Slots refill as searches finish within the shared deadline. |
 | `search.compact_vectors` | `false` | Scan a compact `vectors_current` mirror of the current embeddings for current-only semantic search. SQLite only. When on, startup installs the mirror and its triggers in one backfill transaction; about 2 KiB more per current vector and a second blob write per embedding. An enrolled file without the mirror is served without it, with a warning. Turn it off to read `vectors` again at once. See [Vector Search](../architecture/vector-search.md#compact-current-vector-mirror). |
 | `search.shared_vector_copy` | `true` | Share current vector data in process memory; `false` restores SQLite scans, including the compact mirror when enabled. About 730 MB of vector data at 477k rows × 384 dimensions, plus identities and norms, per database per process. |
-| `search.startup_warm_wait_ms` | `5000` | Longest the server delays its listener, in milliseconds, while the shared vector copy loads. The load continues if the wait runs out; `0` loads it without waiting. See [Loading before serving](../architecture/vector-search.md#loading-before-serving). |
+| `search.startup_warm_wait_ms` | `5000` | Longest the server delays its listener, in milliseconds, while the shared vector copy loads and the shape history's prefix bindings are replayed. Both continue if the wait runs out; `0` starts them without waiting. See [Loading before serving](../architecture/vector-search.md#loading-before-serving) and [Prefix bindings before serving](../reference/read-concurrency.md#prefix-bindings-before-serving). |
 | `search.max_limit` | `1000` | Hard cap on requested result limits |
 | `search.max_sparql_rows` | `10000` | Cap on SPARQL result rows |
 | `search.query_timeout_ms` | `30000` | SPARQL evaluation deadline |
 | `search.max_join_rows` | `1000000` | Abort a join once an intermediate exceeds this |
+| `search.refuse_unbound_text_scans` | `false` | Refuse a text filter over every graph with nothing bound before it runs, instead of at the deadline. See [Request budgets](../reference/read-concurrency.md#request-budgets) |
 | `search.oversample_factor` | `10` | Vector-search oversampling before filtering |
 | `shacl.validate_on_write` | `true` (`false` in builds without the `shacl` feature) | Validate writes against the stored shapes: full validation on episode ingest, and cardinality/value admission on the touched nodes of every write. Set false to accept non-conformant writes |
 | `owl.validate_on_write` | `true` | Enforce `owl:disjointWith` / `owl:FunctionalProperty` at write time (with functional-property supersede); set false for an explicitly informal deployment |
@@ -463,11 +464,49 @@ With `--execute` it runs, in order: an owner-only intent file next to the
 journal; witness genesis as one conditional create (`If-None-Match: *`) of
 `active/00` under the configured prefix; the Active journal; the owner-only
 inventory (`<journal>.inventory`); the database marker in one SQLite
-transaction; and a real enrolled startup against the same witness. The
+transaction; and a real enrolled startup against the same witness. Before the
+first step it [checks the witness](#what-the-witness-server-must-do). The
 intent is retired only after that startup admits the file. A run interrupted
 at any step resumes to the identical receipt when re-run with the same
 arguments. Existing genesis bytes are accepted only when they are identical,
 and nothing is ever deleted or overwritten.
+
+#### What the witness server must do
+
+The witness decides which host owns a store. That works only if the FIRST
+record of a key stays. The server must:
+
+- refuse a second create of a key (`PUT` with `If-None-Match: *`) with 412 and
+  keep the first bytes, also when two creates arrive at the same time;
+- return a record to every reader as soon as its create was answered;
+- never expire or delete a record;
+- let the configured credential read and create below `<prefix>/` and below
+  `<prefix>-probe/`, and list `<prefix>/`.
+
+**Garage 2.2.0 and 2.6.0 are not suitable.** They ignore the header on `PUT`,
+answer 200 and overwrite the first record. Two hosts could then both be told
+that they own the store.
+
+Quipu asks the configured endpoint itself, because a feature list can be wrong:
+
+| When | Check | Keys left at the witness |
+|---|---|---|
+| `pilot enroll --execute`, before anything else is written | create one probe key, create it again with other bytes, read it back; then four pairs of concurrent creates | the fixed key and four small ones for each run |
+| every enrolled startup; `pilot retire --execute` and `pilot set-activate --execute`, before their first record | the same second create on the fixed key | the fixed key, made once |
+| set cutover and set reverse, **also as a dry run**, because they admit the file like a startup | the same | the same |
+
+A witness that fails gives one line that names the fault, for example `witness
+does not keep the first record: it accepted a second create of the same key`.
+Enrollment then writes no intent, journal, inventory, marker or genesis, and an
+enrolled server does not start. No clear answer to a probe refuses too; a
+missing answer is asked for once more. The dry run of `enroll` writes nothing, so
+it does not check this.
+
+Probe keys lie beside the lineage, in `<prefix>-probe/`, so no reader takes
+them for records and an older release can still read the lineage. Do not use that
+name as the prefix of another store. A probe can show the fault but cannot
+prove that there is none: a server might lose a race only under load or during
+a network partition. Test a new kind of witness server for that separately.
 
 #### Checking CLI principals
 
@@ -503,7 +542,8 @@ Enrollment refuses, and leaves the database, inventory and witness unchanged,
 when: the database already has a marker; an inventory already exists; the
 witness prefix holds anything other than the identical genesis; the
 credentials file or an existing journal is group- or other-readable; the
-witness profile differs from the configuration; the database path is a
+witness profile differs from the configuration; the witness does not keep the
+first record of a key; the database path is a
 symlink or not a regular file; or its device/inode changes before the marker
 is written. Credentials are read only from `credentials_file` and never
 appear in the report or errors.

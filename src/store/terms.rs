@@ -381,9 +381,25 @@ impl Store {
 
     /// Look up a persisted or already allocated query-local term without
     /// creating either. Snapshot planners use this to target transient terms.
+    ///
+    /// The order is the one bindings carry: the local id, else the id of the
+    /// first attached layer that interns the IRI, else a transient one.
     pub(crate) fn query_term_id(&self, iri: &str) -> Result<Option<i64>> {
         if let Some(id) = self.lookup(iri)? {
             return Ok(Some(id));
+        }
+        // Not memoized: a later write may intern the IRI locally. A FILTER asks
+        // once per row, so the compiled statement is cached.
+        for a in &self.attachments {
+            let sql = format!("SELECT id FROM {}.terms WHERE iri = ?1", a.alias);
+            let id = self
+                .conn
+                .prepare_cached(&sql)?
+                .query_row(params![iri], |row| row.get(0))
+                .optional()?;
+            if id.is_some() {
+                return Ok(id);
+            }
         }
         Ok(self
             .term_cache
@@ -395,18 +411,18 @@ impl Store {
 
     /// Represent an IRI in a read-only query result without mutating the term dictionary.
     ///
-    /// Existing terms retain their persisted id so bindings join with local data.
+    /// Existing terms retain their persisted id so bindings join with stored data.
+    /// That includes a term only an attached layer holds: a transient id for it
+    /// would equal no binding, so `FILTER(?t = <iri>)` matched nothing and
+    /// `!=` kept every row.
     /// Query-only terms receive a store-local negative id held solely in the result cache;
     /// it resolves for serialization but can never be mistaken for a persisted fact id.
     /// New transient terms obey the cache admission limit; existing terms still resolve.
     pub(crate) fn query_ref(&self, iri: &str) -> Result<i64> {
-        if let Some(id) = self.lookup(iri)? {
+        if let Some(id) = self.query_term_id(iri)? {
             return Ok(id);
         }
         let mut cache = self.term_cache.borrow_mut();
-        if let Some(id) = cache.transient_iri_to_id.get(iri) {
-            return Ok(*id);
-        }
         if cache.transient_id_to_iri.len() >= cache.limit {
             return Err(Error::Store(
                 "transient query term cache limit reached".into(),

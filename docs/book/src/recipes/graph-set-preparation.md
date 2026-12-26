@@ -495,6 +495,19 @@ the legacy file, start the service once with the settings, and finish
 does not have the declared projections keeps the behavior it already had: the
 server warns, starts, and refuses `/projections` aggregates.
 
+### Replication readers of the enrolled legacy store
+
+A server that holds this admission also serves `POST /replicate/stream` from
+the legacy store. Its pooled readers share the writer's admission. ROOT and
+the unrelated graphs keep their cursors through cutover and reverse. If the
+admission is revoked, open streams end and new requests get 403. A restart
+with a fresh admission is then required.
+
+The moved members are refused on this stream with 400 while the owner holds
+them. `/share/asof` without `owner_cut` still copies the retained member, as
+sealed at the cutover, and does not contain the owner's later writes. Take the
+first copy of a moved member from its owner, with `owner_cut`.
+
 ## Retained-state set reverse
 
 `pilot set-reverse` reconciles every member of a prepared set back into the
@@ -584,6 +597,22 @@ while that member is imported. The rows of a member are sorted in runs of at
 most 512 MiB for each file. A larger member continues in unnamed temporary files
 in the directory of its database, which therefore needs free space for about the
 size of that member. Each connection adds a page cache of 256 MiB.
+
+### Return replication readers to the legacy store
+
+Restart the legacy server with its `legacy_witness_config`, the live successor
+catalog, and no prefix for the reversed owner. Then, for each reader:
+
+| Reader's cursor | What the legacy stream does | Next step |
+| --- | --- | --- |
+| ROOT or an unrelated graph | Resumes. Changes made during the cutover arrive once. | None. |
+| A member, from before the reverse | Refuses with 409 `member_migration_boundary`. | Take a new first copy from `/share/asof` and follow from its `watermark_tx`. |
+| A member, from the owner's stream | Refuses it. The owner has its own store ID and transaction numbers. | Take a new first copy from `/share/asof`, as above. |
+
+The new first copy contains the writes made on the owner, once each. The
+stream then continues from that copy. The server never skips the crossing
+silently: a member cursor from before the reverse gets no session at all, even
+if it comes from a copy of the retained member taken during the cutover.
 
 ## Retire the reversed owner
 

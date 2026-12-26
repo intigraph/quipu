@@ -12,6 +12,7 @@ impl Default for SearchConfig {
             request_timeout_ms: 0,
             episode_request_timeout_ms: 0,
             max_join_rows: 1_000_000,
+            refuse_unbound_text_scans: false,
             anchored: false,
             neighborhood: false,
             keyword: true,

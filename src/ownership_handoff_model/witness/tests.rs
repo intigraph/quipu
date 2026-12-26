@@ -412,6 +412,12 @@ impl Objects for ForeignName {
     fn create(&self, key: &str, bytes: &[u8]) -> Reply<Created> {
         self.0.create(key, bytes)
     }
+    fn probe_get(&self, key: &str) -> Reply<Option<Object>> {
+        self.0.probe_get(key)
+    }
+    fn probe_create(&self, key: &str, bytes: &[u8]) -> Reply<Created> {
+        self.0.probe_create(key, bytes)
+    }
     fn list(&self, limit: usize) -> Reply<Vec<String>> {
         match self.0.list(limit) {
             Reply::Ok(mut names) => {

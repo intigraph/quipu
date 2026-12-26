@@ -70,6 +70,9 @@ impl WitnessSource for Source {
         }
         self.witness.head_evidence(store_id, anchor)
     }
+    fn keeps_first_record(&self) -> std::result::Result<(), NotKept> {
+        self.witness.keeps_first_record()
+    }
 }
 
 struct Fixture {
@@ -486,6 +489,9 @@ fn unknown_profile_refuses() {
             self.0
                 .head_evidence("not-the-inventory-profile", store_id, anchor, nonce)
         }
+        fn keeps_first_record(&self) -> std::result::Result<(), NotKept> {
+            self.0.keeps_first_record()
+        }
     }
     let config = EnrolledStartup {
         inventory: &f.inventory,
@@ -530,6 +536,9 @@ fn admission_through_the_s3_witness_backend_and_emulator() {
                 return Reply::Unknown;
             }
             self.0.head_evidence(store_id, anchor)
+        }
+        fn keeps_first_record(&self) -> std::result::Result<(), NotKept> {
+            self.0.keeps_first_record()
         }
     }
 
@@ -620,6 +629,9 @@ fn enrolled_handle_takes_the_native_writer_lease() {
 
 #[path = "ownership_admission_owner_tests.rs"]
 mod graph_owner_startup;
+
+#[path = "ownership_admission_reader_tests.rs"]
+mod pool_reader;
 
 /// The keyword-index DDL that the `cc1416eb` startup ran in autocommit, before
 /// startup stopped writing entity keyword schema. It is kept verbatim so the

@@ -134,6 +134,54 @@ fn enrolled_factory_admits_over_verified_tls_and_refuses_untrusted_tls() {
     );
 }
 
+/// The enrolled store is sound; the witness behind it was replaced or changed.
+#[test]
+fn a_witness_that_overwrites_records_refuses_the_start() {
+    let f = fixture();
+    f.legacy.fence_routed_graph(GRAPH, 7, 4).unwrap();
+    let emulator = Emulator::start();
+    let tls = TlsBridge::start(&emulator.endpoint);
+    let mut c = config(&f);
+    c.endpoint = tls.endpoint.clone();
+    c.bucket = BUCKET.into();
+    c.region = "us-east-1".into();
+    c.prefix = PREFIX.into();
+    c.witness_ca_der = Some(tls.der.clone());
+    enroll(&f, &c, &emulator);
+    let start = || {
+        enabled()
+            .admit_enrolled(
+                catalog_for(&f.route),
+                &f.legacy,
+                &c,
+                || {
+                    Ok((
+                        "AKIAIOSFODNN7EXAMPLE".into(),
+                        "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY".into(),
+                    ))
+                },
+                |_| Ok(()),
+            )
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    };
+    let receipt = f.root.join("owner.journal.startup-receipt");
+    emulator.state.lock().unwrap().overwrites = true;
+    let refusal = start().unwrap_err();
+    assert!(
+        refusal.contains("does not keep the first record") && !refusal.contains('\n'),
+        "{refusal}"
+    );
+    assert!(!receipt.exists());
+    // A witness that is away gives the answer that it always gave.
+    emulator.push(crate::ownership_handoff_model::witness::s3_emulator::EmuFault::Status500);
+    let refusal = start().unwrap_err();
+    assert!(refusal.contains("witness head is UNKNOWN"), "{refusal}");
+    emulator.state.lock().unwrap().overwrites = false;
+    start().expect("a sound witness admits the same files");
+    assert!(receipt.exists());
+}
+
 #[path = "graph_set_enrolled_tls_tests.rs"]
 mod graph_set;
 

@@ -1,5 +1,13 @@
 # arXiv submission card
 
+**Status: submitted.** arXiv identifier
+[2611.34870](https://arxiv.org/abs/2611.34870)
+(DOI [10.48550/arXiv.2611.34870](https://doi.org/10.48550/arXiv.2611.34870)),
+v1 submitted 2026-11-25, primary category `cs.DB`, cross-listed to `cs.AI` and
+`cs.SE`. The title and author on the abstract page match `main.tex`. The
+sections below are the metadata prepared before submission and are kept as
+the record.
+
 **Submission is Stiwi's action.** This file is the prepared metadata so the
 walk-through is a form-fill, not a research task. Nothing here has been sent
 anywhere.
