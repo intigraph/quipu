@@ -26,7 +26,7 @@ fn names(store: &Store) -> &[String] {
 fn refusal(graph: &str, reason: &'static str) -> Error {
     Error::GraphMoved {
         graph: graph.to_owned(),
-        reason,
+        reason: reason.into(),
     }
 }
 

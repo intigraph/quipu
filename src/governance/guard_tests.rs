@@ -398,3 +398,58 @@ fn adding_an_exemplar_invalidates_the_cached_registry() {
         "the citation must appear on the write AFTER the linkage landed: {second}"
     );
 }
+
+#[test]
+fn moved_permissions_refuse_stale_policy_evidence() {
+    let mut store = Store::open_in_memory_test_ns().unwrap();
+    let graph = store.graph_create("urn:evidence").unwrap();
+    let evidence = assert_datum(&store, "urn:doc", RDFS_LABEL, Value::Str("stale".into()));
+    store
+        .transact_to_graph(&[evidence], TS, None, None, graph)
+        .unwrap();
+    let claim = "ASK { GRAPH <urn:evidence> { $target ?p ?v } }";
+    define_policy(&mut store, "urn:gate", DOC_TYPE, claim);
+    define_policy(&mut store, "urn:local", NOTE_TYPE, REQUIRE_LABEL);
+    store.governance_config_mut().enforce_on_write = true;
+    assert!(ask(&store, &claim.replace("$target", "<urn:doc>")));
+    store.set_moved_graphs(vec!["urn:evidence".into()]);
+    let doc = assert_datum(&store, "urn:doc", RDF_TYPE, type_ref(&store, DOC_TYPE));
+    let err = store.transact(&[doc], TS, None, None).unwrap_err();
+    assert!(
+        matches!(&err,Error::GraphMoved{graph,..} if graph=="urn:evidence"),
+        "{err}"
+    );
+    assert!(err.to_string().contains("urn:gate"));
+    assert!(!has_any_fact(&store, "urn:doc"));
+    let note = assert_datum(&store, "urn:note", RDF_TYPE, type_ref(&store, NOTE_TYPE));
+    assert!(matches!(
+        store.transact(std::slice::from_ref(&note), TS, None, None),
+        Err(Error::PolicyDenied(_))
+    ));
+    let label = assert_datum(&store, "urn:note", RDFS_LABEL, Value::Str("ok".into()));
+    store.transact(&[note, label], TS, None, None).unwrap();
+}
+
+#[test]
+fn moved_permissions_refuse_an_empty_evidence_probe() {
+    let mut store = Store::open_in_memory_test_ns().unwrap();
+    store.graph_create("urn:evidence").unwrap();
+    define_policy(&mut store, "urn:gate", DOC_TYPE, REQUIRE_LABEL);
+    let probe = assert_datum(
+        &store,
+        "urn:gate",
+        &format!("{DEFAULT_BASE_NS}evidenceProbe"),
+        Value::Str("ASK FROM <urn:evidence> { $target ?p ?v }".into()),
+    );
+    store.transact(&[probe], TS, None, None).unwrap();
+    store.governance_config_mut().enforce_on_write = true;
+    store.set_moved_graphs(vec!["urn:evidence".into()]);
+    let doc = assert_datum(&store, "urn:doc", RDF_TYPE, type_ref(&store, DOC_TYPE));
+    let err = store.transact(&[doc], TS, None, None).unwrap_err();
+    assert!(
+        matches!(&err, Error::GraphMoved { graph, .. } if graph == "urn:evidence"),
+        "{err}"
+    );
+    assert!(err.to_string().contains("urn:gate"));
+    assert!(!has_any_fact(&store, "urn:doc"));
+}

@@ -109,6 +109,15 @@ History is what the central file recorded before the move. It never shows what
 was written later. `PUT`, `POST` and `DELETE` of `/rdf-graph-store` on a moved
 graph are refused by the fence in the file, whatever the server is told.
 
+## Write permissions after a move
+
+The central writer cannot use the frozen copy to authorize a change.
+A [predicate grant](scoped-writers.md) with a moved `class_graph` returns
+`graph_moved` on both reads and writes. If a live policy claim or evidence
+probe reads a moved graph, the write rolls back with `graph_moved` and the
+policy IRI in the reason. This applies even with `central_reads` enabled.
+ROOT-only policies and historical checks pinned to a transaction are unchanged.
+
 ## Named queries on a split server
 
 `POST /ask` lists the catalog and answers ROOT and local queries even with
