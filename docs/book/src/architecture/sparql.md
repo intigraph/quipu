@@ -12,6 +12,36 @@
 Quipu evaluates SPARQL against the SQLite fact log. Eligible joins can
 use the [in-memory read model](read-model.md) for current facts in one graph.
 
+## Pattern order in groups with a type
+
+You can write the patterns of a group in any order. This includes a group
+with a constant type, such as `?a a ex:Activity`, which matches subclasses
+too and so runs as a nested loop instead of a hash join.
+
+Quipu starts at the pattern that matches the fewest facts, then prefers
+patterns that share a variable with the rows it already has. It counts at
+most 4,096 facts per pattern. Above that it uses a fixed order: a pattern
+with a constant subject or object first, then a type, then a whole
+predicate. A small class does not displace a constant on another subject,
+because its size says nothing about how many rows join to it.
+
+When a type runs after another pattern, one statement tests the subjects of
+up to 512 rows. Quipu reads the subclasses once for that step, not once per
+row. So a sparse pattern can run before a large class at a low cost. In a named
+graph a type matches only the stated class, and each row uses one index probe.
+`scripts/bench-type-order.sh` compares the times of several revisions.
+
+Three cases differ:
+
+- A text `FILTER` on a variable of the group, such as `CONTAINS`, keeps the
+  written order, because its text index serves only the first pattern.
+- A store with attached layers uses the fixed order without counting.
+- `COUNT` and `GROUP BY` queries that stream their group keep the written
+  order.
+
+Without `ORDER BY`, the order of the result rows is not defined, and `LIMIT`
+may return any matching rows.
+
 ## Preparing ordered historical pages
 
 A small join or OPTIONAL at a transaction pin can probe incoming edges
@@ -159,7 +189,7 @@ and `ex:` stands for `http://example.org/`.
 | GROUP BY | Supported | `GROUP BY ?type` |
 | HAVING | Supported | `HAVING(COUNT(?s) > 2)` |
 | EXTEND (BIND) | Supported | Computed variables |
-| VALUES | Supported | `VALUES ?x { "a" "b" }`, multi-column, `UNDEF` (`src/sparql/values.rs`) |
+| VALUES | Supported | `VALUES ?x { "a" "b" }`, multi-column, `UNDEF` (`src/sparql/values.rs`). Up to 1024 listed subjects are looked up one by one; an IRI the store does not know, or a literal, matches nothing without a scan. This includes a `UNION` beside the list, with `GRAPH <iri>` or `GRAPH ?g` in its branches, when each pattern in each branch has a listed or constant subject; a branch with `FILTER`, `OPTIONAL`, `MINUS` or a path keeps the scan |
 | Property paths | Supported | Reverse `^`, Sequence `/`, Alternative `\|`, `*`, `+` (`src/sparql/property_path.rs`) |
 
 ### Correlated existence checks

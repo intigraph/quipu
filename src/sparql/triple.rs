@@ -30,10 +30,11 @@ use crate::store::Store;
 use crate::types::Value;
 
 use super::pattern_util::{
-    resolve_object_pattern, resolve_predicate_pattern, resolve_subject_pattern, triple_pattern_vars,
+    resolve_object_pattern, resolve_predicate_pattern, resolve_subject_pattern,
 };
 use super::rdfs::{
-    collect_class_and_subclasses, eval_type_pattern_with_subclasses, is_rdf_type_pattern,
+    collect_class_and_subclasses, eval_type_pattern_with_subclasses, expands_subclasses,
+    is_rdf_type_pattern,
 };
 use super::triple_bind::{MatchedRow, bind_row_inner};
 use super::{Bindings, GraphScope, TemporalContext};
@@ -47,6 +48,9 @@ pub fn eval_bgp(
 ) -> Result<(Vec<Bindings>, Vec<String>)> {
     if patterns.is_empty() {
         return Ok((vec![seed.clone()], vec![]));
+    }
+    if let Some(nothing) = super::pattern_util::unmatchable_bgp(patterns, seed) {
+        return Ok(nothing);
     }
     if let Some(result) = super::sparse_bgp::try_eval(store, patterns, ctx, seed)? {
         super::profile::choice("bgp_sparse_bgp", 1, Some(result.0.len()));
@@ -82,62 +86,7 @@ pub fn eval_bgp(
         return Ok(result);
     }
 
-    let mut result_rows: Vec<Bindings> = vec![seed.clone()];
-    let mut all_vars = Vec::new();
-
-    for (pi, tp) in patterns.iter().enumerate() {
-        // LIMIT pushdown (quipu-0lr): only the LAST pattern may stop early —
-        // an earlier pattern's rows are join input, and any of them might
-        // survive the remaining patterns. For the last one, every bound row
-        // IS a solution, so `row_limit` of them is enough; rusqlite steps the
-        // statement lazily, so breaking out genuinely stops the scan instead
-        // of discarding a completed one.
-        let last = pi + 1 == patterns.len();
-        let mut new_rows = Vec::new();
-        for (i, existing) in result_rows.iter().enumerate() {
-            // BGP accumulation multiplies row counts pattern-by-pattern —
-            // the SQLite handler interrupts a grinding statement, but the
-            // row-count explosion itself is only visible here.
-            super::pattern_util::check_eval_budget(ctx, i, new_rows.len())?;
-            let remaining = match (last, ctx.row_limit) {
-                (true, Some(cap)) => {
-                    if new_rows.len() >= cap {
-                        break;
-                    }
-                    Some(cap - new_rows.len())
-                }
-                _ => None,
-            };
-            // One seed may produce the entire relation. Bound that scan to
-            // one row beyond its remaining budget, then refuse before retaining
-            // an oversized relation; never silently truncate a query result.
-            let budget = ctx
-                .materialization_cap
-                .map(|cap| cap.saturating_sub(new_rows.len()).saturating_add(1));
-            let limit = match (remaining, budget) {
-                (Some(a), Some(b)) => Some(a.min(b)),
-                (a, b) => a.or(b),
-            };
-            let matches = eval_triple_pattern_limited(store, tp, existing, ctx, limit)?;
-            if let Some(cap) = ctx.materialization_cap
-                && new_rows.len().saturating_add(matches.len()) > cap
-            {
-                return Err(crate::Error::QueryComplexity { limit: cap });
-            }
-            new_rows.extend(matches);
-        }
-        result_rows = new_rows;
-
-        // Track variables.
-        for var in triple_pattern_vars(tp) {
-            if !all_vars.contains(&var) {
-                all_vars.push(var);
-            }
-        }
-    }
-
-    super::profile::choice("bgp_nested", 1, Some(result_rows.len()));
-    Ok((result_rows, all_vars))
+    super::nested_loop::eval(store, patterns, ctx, seed)
 }
 
 // The SQL `IN`-clause builders live in `sql_in` (size ratchet split).
@@ -221,7 +170,9 @@ fn visit_triple_pattern_limited(
     mut emit: Option<&mut dyn FnMut(Bindings) -> Result<()>>,
 ) -> Result<usize> {
     let streaming = matches!(mode, ScanMode::Streamed);
-    if limit == Some(0) {
+    // Not every caller comes through `eval_bgp`, and an earlier pattern can
+    // bind a literal where this one needs a node.
+    if limit == Some(0) || super::pattern_util::binds_no_node(tp, bindings) {
         return Ok(0);
     }
     // GraphPattern::Graph uses -1 only for an absent or dataset-excluded
@@ -248,7 +199,7 @@ fn visit_triple_pattern_limited(
     // read from `g = 0` and applied to an answer that already contains it, not
     // across a boundary. A `FROM` that redefines the default away from ROOT
     // still fails both predicates and stays literal.
-    if (ctx.graph.is_root_default() || (ctx.entails_rdfs && ctx.graph.includes_root_default()))
+    if expands_subclasses(ctx)
         && is_rdf_type_pattern(tp)
         && let TermPattern::NamedNode(class_node) = &tp.object
     {

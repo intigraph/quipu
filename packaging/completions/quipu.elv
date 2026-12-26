@@ -670,7 +670,7 @@ set edit:completion:arg-completer[quipu] = {|@words|
             cand --emit-decisions 'Write merge decisions to this file'
             cand --decisions 'Conflict decisions file'
             cand --reviewer 'With --decisions only: identity reviewing the decided rows'
-            cand --slot-scoped 'With --emit-decisions only: emit slot-scoped (v2) decision rows; refused alone'
+            cand --slot-scoped 'With --emit-decisions only: emit slot-scoped (v3) decision rows; refused alone'
             cand --propose 'With --emit-decisions only: also fill a proposal per row; refused alone'
             cand --dry-run 'With --decisions only: preview applying the decisions; refused alone'
             cand -h 'Print help'

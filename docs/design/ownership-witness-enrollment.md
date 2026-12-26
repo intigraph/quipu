@@ -125,7 +125,7 @@ owner did; it grants nothing by itself.
 | Another Quipu store as witness | Circular: the fenced system would vouch for itself, and it needs its own rollback story. Not selected |
 | Signed append-only git history | Gives attribution, but has no native compare-and-swap, and force-push or administrative rewrite falls inside the fault window. Not selected |
 | Lease or consensus service | New infrastructure, and lease semantics that Option A rejected. Not selected |
-| Object storage with conditional create and strong read-after-write consistency | Create-only keys give one winner per key; durability and freshness come from a store outside the host; it reuses an existing service principal. **Selected as the first adapter** |
+| Object storage with conditional create and strong read-after-write consistency | Create-only keys give one winner per key; durability and freshness come from a store outside the host; it reuses an existing service principal. **Selected as the first adapter.** Not every S3 server qualifies: Garage 2.2.0 and 2.6.0 ignore `If-None-Match` on `PUT` and overwrite (measured 2026-12-25) |
 
 ### Record layout
 
@@ -320,6 +320,9 @@ after the D1 binding succeeds:
 | `PENDING(g+1)` | `Active(g+1)`, same successor | Transition path completes journal `ACTIVE`; then admit (crash after step 7) |
 | `PENDING(g+1)` | predecessor outcome absent, `ABANDONED`, or a certificate that differs or names another destination | `UNKNOWN`: refuse |
 | any | the anchor's own records missing (`ACTIVE(g)` for an `ACTIVE`/`RETIRING`/`RETIRED` journal; the predecessor `RETIRED` outcome for `PENDING`) | `UNKNOWN`: refuse. The journal never gets ahead of its anchor under this protocol, so this means witness loss or tampering |
+
+**Proposed change:** an owner that restarts within the same boot may start without the
+witness. See [the rule and its proof](enrolled-store-recovery.md#a-restart-while-the-witness-is-away).
 
 A running, already admitted owner does **not** consult the witness per commit.
 A witness outage blocks startup and handoff, not running commits. This is the

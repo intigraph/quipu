@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fail if README.md loses its badge row or the DOI/arXiv citation links.
+"""Fail if README.md loses its badge row or the DOI and arXiv citation links.
 
 #696 dropped the row in a README rewrite and nothing noticed for twelve days
 (aegis-58r). Each badge must stay inside the marked block as a link AND an
@@ -22,8 +22,14 @@ REQUIRED = [
     ("docs", "https://intigraph.github.io/quipu/", "img.shields.io/badge/docs-"),
     ("Zenodo DOI", "https://doi.org/10.5281/zenodo.21878428", "10.5281%2Fzenodo.21878428"),
     ("arXiv", "https://arxiv.org/abs/2608.16813", "img.shields.io/badge/arXiv-2608.16813"),
+    ("merge-paper arXiv", "https://arxiv.org/abs/2611.34870", "img.shields.io/badge/arXiv-2611.34870"),
     ("stack", "https://github.com/intigraph/tambo", "img.shields.io/badge/stack-"),
 ]
+CITATIONS = (
+    "https://doi.org/10.5281/zenodo.21878428",
+    "https://arxiv.org/abs/2608.16813",
+    "https://arxiv.org/abs/2611.34870",
+)
 # Deliberate former-name refusal control: these patterns must remain rejected.
 RETIRED = ("github.com/scbrown/", "github.com/scbrown/caboodle", "caboodle")
 BLOCK = re.compile(r"<!-- badges:start\b.*?-->(.*?)<!-- badges:end -->", re.S)
@@ -43,7 +49,7 @@ def problems(text: str) -> list[str]:
         for retired in RETIRED:
             if retired in href or retired in src:
                 found.append(f"badge points at a retired name ({retired}): {href}")
-    for citation in ("https://doi.org/10.5281/zenodo.21878428", "https://arxiv.org/abs/2608.16813"):
+    for citation in CITATIONS:
         if citation not in text:
             found.append(f"citation link missing from README: {citation}")
     return found
@@ -62,7 +68,7 @@ def main(argv: list[str]) -> int:
     if found:
         print(f"{len(found)} README badge problem(s). Restore the row; see aegis-58r.")
         return 1
-    print(f"OK: {len(REQUIRED)} README badges and both citation links present")
+    print(f"OK: {len(REQUIRED)} README badges and all {len(CITATIONS)} citation links present")
     return 0
 
 
