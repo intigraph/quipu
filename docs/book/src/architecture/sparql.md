@@ -210,10 +210,6 @@ or `EXISTS` therefore matches the rows of every file. This includes the name in
 `GRAPH ?g`: a graph that several files hold is one graph, and a triple repeated
 in it is one row.
 
-`FILTER(?x = <iri>)` is an exception. While only attached files hold the IRI,
-the comparison is false and the rows are missing without an error. Write the IRI
-in the pattern or in `VALUES` instead.
-
 This follows the current dictionaries. If the main file learns an IRI after the
 store was opened, the next query uses the new id; the store need not be
 reopened. A scan with an unbound subject remembers up to 16,384 of these answers
