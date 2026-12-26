@@ -427,18 +427,19 @@ impl Store {
             }
             ReverseState::Reconciling => {
                 self.conn.execute_batch(&format!("SAVEPOINT {SAVEPOINT}"))?;
-                match self.import_and_prove(plan.graph, sides, &at, to_r, to_g) {
-                    Ok(()) => {
-                        self.conn.execute_batch(&format!("RELEASE {SAVEPOINT}"))?;
-                        Ok(ReverseState::Proven)
-                    }
-                    Err(error) => {
-                        crate::store::release::rollback_release(&self.conn, SAVEPOINT)?;
-                        self.read_model.borrow_mut().clear();
-                        self.term_cache.borrow_mut().clear_persistent();
-                        Err(error)
-                    }
+                let result = match self.import_and_prove(plan.graph, sides, &at, to_r, to_g) {
+                    Ok(()) => crate::store::release::release(&self.conn, SAVEPOINT)
+                        .map(|()| ReverseState::Proven)
+                        .map_err(Error::from),
+                    Err(error) => crate::store::release::rollback_release(&self.conn, SAVEPOINT)
+                        .map_err(Error::from)
+                        .and(Err(error)),
+                };
+                if result.is_err() {
+                    self.read_model.borrow_mut().clear();
+                    self.term_cache.borrow_mut().clear_persistent();
                 }
+                result
             }
             ReverseState::Proven => {
                 let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;

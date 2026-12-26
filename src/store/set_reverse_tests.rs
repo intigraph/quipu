@@ -948,3 +948,179 @@ fn a_streamed_comparison_equals_the_comparison_of_two_exports() {
         }
     }
 }
+
+#[test]
+fn rejected_import_commit_forces_a_full_read_on_reuse() {
+    let mut lab = Lab::new();
+    let lock = lab.lock();
+    let graph = GRAPHS[0];
+    let plan = ReversePlan {
+        graph,
+        catalog_revision: 3,
+        generation: 7,
+    };
+    let sealed = lab.legacy.member_current_digest(graph).unwrap();
+    let mut member = SetMember::read(&mut lab.legacy, lock.reader(), graph, &sealed).unwrap();
+    lab.legacy
+        .retained_reverse_step(&plan, &mut member, AT)
+        .unwrap();
+
+    // Reject the outer RELEASE after the imported facts have passed equality.
+    lab.legacy.conn.commit_hook(Some(|| true)).unwrap();
+    let err = lab
+        .legacy
+        .retained_reverse_step(&plan, &mut member, AT)
+        .unwrap_err();
+    lab.legacy.conn.commit_hook(None::<fn() -> bool>).unwrap();
+    assert!(
+        matches!(&err, Error::Sqlite(rusqlite::Error::SqliteFailure(code, _))
+        if code.extended_code == rusqlite::ffi::SQLITE_CONSTRAINT_COMMITHOOK),
+        "{err}"
+    );
+    assert_eq!(member.reads, [2, 1]);
+    assert!(lab.legacy.conn.is_autocommit());
+    assert_eq!(lab.legacy.member_current_digest(graph).unwrap(), sealed);
+    assert!(!lab.legacy.retained_reverse_equal(&mut member).unwrap());
+    assert_eq!(member.reads, [3, 1]);
+    assert!(lab.run(&lock, true).unwrap().catalog_published);
+}
+
+#[test]
+fn source_fence_allowances_are_exact_at_each_step() {
+    for n in [1, 3] {
+        for extra in [false, true] {
+            let mut lab = Lab::new();
+            let lock = lab.lock();
+            let graph = GRAPHS[0];
+            let plan = ReversePlan {
+                graph,
+                catalog_revision: 3,
+                generation: 7,
+            };
+            let legacy = &mut lab.legacy;
+            for i in 0..n {
+                legacy
+                    .cut_over_routed_source(&format!("snapshot:p{i}"), graph, 3, 7, AT)
+                    .unwrap();
+            }
+            assert_eq!(legacy.routed_source_fence_rows().unwrap().len(), n);
+            if extra {
+                // One unexpected write during each ledger operation.
+                legacy
+                    .conn
+                    .execute_batch(
+                        "CREATE TEMP TABLE unexpected(x);
+                     CREATE TEMP TRIGGER move AFTER UPDATE ON routed_graph_fence
+                     BEGIN INSERT INTO unexpected VALUES (1); END;
+                     CREATE TEMP TRIGGER restore AFTER INSERT ON routed_graph_fence
+                     BEGIN INSERT INTO unexpected VALUES (1); END;
+                     CREATE TEMP TRIGGER lift AFTER DELETE ON routed_graph_fence
+                     WHEN EXISTS (SELECT 1 FROM routed_graph_reconcile WHERE state='proven')
+                     BEGIN INSERT INTO unexpected VALUES (1); END;",
+                    )
+                    .unwrap();
+            }
+            let sealed = legacy.member_current_digest(graph).unwrap();
+            let mut member = SetMember::read(legacy, lock.reader(), graph, &sealed).unwrap();
+            let mut reads = 1;
+            for state in [
+                ReverseState::Reconciling,
+                ReverseState::Proven,
+                ReverseState::Lifted,
+            ] {
+                assert_eq!(
+                    legacy
+                        .retained_reverse_step(&plan, &mut member, AT)
+                        .unwrap(),
+                    state
+                );
+                assert_eq!(
+                    legacy.retained_reverse_equal(&mut member).unwrap(),
+                    state != ReverseState::Reconciling
+                );
+                // Import always reads once to prove the new facts.
+                reads += usize::from(state == ReverseState::Proven) + usize::from(extra);
+                assert_eq!(member.reads, [reads, 1], "{state:?}, n={n}, extra={extra}");
+                let sources = legacy.routed_source_fence_rows().unwrap();
+                assert_eq!(
+                    sources.len(),
+                    if state == ReverseState::Lifted { 0 } else { n }
+                );
+                assert!(
+                    sources
+                        .iter()
+                        .all(|(_, g, r, v)| g == graph && (*r, *v) == (4, 8))
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn failed_import_sort_rolls_back_and_resumes_after_repair() {
+    use crate::store::bounded_sort::NEXT_SPILL_DIR;
+    let mut lab = Lab::new();
+    let lock = lab.lock();
+    let graph = GRAPHS[0];
+    let plan = ReversePlan {
+        graph,
+        catalog_revision: 3,
+        generation: 7,
+    };
+    let sealed = lab.legacy.member_current_digest(graph).unwrap();
+    let mut member = SetMember::read(&mut lab.legacy, lock.reader(), graph, &sealed).unwrap();
+    lab.legacy
+        .retained_reverse_step(&plan, &mut member, AT)
+        .unwrap();
+    let before = outcome(&lab);
+    let head = lab.legacy.latest_tx_id().unwrap();
+    let fences = lab.legacy.routed_graph_fence_rows().unwrap();
+
+    // Fail the equality sort inside the savepoint, after reconciliation.
+    let dir = lab.dir.path().join("spill");
+    std::fs::write(&dir, []).unwrap();
+    NEXT_SPILL_DIR.set(Some(dir.clone()));
+    let error = lab
+        .legacy
+        .retained_reverse_step(&plan, &mut member, AT)
+        .unwrap_err();
+    assert!(
+        matches!(error, Error::Store(ref msg) if msg.starts_with("sorting graph rows:")),
+        "{error}"
+    );
+    assert_eq!(member.reads, [2, 1]);
+    assert!(lab.legacy.conn.is_autocommit());
+    assert_eq!(outcome(&lab), before);
+    assert_eq!(lab.legacy.latest_tx_id().unwrap(), head);
+    assert_eq!(lab.legacy.member_current_digest(graph).unwrap(), sealed);
+    assert_eq!(lab.legacy.routed_graph_fence_rows().unwrap(), fences);
+    assert_eq!(
+        lab.legacy
+            .retained_reverse_state(&plan, &mut member)
+            .unwrap(),
+        ReverseState::Reconciling
+    );
+    std::fs::remove_file(&dir).unwrap();
+    std::fs::create_dir(&dir).unwrap();
+    let mut retry = SetMember::read(&mut lab.legacy, lock.reader(), graph, &sealed).unwrap();
+    NEXT_SPILL_DIR.set(Some(dir));
+    assert_eq!(
+        lab.legacy
+            .retained_reverse_step(&plan, &mut retry, AT)
+            .unwrap(),
+        ReverseState::Proven
+    );
+    assert!(NEXT_SPILL_DIR.take().is_none());
+    let result = lab.run(&lock, true).unwrap();
+    assert!(result.catalog_published);
+    assert!(result.members.iter().all(|m| m.state == "lifted"));
+    let mut straight = Lab::new();
+    let straight_lock = straight.lock();
+    straight.run(&straight_lock, true).unwrap();
+    let (facts, states, steps, catalog) = outcome(&lab);
+    let (expected_facts, expected_states, expected_steps, _) = outcome(&straight);
+    assert_eq!(facts, expected_facts);
+    assert_eq!(states, expected_states);
+    assert_eq!(steps, expected_steps);
+    assert_eq!(catalog, lab.next);
+}

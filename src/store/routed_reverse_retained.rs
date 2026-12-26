@@ -16,7 +16,7 @@ pub(in crate::store) struct SetMember<'a> {
     sealed: &'a str,
     owner: &'a Store,
     owner_watch: Watch,
-    legacy_watch: Watch,
+    legacy_watch: Option<Watch>,
     owner_digest: String,
     owner_facts: usize,
     legacy_digest: String,
@@ -42,7 +42,7 @@ impl<'a> SetMember<'a> {
             sealed,
             owner,
             owner_watch,
-            legacy_watch,
+            legacy_watch: Some(legacy_watch),
             owner_digest: found.owner,
             owner_facts: found.owner_facts,
             legacy_digest: found.legacy,
@@ -71,17 +71,20 @@ impl<'a> SetMember<'a> {
     }
 
     fn legacy_digest(&mut self, legacy: &Store) -> Result<&str> {
-        if !self.legacy_watch.holds(legacy)? {
-            self.reads[0] += 1;
-            let watch = Watch::start(legacy)?;
-            let g = legacy.committed_graph_id(self.graph)?;
-            let digest = sorted_digest(legacy, self.graph, g)?;
-            if digest != self.legacy_digest {
-                self.legacy_digest = digest;
-                self.difference = None;
-            }
-            self.legacy_watch = watch;
+        if let Some(watch) = self.legacy_watch
+            && watch.holds(legacy)?
+        {
+            return Ok(&self.legacy_digest);
         }
+        self.reads[0] += 1;
+        let watch = Watch::start(legacy)?;
+        let g = legacy.committed_graph_id(self.graph)?;
+        let digest = sorted_digest(legacy, self.graph, g)?;
+        if digest != self.legacy_digest {
+            self.legacy_digest = digest;
+            self.difference = None;
+        }
+        self.legacy_watch = Some(watch);
         Ok(&self.legacy_digest)
     }
 }
@@ -124,7 +127,9 @@ impl Sides for SetMember<'_> {
     }
 
     fn wrote(&mut self, legacy: &Store, before: u64, rows: u64) {
-        self.legacy_watch.account(legacy, before, rows);
+        if let Some(watch) = &mut self.legacy_watch {
+            watch.account(legacy, before, rows);
+        }
     }
 }
 
@@ -147,7 +152,10 @@ impl Store {
         member: &mut SetMember<'_>,
         at: &str,
     ) -> Result<ReverseState> {
+        // SQLite counts writes even when COMMIT or RELEASE rolls them back.
+        // A digest read inside the failed step may describe discarded facts.
         self.reverse_step_of(plan, member, at)
+            .inspect_err(|_| member.legacy_watch = None)
     }
 
     /// The legacy member equals the owner member, both as they are now.
