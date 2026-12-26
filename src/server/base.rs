@@ -191,15 +191,6 @@ pub(crate) fn report_federation(store: &quipu::Store, federation: &quipu::Federa
     }
 }
 
-pub(crate) async fn health(State(store): State<SharedStore>) -> impl IntoResponse {
-    if store.ownership_read_only {
-        return axum::Json(
-            json!({"status":"ok", "read_only":true, "reason":"store_ownership_unverified"}),
-        );
-    }
-    axum::Json(json!({"status": "ok"}))
-}
-
 /// Prometheus scrape endpoint (usage measurement). Counters come from the
 /// request middleware and the policy handler; graph counts come from the
 /// periodic snapshot. A scrape never acquires a store connection or scans facts.
@@ -266,31 +257,7 @@ pub(crate) async fn version() -> impl IntoResponse {
 }
 
 #[cfg(test)]
-mod status_tests {
-    #[cfg(unix)]
-    #[tokio::test]
-    async fn health_reports_an_unbound_snapshot_without_waiting_for_the_writer() {
-        let dir = tempfile::tempdir().unwrap();
-        let owner = dir.path().join("owner.db");
-        let copy = dir.path().join("copy.db");
-        drop(quipu::Store::open(owner.to_str().unwrap()).unwrap());
-        quipu::Store::adopt(owner.to_str().unwrap()).unwrap();
-        std::fs::copy(&owner, &copy).unwrap();
-        for (path, unbound) in [(owner, false), (copy, true)] {
-            let store = quipu::Store::open(path.to_str().unwrap()).unwrap();
-            let state = crate::StoreHandle::writer_only(store).into_shared();
-            let response = health(State(state)).await.into_response();
-            assert_eq!(response.status(), 200);
-            let body = axum::body::to_bytes(response.into_body(), 1024)
-                .await
-                .unwrap();
-            let value: JsonValue = serde_json::from_slice(&body).unwrap();
-            assert_eq!(value["status"], "ok");
-            assert_eq!(value["read_only"] == true, unbound);
-            assert_eq!(value["reason"] == "store_ownership_unverified", unbound);
-        }
-    }
-
+mod episode_address_contract_tests {
     use super::*;
 
     #[tokio::test]
@@ -750,7 +717,7 @@ pub(crate) async fn workflow_capabilities(
 /// Read-only server status routes, kept with their handlers.
 pub(crate) fn status_routes() -> axum::Router<SharedStore> {
     axum::Router::new()
-        .route("/health", axum::routing::get(health))
+        .route("/health", axum::routing::get(super::health::check))
         .route("/version", axum::routing::get(version))
         .route("/stats", axum::routing::get(stats))
         .route(

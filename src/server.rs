@@ -54,6 +54,8 @@ mod graph_store;
 mod graph_store_compact;
 #[path = "server/handle.rs"]
 mod handle;
+#[path = "server/health.rs"]
+mod health;
 #[path = "server/input_fields.rs"]
 mod input_fields;
 #[path = "server/knot_completion.rs"]
@@ -360,11 +362,7 @@ async fn main() {
     );
     let relay = relay::open_configured(&store, &config);
     let mut handle = StoreHandle::serving(store, read_pool, &db_path, config.federation.clone());
-    if handle.ownership_read_only {
-        eprintln!(
-            "warning: server is READ-ONLY because store ownership could not be verified for this host and path"
-        );
-    }
+    health::report_startup(&handle);
     handle.query_flights = query_flights;
     handle.process_writer_lock = _writer_lock;
     handle.relay = relay.clone();
