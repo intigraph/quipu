@@ -476,6 +476,7 @@ but not the rest; and keyword otherwise. Hybrid fuses the two with RRF
 | Parameter | Required | Description |
 |-----------|----------|-------------|
 | `query` | No | Natural-language query (auto-embedded; alternative to `embedding`) |
+| `sparql` | No | Only the literal fallback uses this SELECT query to filter candidates. All modes reject queries that can read a moved graph. Use `quipu_hybrid_search` for SPARQL filtering with vectors. |
 | `mode` | No | `semantic`, `keyword` (SQLite FTS5 BM25; needs query text and a complete index, no embedding provider) or `hybrid`; omitted, the server's configured mode applies (`auto` by default, above) |
 | `embedding` | No | Float array (query vector); takes precedence over `query` |
 | `limit` | No | Max results (default: 10) |
