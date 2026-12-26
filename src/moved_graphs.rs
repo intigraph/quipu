@@ -6,8 +6,8 @@
 //! [`SearchConfig::moved_graphs`](crate::config::SearchConfig). Search leaves
 //! them out, names them in `search_scope`, and refuses a request that asks for
 //! one. Reads that hand out one named graph refuse it as well. An empty list is
-//! every store without graph sets: each function here then returns before it
-//! reads anything.
+//! normal for stores without graph sets. Deep-freeze archives are tracked
+//! separately because they still answer queries and vector searches.
 use rusqlite::params;
 use serde_json::{Value as JsonValue, json};
 
@@ -304,17 +304,17 @@ impl LeftOut {
                 if names(store).contains(&graph) || config.graph_exclusion(&graph).is_some() {
                     continue;
                 }
-                let graph_ids = store.lookup_all(&graph)?;
-                let before = ids.len();
-                ids.retain(|id| !graph_ids.contains(id));
-                if before == ids.len() {
-                    continue;
-                }
                 let mode = crate::mcp::tools::search_fusion::resolved_mode(store, input)?;
                 if mode == "semantic"
                     || (mode == "hybrid" && input["alpha"].as_f64().unwrap_or(config.alpha) == 1.0)
                 {
                     return Ok(Self { moved, frozen });
+                }
+                let graph_ids = store.lookup_all(&graph)?;
+                let before = ids.len();
+                ids.retain(|id| !graph_ids.contains(id));
+                if before == ids.len() {
+                    continue;
                 }
                 if !selected(&graph) || input["require_complete"] == true || ids.is_empty() {
                     return Err(archived(&graph));

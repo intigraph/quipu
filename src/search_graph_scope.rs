@@ -8,7 +8,7 @@ pub(crate) struct GraphScope {
     pub explicit: bool,
     pub all: bool,
     prefix_excluded: usize,
-    /// Moved graphs this selection would otherwise have searched.
+    /// Moved graphs and unindexed archives omitted from this selection.
     omitted: crate::moved_graphs::LeftOut,
 }
 

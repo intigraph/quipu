@@ -736,6 +736,13 @@ fn frozen_local_keyword_scope_reports_the_archive_and_keeps_live_hits() {
         assert_eq!(result["search_scope"]["frozen_graphs"], json!([WINDOW]));
         assert!(result["search_scope"]["moved_graphs"].is_null());
     }
+    store.search_config_mut().named_graphs = true;
+    let semantic = crate::search_graph_scope::GraphScope::parse(
+        &store,
+        &json!({"graph":WINDOW,"mode":"semantic"}),
+    )
+    .unwrap();
+    assert!(!semantic.ids.is_empty());
     let seeded = crate::tool_search_query(
         &store,
         &json!({
@@ -753,6 +760,11 @@ fn frozen_local_keyword_scope_reports_the_archive_and_keeps_live_hits() {
             .to_string();
         assert!(msg.contains(WINDOW) && msg.contains("thaw"), "{msg}");
     }
+    store.set_moved_graphs(vec![WINDOW.to_owned()]);
+    let moved = crate::tool_search(&store, &input).unwrap();
+    assert_eq!(moved["search_scope"]["moved_graphs"], json!([WINDOW]));
+    assert!(moved["search_scope"]["frozen_graphs"].is_null());
+    store.set_moved_graphs(Vec::new());
     store.search_config_mut().default_graph_scope = Some("root".into());
     let result = crate::tool_search(&store, &input).unwrap();
     assert!(result["search_scope"]["frozen_graphs"].is_null());

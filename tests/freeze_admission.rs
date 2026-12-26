@@ -98,7 +98,17 @@ fn frozen_local_cli_export_fails_with_thaw_instructions() {
         .unwrap()
         .freeze_graph(GRAPH, dir.path().to_str().unwrap(), TS, None)
         .unwrap();
-    for flags in [vec![], vec!["--read-only"]] {
+    // A read-only export requires a cold file with no WAL or shared memory.
+    rusqlite::Connection::open(db)
+        .unwrap()
+        .execute_batch("PRAGMA wal_checkpoint(TRUNCATE)")
+        .unwrap();
+    let snapshot = dir.path().join("snapshot.db");
+    std::fs::copy(db, &snapshot).unwrap();
+    for (db, flags) in [
+        (db, None),
+        (snapshot.to_str().unwrap(), Some("--read-only")),
+    ] {
         let output = Command::new(env!("CARGO_BIN_EXE_quipu"))
             .args(["export", "--graph", GRAPH, "--db", db])
             .args(flags)
