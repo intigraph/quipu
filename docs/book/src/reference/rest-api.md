@@ -2075,13 +2075,31 @@ pair. Exact-proposal grants retain one active grant per identity and cannot
 coexist with an active pattern grant for that identity. Challenge and commit
 select by the request revision precondition in the proposal, using an additive
 expression index over retained payloads; migration does not rewrite grant rows.
-Each grant revision reserves exactly one
-challenge across all admitted alternatives. Concurrent or duplicate challenges
-refuse without inserting another nonce. A failed or expired commit retains the
-reservation; it does not release authority for a second send. An operator must
-explicitly replace the grant revision to admit a new attempt. Lost responses
-recover through the exact nonce receipt, without resending. Successful commit
-consumes the grant reservation atomically with the nonce and receipt.
+
+A question stays signable until it is signed, withdrawn or expired, and it is
+signed exactly once. Issuing a challenge spends nothing: after a dismissed
+passkey prompt, a reopened page or an expired challenge, ask for a new one. A
+new challenge leaves the open ones valid for their own five minutes, also in
+another tab or on another device. The first commit across all admitted
+alternatives uses the grant revision up, atomically with the nonce and receipt.
+Every other challenge and commit of that revision is then refused with HTTP 403
+and `this grant was already signed`. A failed commit uses nothing up. Lost
+responses recover through the exact nonce receipt, without resending.
+
+One grant revision can have 16 open challenges. The next request is refused
+with HTTP 403 and `too many open challenges for this grant; retry in N seconds`.
+Expired challenges do not count, and the next gateway challenge removes them, so
+the limit clears by itself. A removed challenge is refused as
+`unknown challenge`. A challenge issued through a gateway grant cannot be
+committed with the operator credential.
+
+Stores from versions that spent the grant on its first challenge are changed
+once, when a writer opens them. `attest_gateway_uses` is then keyed by nonce,
+with a unique index that admits one committed row per grant revision. Names,
+columns and rows stay the same: a committed grant stays used up, and one that
+was only reserved can be signed again. The version before can still open the
+changed store. There a grant also gets more than one challenge, without the
+limit of 16, but the index still refuses a second commit.
 
 The native transaction checks scope before challenge insertion and again
 against the stored proposal before consuming its nonce. Validity, revocation
