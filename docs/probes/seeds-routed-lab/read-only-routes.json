@@ -108,6 +108,7 @@
   "POST /align/decide": {"body": {}},
   "POST /align/propose": {"body": {"graph_a": "urn:lab:decisions", "graph_b": "urn:lab:records"}},
   "POST /ask": {"body": {"action": "load", "name": "lab", "template": "ASK { ?s ?p ?o }"}},
+  "POST /attest/grant": {"body": {}},
   "POST /attest/receipt": {"body": {}},
   "POST /context": {"body": {"query": "lab"}},
   "POST /cooccurrence": {"body": {"work_item": "urn:lab:item"}},

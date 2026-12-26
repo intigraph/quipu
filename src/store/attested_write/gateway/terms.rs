@@ -7,7 +7,7 @@ use crate::attest_gateway::{
 use crate::writer_scope::denied;
 use sha2::{Digest, Sha256};
 
-const MAX_ROWS: usize = 256;
+const MAX_ROWS: i64 = 256;
 const MAX_BYTES: usize = 16 * 1024 * 1024;
 
 fn matches_query(grant: &Grant, query: &GrantQuery) -> Result<bool> {
@@ -52,12 +52,12 @@ impl Store {
             let grant: Grant = serde_json::from_str(raw).map_err(|_| denied())?;
             grant.validate_with_cap(MAX_LIFETIME_SECS)?;
             if row.get::<_, String>(1)? != grant.id
-                || row.get::<_, u64>(2)? != grant.revision
+                || row.get::<_, i64>(2)? != grant.revision as i64
                 || row.get::<_, String>(3)? != grant.principal
                 || row.get::<_, String>(4)? != grant.credential_id
                 || row.get::<_, String>(5)? != grant.proposal_sha256
-                || row.get::<_, u64>(6)? != grant.valid_from
-                || row.get::<_, u64>(7)? != grant.valid_until
+                || row.get::<_, i64>(6)? != grant.valid_from as i64
+                || row.get::<_, i64>(7)? != grant.valid_until as i64
                 || row.get::<_, i64>(8)? != i64::from(grant.revoked)
             {
                 return Err(denied());

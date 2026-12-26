@@ -36,6 +36,8 @@ async fn check(app: &Router, grant: &Grant) {
     let query = binding(grant);
     let (status, body) = lookup(app, query.to_string()).await;
     assert_eq!(status, StatusCode::OK);
+    // Expose only disposable test vectors for cross-client contract checks.
+    println!("grant fixture {query} {body}");
     let mut expected = query;
     expected["validFrom"] = json!(grant.valid_from);
     expected["validUntil"] = json!(grant.valid_until);
@@ -123,6 +125,9 @@ async fn grant_ended_revoked_malformed_and_unreadable() {
     db.execute_batch("UPDATE attest_gateway_grants SET payload='{}' WHERE id='another'")
         .unwrap();
     assert_eq!(lookup(&app, query.clone()).await, unavailable);
+    let mut miss = binding(&grant);
+    miss["requestRevision"] = json!(2);
+    assert_eq!(lookup(&app, miss.to_string()).await, unavailable);
     db.execute_batch("DROP TABLE attest_gateway_grants")
         .unwrap();
     assert_eq!(lookup(&app, query).await, unavailable);
@@ -138,4 +143,40 @@ async fn grant_disabled_by_default_and_requires_both_switches() {
         let app = crate::attest::routes().with_state(Arc::new(handle));
         assert_eq!(lookup(&app, "{}".into()).await.0, StatusCode::FORBIDDEN);
     }
+}
+
+#[tokio::test]
+async fn grant_over_budget_is_not_a_miss() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("store.db");
+    let (app, store, ..) = fixture_in(Store::open(path.to_str().unwrap()).unwrap(), false, false);
+    let db = rusqlite::Connection::open(&path).unwrap();
+    let mut grant = store
+        .read()
+        .attest_gateway_grant_status("http-proof")
+        .unwrap()
+        .unwrap();
+    let query = json!({"requestGraph":CONTEXT,"requestId":"urn:test:request/proof",
+        "requestRevision":1,"manifestSha256":"0".repeat(64),"answerGraph":ANSWER,
+        "audience":grant.answer.store_id,"signer":grant.signer})
+    .to_string();
+    db.execute_batch("BEGIN").unwrap();
+    for i in 1..=256 {
+        grant.id = format!("extra-{i}");
+        db.execute(
+            "INSERT INTO attest_gateway_grants SELECT ?1, revision, principal,
+            credential_id, proposal_sha256, valid_from, valid_until, revoked, ?2
+            FROM attest_gateway_grants WHERE id='http-proof'",
+            [&grant.id, &serde_json::to_string(&grant).unwrap()],
+        )
+        .unwrap();
+    }
+    db.execute_batch("COMMIT").unwrap();
+    assert_eq!(
+        lookup(&app, query.clone()).await.0,
+        StatusCode::SERVICE_UNAVAILABLE
+    );
+    db.execute_batch("DELETE FROM attest_gateway_grants WHERE id='extra-256'")
+        .unwrap();
+    assert_eq!(lookup(&app, query).await, (StatusCode::OK, "null".into()));
 }
