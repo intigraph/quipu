@@ -144,6 +144,20 @@ Two budgets bound a read; both answer HTTP 408 when they run out:
 The first message points at queueing (capacity or other callers), the second
 at the query itself.
 
+A `GROUP BY` over `GRAPH ?g` can stop before `query_timeout_ms`, because it has
+no answer until every graph is read. It answers HTTP 422, never a partial
+aggregate, in two cases:
+
+- After a sample of 16 graphs, if even the cheapest graph read so far, repeated
+  for every graph still to come, would not fit in the time left:
+  `query over budget: GROUP BY read … of … graphs in …ms and cannot finish …`.
+  Queries over 16 graphs or fewer are not estimated.
+- The rows to aggregate exceed `[quipu.search] max_join_rows`. Other aggregates
+  that stream their input already had this limit.
+
+Both are errors to act on: restrict the graphs with `FROM NAMED` or
+`GRAPH <iri>`, bind the predicate and object, or raise the named setting.
+
 One kind of query can only end at that deadline on a large store: a text filter
 over every graph with no subject, predicate, object or graph bound, such as
 
