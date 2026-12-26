@@ -10,13 +10,16 @@ mod catchup;
 mod coordinator;
 #[path = "set_cutover_io.rs"]
 mod io;
-use super::set_lifecycle::journal;
+#[path = "set_move.rs"]
+mod set_move;
+use super::set_lifecycle::{digest, journal, proof::Proven, proof::Watch};
 pub use coordinator::{coordinator_status, retire_reversed_set};
 pub(crate) use io::open_legacy;
 pub(super) use io::routed_witness;
 pub use io::{CutoverFile, cutover_pilot_set};
 use journal::Journal;
 use journal::Step;
+pub use set_move::{Move, Moved, move_pilot_set};
 
 #[cfg(test)]
 #[path = "set_cutover_tests.rs"]
@@ -56,20 +59,71 @@ pub struct MemberStatus {
 /// Shared lifecycle digest: sorted N-Quads with lossless validity and source
 /// annotations. The typed byte annotation preserves native literal identity.
 pub(crate) fn current_digest(store: &Store, graph: &str) -> Result<String> {
-    store.member_current_digest_of(graph, &store.export_declared_set_member(graph)?)
+    digest::declared_member_digest(store, graph)
+}
+
+/// What this process already read while it kept both exclusive leases.
+struct Evidence {
+    /// Owner counters from before the sealed plan was decoded.
+    plan: Watch,
+    seal: super::set_prepare::Status,
+    legacy: Proven,
+    /// Read inside the crossing, after the last catch-up write.
+    owner: Option<Proven>,
 }
 
 fn run(
     legacy: &mut Store,
     owner: &mut Store,
     request: &Cutover<'_>,
+    edge: impl FnMut(&str) -> Result<()>,
+) -> Result<CutoverStatus> {
+    run_with(legacy, owner, request, None, edge)
+}
+
+/// The digest of one legacy member as the file is now. Without evidence from
+/// this process that is always a full read.
+fn legacy_digest(
+    evidence: &mut Option<&mut Evidence>,
+    legacy: &Store,
+    graph: &str,
+) -> Result<Option<String>> {
+    match evidence {
+        Some(e) => Ok(e.legacy.current(legacy)?.get(graph).cloned()),
+        None => current_digest(legacy, graph).map(Some),
+    }
+}
+
+/// As [`legacy_digest`], for the owner after its crossing.
+fn owner_digest(
+    evidence: &mut Option<&mut Evidence>,
+    owner: &Store,
+    graph: &str,
+) -> Result<Option<String>> {
+    match evidence.as_deref_mut() {
+        Some(e) => match &mut e.owner {
+            Some(read) => Ok(read.current(owner)?.get(graph).cloned()),
+            None => Err(refused("owner members were not read after the crossing")),
+        },
+        None => current_digest(owner, graph).map(Some),
+    }
+}
+
+fn run_with(
+    legacy: &mut Store,
+    owner: &mut Store,
+    request: &Cutover<'_>,
+    mut evidence: Option<&mut Evidence>,
     mut edge: impl FnMut(&str) -> Result<()>,
 ) -> Result<CutoverStatus> {
     io::same_directory(request.journal, request.publish_catalog)?;
-    let seal = owner
-        .read_prepare()?
-        .ok_or_else(|| refused("missing preparation evidence"))?;
-    let seal = seal.status();
+    let seal = match evidence.as_deref() {
+        Some(e) if e.plan.holds(owner)? => e.seal.clone(),
+        _ => owner
+            .read_prepare_status()?
+            .ok_or_else(|| refused("missing preparation evidence"))?,
+    };
+    let seal = &seal;
     if seal.phase != super::set_prepare::Phase::AwaitingAdmission
         || seal.catalog_sha256 != io::digest(request.catalog)
         || seal.source.store_id != legacy.store_id()?
@@ -120,7 +174,7 @@ fn run(
             || !fences.iter().any(|(g, r, n)| {
                 g == graph && (*r, *n) == (seal.catalog_revision, seal.route_generation)
             })
-            || Some(current_digest(legacy, graph)?) != record.legacy_current_digest
+            || legacy_digest(&mut evidence, legacy, graph)? != record.legacy_current_digest
         {
             return Err(refused(
                 "member is not admitted and fenced at the sealed cut",
@@ -148,14 +202,33 @@ fn run(
     }
     if request.execute {
         io::sync_parent(request.journal)?;
+        if let Some(e) = evidence.as_deref_mut().filter(|_| !published) {
+            let sealed: Vec<_> = graphs
+                .iter()
+                .filter_map(|graph| journal.last(&set_id, graph).cloned())
+                .collect();
+            let since = seal.source_transaction;
+            e.owner = Some(io::cross_set(owner, legacy, generation, &sealed, since)?);
+            edge("owner-commit")?;
+        }
         for graph in &graphs {
             let mut record = journal.last(&set_id, graph).unwrap().clone();
             if record.step == Step::Fenced {
-                let since = seal.source_transaction;
-                let boundary =
-                    io::forward_member(owner, legacy, graph, generation, &record, since)?;
-                edge("owner-commit")?;
-                io::source_boundary(legacy, graph, generation, &record.ts)?;
+                let boundary = if let Some(e) = evidence.as_deref_mut() {
+                    let boundary = io::crossed(owner, graph, generation)?;
+                    // The boundary row and its transaction marker.
+                    e.legacy.watch.allow(legacy, 2, |s| {
+                        io::source_boundary(s, graph, generation, &record.ts)
+                    })?;
+                    boundary
+                } else {
+                    let since = seal.source_transaction;
+                    let boundary =
+                        io::forward_member(owner, legacy, graph, generation, &record, since)?;
+                    edge("owner-commit")?;
+                    io::source_boundary(legacy, graph, generation, &record.ts)?;
+                    boundary
+                };
                 edge("legacy-commit")?;
                 record.step = Step::Forwarded;
                 record.tx_id = boundary;
@@ -165,10 +238,18 @@ fn run(
         }
         if !published {
             // No partial set can reach publication, including on resume.
+            if evidence.is_some()
+                && !(io::same_pin(legacy, &seal.source)? && io::same_pin(owner, &seal.destination)?)
+            {
+                return Err(refused("a database file was replaced during the stop"));
+            }
             for graph in &graphs {
                 let record = journal.last(&set_id, graph).unwrap();
                 if record.step != Step::Forwarded
-                    || Some(current_digest(owner, graph)?) != record.legacy_current_digest
+                    || owner_digest(&mut evidence, owner, graph)? != record.legacy_current_digest
+                    || (evidence.is_some()
+                        && legacy_digest(&mut evidence, legacy, graph)?
+                            != record.legacy_current_digest)
                 {
                     return Err(refused("whole-set forwarding equality is unproven"));
                 }

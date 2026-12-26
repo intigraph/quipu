@@ -60,6 +60,7 @@ mod text_validate;
 mod triple_alias;
 #[cfg(test)]
 pub(crate) use triple_alias::probes;
+mod type_step;
 #[cfg(test)]
 mod type_test_count_tests;
 pub mod update_graphs;
@@ -89,11 +90,16 @@ mod group;
 pub(crate) mod historical_page;
 pub use historical_page::HistoricalPageIndex;
 mod join;
+mod join_key;
+#[cfg(test)]
+mod join_key_tests;
 #[cfg(test)]
 mod left_bind_join_tests;
 mod limited_scan;
 mod literal_exclusion;
 mod minus;
+mod nested_loop;
+mod nested_order;
 pub mod open_scan;
 pub(crate) mod profile;
 mod progress;
@@ -103,8 +109,13 @@ mod read_snapshot_tests;
 mod sql_in;
 pub mod triple;
 mod triple_bind;
+pub(crate) mod unbound_text_scan;
 mod union_eval;
 pub mod values;
+#[cfg(test)]
+mod values_subject_tests;
+#[cfg(test)]
+mod values_union_tests;
 
 use std::collections::HashMap;
 
@@ -392,6 +403,7 @@ fn graph_variable(pattern: &spargebra::algebra::GraphPattern) -> Option<String> 
 /// silent cross-chain comparison the trust axis refuses (§6). Better to refuse
 /// the annotation than to hand back a result that sorts meaninglessly.
 fn annotate_row_labels(store: &Store, result: QueryResult, g_var: &str) -> Result<QueryResult> {
+    use std::collections::hash_map::Entry;
     let QueryResult::Select {
         mut variables,
         rows,
@@ -407,12 +419,23 @@ fn annotate_row_labels(store: &Store, result: QueryResult, g_var: &str) -> Resul
         }
     }
 
+    let mut members = std::collections::HashMap::new();
     let mut seen_chain: Option<String> = None;
     let mut annotated = Vec::with_capacity(rows.len());
     for row in rows {
         let mut row = row;
         if let Some(&Value::Ref(gid)) = row.get(g_var) {
-            let l = store.label_of_id(gid)?;
+            // `?g` carries one id for the graph's IRI. With attached files the
+            // label may be registered under another, so fold all of them.
+            let ids = match members.entry(gid) {
+                Entry::Occupied(known) => known.into_mut(),
+                Entry::Vacant(new) => new.insert(if store.has_attachments() {
+                    store.member_graph_ids(&store.graph_display_name(gid))?
+                } else {
+                    vec![gid]
+                }),
+            };
+            let l = store.dataset_labels(ids)?;
             if let Some(f) = l.freshness.value {
                 row.insert("_freshness".into(), Value::Str(f.as_str().into()));
             }

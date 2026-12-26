@@ -6,6 +6,7 @@ use std::time::Duration;
 use rusqlite::OptionalExtension;
 use serde_json::{Value, json};
 
+use crate::mcp::tools::search_fusion::exact_name::shared::SharedNames;
 use crate::search_graph_scope::GraphScope;
 use crate::{Error, Result, Store};
 
@@ -76,16 +77,32 @@ pub(crate) fn run(
     let (tx, rx) = mpsc::channel();
     let mut pending = BTreeMap::new();
     let mut coverage = Vec::new();
-    let batch = if shards.len() > 1
-        && matches!(mode, "keyword" | "hybrid" | "auto")
-        && shards
-            .iter()
-            .all(|s| s.source == "main" && Some(s.path.as_str()) == store.conn.path())
-    {
-        crate::lexical::shared::Batch::start(&shards[0].path, &scope.ids)
-    } else {
-        None
-    };
+    // Readers of one file at one snapshot share the work that does not depend
+    // on their graph: keyword ranking, and the full vector ranking. Readers that
+    // start after a commit share it anew among themselves.
+    let pin = shards
+        .iter()
+        .all(|s| s.source == "main" && Some(s.path.as_str()) == store.conn.path())
+        .then(|| crate::snapshot_pin::SnapshotPin::start(&shards[0].path))
+        .flatten();
+    let batch = pin
+        .clone()
+        .filter(|_| matches!(mode, "keyword" | "hybrid" | "auto"))
+        .map(|pin| crate::lexical::shared::Batches::new(pin, &scope.ids));
+    let ranking = pin
+        .clone()
+        .filter(|_| semantic)
+        .map(crate::vector::shared_ranking::Rankings::new);
+    // Name lookup reads indexes over the whole file, whatever graph it is for.
+    // Unlike the rankings it is also shared by the home graphs of a request
+    // that reads attached files.
+    let names = pin
+        .or_else(|| {
+            let home = store.conn.path()?;
+            let shared = shards.iter().filter(|s| s.path == home).count() > 1;
+            shared.then(|| crate::snapshot_pin::SnapshotPin::start(home))?
+        })
+        .map(|pin| SharedNames::new(pin, &scope.ids));
     let traces: BTreeMap<_, _> = shards
         .iter()
         .map(|s| {
@@ -98,6 +115,8 @@ pub(crate) fn run(
     let launch = |index: usize, reader: Reader| {
         let shard = &shards[index];
         let batch = batch.clone();
+        let ranking = ranking.clone();
+        let names = names.clone();
         let shard = shard.clone();
         let mut request = request.clone();
         let object = request.as_object_mut().expect("validated object");
@@ -138,10 +157,22 @@ pub(crate) fn run(
                     reader.embedding_provider = provider;
                     reader.set_busy_timeout(Duration::from_millis(deadline.remaining_millis()))?;
                     crate::time::check_request_deadline()?;
+                    let version = names.as_ref().and_then(|n| n.version());
                     let snapshot = reader.conn.unchecked_transaction()?;
                     let as_of_tx = reader.latest_tx_id()?;
                     drop(acquisition);
-                    let _rank = batch.as_ref().and_then(|b| b.attach(reader));
+                    let _rank = batch
+                        .as_ref()
+                        .zip(version)
+                        .and_then(|(b, version)| b.attach(reader, version));
+                    let _vectors = ranking
+                        .as_ref()
+                        .zip(version)
+                        .and_then(|(r, version)| r.attach(reader, version));
+                    let _names = names
+                        .as_ref()
+                        .zip(version)
+                        .and_then(|(n, version)| n.attach(reader, version));
                     if automatic {
                         prepare_automatic(reader, &mut request)?;
                     }

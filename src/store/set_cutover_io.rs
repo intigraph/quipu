@@ -3,7 +3,7 @@ use super::*;
 use crate::config::IngestPilotConfig;
 use crate::ownership_handoff_model::WitnessHead;
 use crate::ownership_handoff_model::witness::s3::S3Objects;
-use crate::ownership_handoff_model::witness::{ObjectWitness, Reply};
+use crate::ownership_handoff_model::witness::{ObjectWitness, Reply, first_record::NotKept};
 use crate::store::ownership_admission::{EnrolledStartup, WitnessSource};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
@@ -48,6 +48,9 @@ impl WitnessSource for Source {
             }
         }
         evidence
+    }
+    fn keeps_first_record(&self) -> std::result::Result<(), NotKept> {
+        self.witness.keeps_first_record()
     }
 }
 
@@ -112,7 +115,7 @@ pub(crate) fn open_legacy(
     Ok(store)
 }
 
-fn path(p: &Path) -> Result<&str> {
+pub(super) fn path(p: &Path) -> Result<&str> {
     p.to_str().ok_or_else(|| refused("non-UTF8 database path"))
 }
 
@@ -123,6 +126,18 @@ pub fn cutover_pilot_set(
     owner: &CutoverFile<'_>,
     request: &Cutover<'_>,
 ) -> Result<CutoverStatus> {
+    let (mut legacy, mut owner) = open_pair(legacy, owner, request.catalog, request.execute)?;
+    run(&mut legacy, &mut owner, request, |_| Ok(()))
+}
+
+/// Authenticate both files against their witness and the installed policies,
+/// then open them: exclusively leased for writing, or read-only.
+pub(super) fn open_pair(
+    legacy: &CutoverFile<'_>,
+    owner: &CutoverFile<'_>,
+    catalog: &[u8],
+    execute: bool,
+) -> Result<(Store, Store)> {
     let ls = source(legacy)?;
     let os = source(owner)?;
     let lc = EnrolledStartup {
@@ -140,7 +155,7 @@ pub fn cutover_pilot_set(
     {
         return Err(refused("installed policy differs from enrolled authority"));
     }
-    let catalog = crate::graph_catalog::GraphSetCatalog::from_json(request.catalog)?;
+    let catalog = crate::graph_catalog::GraphSetCatalog::from_json(catalog)?;
     let route = catalog
         .physical()
         .routes()
@@ -154,19 +169,19 @@ pub fn cutover_pilot_set(
     {
         return Err(refused("catalog policy differs from installed policy"));
     }
-    let mut legacy_store = if request.execute {
+    let legacy_store = if execute {
         Store::open_enrolled(path(legacy.db)?, &lc)?
     } else {
         Store::open_read_only(path(legacy.db)?)?
     };
-    let mut owner_store = if request.execute {
+    let owner_store = if execute {
         Store::open_enrolled(path(owner.db)?, &oc)?
     } else {
         Store::open_read_only(path(owner.db)?)?
     };
     la.same_file_as_admitted()?;
     oa.same_file_as_admitted()?;
-    if request.execute {
+    if execute {
         for store in [&legacy_store, &owner_store] {
             store
                 .writer_lease
@@ -175,7 +190,7 @@ pub fn cutover_pilot_set(
                 .claim_exclusive()?;
         }
     }
-    run(&mut legacy_store, &mut owner_store, request, |_| Ok(()))
+    Ok((legacy_store, owner_store))
 }
 
 pub(super) fn digest(bytes: &[u8]) -> String {
@@ -346,6 +361,81 @@ pub(super) fn forward_member(
         })
     })?;
     Ok(boundary.restart_tx)
+}
+
+/// Catch up every member that has no boundary yet, prove ALL members equal to
+/// their seals after the last of those writes, and commit the boundaries, in
+/// one transaction. The returned evidence covers the committed state: after
+/// the digests only the counted boundary rows are written.
+pub(super) fn cross_set(
+    store: &mut Store,
+    legacy: &Store,
+    generation: i64,
+    sealed: &[journal::Record],
+    prepared_tx: i64,
+) -> Result<Proven> {
+    let graphs: Vec<_> = sealed.iter().map(|r| r.member_graph_iri.as_str()).collect();
+    store.ownership_transaction(|s| {
+        // First transaction of each crossing made here.
+        let mut starts = BTreeMap::new();
+        for record in sealed {
+            let graph = record.member_graph_iri.as_str();
+            if boundary(s, graph, generation)?.is_none() {
+                starts.insert(graph, s.latest_tx_id()? + 1);
+                let (old, new) = super::catchup::later_claims(legacy, s, graph, prepared_tx)?;
+                rewrite_changed(s, graph, &record.ts, &old, &new)?;
+            }
+        }
+        let mut read = Proven::read(s, &graphs)?;
+        let unequal = |read: &Proven| -> Vec<&journal::Record> {
+            let equal = |r: &&journal::Record| {
+                read.digests().get(&r.member_graph_iri) == r.legacy_current_digest.as_ref()
+            };
+            sealed.iter().filter(|r| !equal(r)).collect()
+        };
+        let repair = unequal(&read);
+        for record in &repair {
+            let graph = record.member_graph_iri.as_str();
+            if !starts.contains_key(graph) {
+                return Err(refused(
+                    "committed member crossing no longer equals the fenced cut",
+                ));
+            }
+            // A legacy change without transaction coordinates (deleted rows):
+            // compare the complete members before refusing.
+            let old = s.export_routed_graph(graph)?;
+            let new = legacy.export_declared_set_member(graph)?;
+            rewrite_changed(s, graph, &record.ts, &old, &new)?;
+        }
+        if !repair.is_empty() {
+            read.current(s)?;
+            if !unequal(&read).is_empty() {
+                return Err(refused("member catch-up equality failed"));
+            }
+        }
+        for record in sealed {
+            let graph = record.member_graph_iri.as_str();
+            if let Some(start) = starts.get(graph) {
+                // The boundary row and its transaction marker.
+                read.watch.allow(s, 2, |s| {
+                    s.record_member_migration_boundary(
+                        graph,
+                        *start,
+                        generation,
+                        "set_forward",
+                        &record.ts,
+                    )
+                })?;
+            }
+        }
+        Ok(read)
+    })
+}
+
+/// The restart transaction of a crossing that is already committed.
+pub(super) fn crossed(store: &Store, graph: &str, generation: i64) -> Result<i64> {
+    boundary(store, graph, generation)?
+        .ok_or_else(|| refused("member crossing has no committed boundary"))
 }
 
 pub(super) fn require_source_boundary(store: &Store, graph: &str, generation: i64) -> Result<()> {

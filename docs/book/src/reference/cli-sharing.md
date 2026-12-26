@@ -24,7 +24,7 @@ exits 1; a checked, clean share exits 0. `--no-shapes` does not bypass this chec
 ```text
 quipu share --output <dir> [--graph IRI|--group-id ID|--construct QUERY]
             [--shapes NAME]... [--no-shapes] [--queries NAME]... [--no-queries]
-            [--competency competency.toml] [--parent-share ID] [--since <parent-reference>] [--turtle]
+            [--competency competency.toml] [--alignments <file>] [--parent-share ID] [--since <parent-reference>] [--turtle]
             [--pointers <file.toml>] [--pack-dir <path>] [--destination internal]
 ```
 
@@ -44,6 +44,7 @@ when there are any), and JSON plus PROV-O/DCAT/SPDX Turtle manifests.
 | `--queries <NAME>` | carry exactly these stored queries in `queries.ttl`; repeatable. Default: every query *registered against* the scope — see [Stored queries](#stored-queries-queriesttl) |
 | `--no-queries` | carry no independent stored queries; competency contracts still produce their compiled question member |
 | `--competency <FILE>` | carry verbatim authoring source and compiled question/command RDF, with every member sealed into the share identity |
+| `--alignments <FILE>` | carry reviewed identity mappings as `alignments.ttl` — see [Carry alignment evidence](#carry-alignment-evidence) |
 | `--parent-share <ID>` | record lineage: the share this one descends from |
 | `--since <reference>` | emit a parent-bound SPARQL Update delta instead of a full share; the parent may be a directory, archive or URL, not a `share_id` |
 | `--turtle` | additionally write a Turtle view for humans |
@@ -345,7 +346,7 @@ the moved subjects that the share does not carry; the result then carries a
 
 ```text
 quipu share --project [<id>] [--no-shapes] [--destination internal] [--db <path>]
-quipu load <bundle-dir> [--actor <id>] [--db <path>]
+quipu load <bundle-dir> [--destination internal] [--actor <id>] [--db <path>]
 ```
 
 A repository commits its project's graph under `.quipu/`, tool-neutral:
@@ -459,17 +460,19 @@ preview of a plain merge; emit decisions to see what it would hold.
    and whether they are attested. For a person reading it, each row also has a
    `kind` (`max_count_exceeded` or `delete_replace`) and a `rule` in words
    ("sh:maxCount 1 on status: ours and theirs together hold 2 values"), and the
-   file carries `labels`: one `rdfs:label` per IRI it mentions. Default emission
-   stays v1, strictly bound to all ROOT changes. Explicit `--slot-scoped`
-   (REST/MCP: `slot_scoped: true`) emits v2. These files bind
+   file carries `labels`: one `rdfs:label` per IRI it mentions. By default the file
+   has the schema `merge-decisions/v3-whole-root`: any change to ROOT makes it
+   stale. With `--slot-scoped` (REST/MCP: `slot_scoped: true`) it has the schema
+   `merge-decisions/v3`. These files bind
    each reviewed slot's current values, local provenance and last-modifying
    ROOT transaction (including retractions) through
    `local_slot_hash`, plus the incoming share and base identities. Unrelated ROOT
    writes can survive an apply; the clean merge is recomputed against current ROOT.
    A slot changed and restored is stale, including empty -> value -> empty.
-   Legacy v1 files and files with blank-node conflict subjects retain the
-   conservative whole-ROOT binding. Older clients refuse v2 files; re-emit with
-   the client that will apply the decisions.
+   A merge with a blank-node conflict subject always gets a whole-ROOT file.
+   Apply still accepts older files: v1 binds all of ROOT and v2 binds slots.
+   Older clients refuse v3 files; re-emit with the client that will apply the
+   decisions.
 2. **Propose (agent).** `--propose` also fills each row's `proposal` (`choose`
    plus `evidence`) from mechanical evidence: a side unchanged from base, the
    newer side, an attested share. It never sets `decision`.
@@ -491,7 +494,7 @@ Apply refuses, and writes nothing, when:
 | a row has no `decision` | nothing is guessed |
 | a reviewed slot's values or provenance changed, or its hash is missing | the decisions were made against other evidence; emit again |
 | the incoming share, its graph hash, or base identity changed | the decisions target another merge; emit again |
-| ROOT changed for a legacy v1 file | v1 retains its whole-ROOT binding; emit again |
+| ROOT changed for a `v3-whole-root` or v1 file | these files bind all of ROOT; emit again |
 | the conflicts differ from the file's rows | same reason |
 | a decision has more values than the slot's `sh:maxCount` | it would re-create the conflict |
 | a value is not an RDF term | it cannot be stored |
@@ -607,7 +610,7 @@ intact artifact as corrupt.
 
 ```text
 quipu knot <file.ttl> [--graph <iri>] [--shapes <shapes.ttl>]
-           [--timestamp <ISO-8601>] [--db <path>]
+           [--timestamp <ISO-8601>] [--blank-node-scope <id>] [--db <path>]
 ```
 
 Asserts Turtle into the store, validated against shapes. In the sharing context
@@ -733,8 +736,10 @@ The flag check reads source text for `share`, `import`, `status`, `merge`,
 `pack`, `unpack`, `knot`, `git-merge`, `merge-driver`, `pendant-resolve`,
 `pendant-check` and `diff-textconv`. It looks for advertised long flags in
 sections headed by `quipu <verb>` or `qp <verb>`, including subsections.
-It checks help against the page in that direction only. A mention in prose
-can satisfy the check. It neither executes examples nor verifies which
+A second check requires every command and option in the command catalogue on
+this page, on the [CLI page](cli.md), or on a page that its table links to.
+Both checks go in that direction only. A mention in prose
+can satisfy them. Neither executes examples or verifies which
 subcommands accept a flag or which combinations write to the store.
 
 ## `quipu share diff` — what changed between two packs
@@ -826,10 +831,10 @@ Sections always appear in this order:
    without the `shacl` feature, the section says **NOT CHECKED**. That is not a
    zero, and `--fail-on-introduced` refuses (exit 1) on a build without SHACL
    rather than pass. A surviving pack with missing new shapes also refuses this gate.
-Whole pack deletion is distinguished by the workflow only when every artifact
-file is absent at the head; incomplete surviving packs refuse. No new-head
-validation is claimed for a proven deletion. Blank-node labels are collapsed when matching, because
-   RDFC may relabel every blank node between versions.
+   The workflow reports a whole pack as deleted only when every artifact file
+   is absent at the head, and then claims no validation of the new head. An
+   incomplete surviving pack refuses. Blank-node labels are collapsed when
+   matching, because RDFC may relabel every blank node between versions.
 3. **Merge decisions.** When the change carries a `decisions.json` sidecar from
    `quipu git-merge` (see below), each conflict is listed with its subject,
    predicate, the constraint that made it a conflict (`sh:maxCount 1`), the
@@ -917,7 +922,7 @@ quipu git-merge show <dir> [--format text|md|json]
 quipu git-merge resolve <dir> <key> --choose <choice> --by <who>
 quipu merge-driver <base-file> <ours-file> <theirs-file> <path>
 quipu pendant-resolve <base-ref> <ours-ref> <theirs-ref> <dir> <key> <choice>
-quipu pendant-check <base-ref> <ours-ref> <theirs-ref> <result-ref>
+quipu pendant-check [--history] <base-ref> <ours-ref> <theirs-ref> <result-ref>
 ```
 
 Version attributes for each share directory (adjust `pendant` to your layout):

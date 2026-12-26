@@ -203,7 +203,8 @@ impl Store {
         }
         let iri: String = self
             .conn
-            .query_row(&self.resolve_sql, params![id], |row| row.get(0))
+            .prepare_cached(&self.resolve_sql)
+            .and_then(|mut stmt| stmt.query_row(params![id], |row| row.get(0)))
             .map_err(|_| Error::UnknownTerm(id))?;
         // `iri_to_id` stays local-only, as in `warm_term_cache`. Resolving an
         // attached layer's id (a GRAPH ?g query ranges the layer's graphs) used to
@@ -307,7 +308,8 @@ impl Store {
     /// An id with no alias row — every id on an unattached store, and every
     /// local id — is returned unchanged unless the current dictionaries now
     /// contain a shared IRI added after open. Startup aliases are a fast path;
-    /// a miss is checked against the query's current dictionary snapshot.
+    /// a miss is checked against the query's current dictionary snapshot. An
+    /// IRI that only layers hold maps to the first of them.
     ///
     /// This is the *"sharp edge"* of `multi-db-composition.md` §1.2. SQL
     /// `DISTINCT` runs over raw ids, so an entity present in both files
@@ -335,25 +337,55 @@ impl Store {
         if self.alias_view {
             return Ok(id);
         }
-        // The startup table cannot contain terms interned after this connection
-        // opened. Resolve a miss against the current dictionary snapshot using
-        // the remote primary key and local unique IRI index. Do not memoize a
-        // miss: the local spelling may be interned by the very next commit.
-        for attachment in &self.attachments {
+        Ok(self.current_canonical(id)?.unwrap_or(id))
+    }
+
+    /// The id a layer's `id` canonicalises to in the CURRENT dictionaries, or
+    /// `None` when no attached layer holds it (every local id).
+    ///
+    /// The startup table cannot contain terms interned after this connection
+    /// opened, nor an IRI that two layers share and main does not know. This
+    /// answers both, choosing the id [`Self::lookup_all`] puts first: the local
+    /// one, else that of the first layer holding the IRI. A bound term and the
+    /// rows of a scan therefore agree on one id.
+    ///
+    /// Do not memoize this beyond one read snapshot: the local spelling may be
+    /// interned by the very next commit.
+    ///
+    /// # Errors
+    /// [`Error::Sqlite`] if a lookup fails.
+    pub(crate) fn current_canonical(&self, id: i64) -> Result<Option<i64>> {
+        for (n, attachment) in self.attachments.iter().enumerate() {
+            // The remote primary key, then the local unique IRI index.
             let sql = format!(
-                "SELECT l.id FROM {}.terms r JOIN main.terms l ON l.iri = r.iri WHERE r.id = ?1",
+                "SELECT r.iri, l.id FROM {}.terms r LEFT JOIN main.terms l ON l.iri = r.iri \
+                 WHERE r.id = ?1",
                 attachment.alias
             );
-            if let Some(canonical) = self
+            let found: Option<(String, Option<i64>)> = self
                 .conn
                 .prepare_cached(&sql)?
-                .query_row(params![id], |row| row.get(0))
-                .optional()?
-            {
-                return Ok(canonical);
+                .query_row(params![id], |row| Ok((row.get(0)?, row.get(1)?)))
+                .optional()?;
+            // Term spaces are disjoint, so the first layer holding the id owns it.
+            let Some((iri, local)) = found else { continue };
+            if local.is_some() {
+                return Ok(local);
             }
+            for earlier in &self.attachments[..n] {
+                let sql = format!("SELECT id FROM {}.terms WHERE iri = ?1", earlier.alias);
+                let first = self
+                    .conn
+                    .prepare_cached(&sql)?
+                    .query_row(params![iri], |row| row.get(0))
+                    .optional()?;
+                if first.is_some() {
+                    return Ok(first);
+                }
+            }
+            return Ok(Some(id));
         }
-        Ok(id)
+        Ok(None)
     }
 
     /// Look up a term id by IRI, returning None if not interned.
@@ -380,9 +412,25 @@ impl Store {
 
     /// Look up a persisted or already allocated query-local term without
     /// creating either. Snapshot planners use this to target transient terms.
+    ///
+    /// The order is the one bindings carry: the local id, else the id of the
+    /// first attached layer that interns the IRI, else a transient one.
     pub(crate) fn query_term_id(&self, iri: &str) -> Result<Option<i64>> {
         if let Some(id) = self.lookup(iri)? {
             return Ok(Some(id));
+        }
+        // Not memoized: a later write may intern the IRI locally. A FILTER asks
+        // once per row, so the compiled statement is cached.
+        for a in &self.attachments {
+            let sql = format!("SELECT id FROM {}.terms WHERE iri = ?1", a.alias);
+            let id = self
+                .conn
+                .prepare_cached(&sql)?
+                .query_row(params![iri], |row| row.get(0))
+                .optional()?;
+            if id.is_some() {
+                return Ok(id);
+            }
         }
         Ok(self
             .term_cache
@@ -394,18 +442,18 @@ impl Store {
 
     /// Represent an IRI in a read-only query result without mutating the term dictionary.
     ///
-    /// Existing terms retain their persisted id so bindings join with local data.
+    /// Existing terms retain their persisted id so bindings join with stored data.
+    /// That includes a term only an attached layer holds: a transient id for it
+    /// would equal no binding, so `FILTER(?t = <iri>)` matched nothing and
+    /// `!=` kept every row.
     /// Query-only terms receive a store-local negative id held solely in the result cache;
     /// it resolves for serialization but can never be mistaken for a persisted fact id.
     /// New transient terms obey the cache admission limit; existing terms still resolve.
     pub(crate) fn query_ref(&self, iri: &str) -> Result<i64> {
-        if let Some(id) = self.lookup(iri)? {
+        if let Some(id) = self.query_term_id(iri)? {
             return Ok(id);
         }
         let mut cache = self.term_cache.borrow_mut();
-        if let Some(id) = cache.transient_iri_to_id.get(iri) {
-            return Ok(*id);
-        }
         if cache.transient_id_to_iri.len() >= cache.limit {
             return Err(Error::Store(
                 "transient query term cache limit reached".into(),

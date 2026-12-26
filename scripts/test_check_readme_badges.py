@@ -31,6 +31,17 @@ class BadgeGuard(unittest.TestCase):
         broken = README.replace(line, '  <a href="https://arxiv.org/abs/2608.16813">arXiv</a>')
         self.assertTrue(any("arXiv badge missing" in p for p in badges.problems(broken)))
 
+    def test_merge_paper_plain_link_does_not_count_as_a_badge(self):
+        line = next(l for l in README.splitlines() if "arxiv.org/abs/2611.34870" in l and "<img" in l)
+        broken = README.replace(line, '  <a href="https://arxiv.org/abs/2611.34870">arXiv</a>')
+        self.assertTrue(any("merge-paper arXiv badge missing" in p for p in badges.problems(broken)))
+
+    def test_each_missing_citation_fails(self):
+        for citation in badges.CITATIONS:
+            with self.subTest(citation=citation):
+                found = badges.problems(README.replace(citation, "https://example.invalid/"))
+                self.assertTrue(any(f"citation link missing from README: {citation}" in p for p in found), found)
+
     # Deliberate former-name refusal control, never a current installation link.
     def test_retired_owner_fails(self):
         broken = README.replace("https://github.com/intigraph/tambo\"><img",

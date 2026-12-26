@@ -121,6 +121,18 @@ Retain the original candidate database, its SQLite recovery sidecars and the
 exact planning catalog for recovery; a reconstructed share cannot resume it
 or supply preparation evidence for admission.
 
+The same transaction installs the
+[compact current-vector mirror](../architecture/vector-search.md#compact-current-vector-mirror)
+(`vectors_current` and its three triggers) in the candidate. An enrolled file
+refuses every schema change, so the server cannot install it later. The mirror
+is empty until the owner receives embeddings. It is unused while
+`search.compact_vectors` is `false`, but each embedding is then still stored
+twice.
+
+A candidate that an earlier release prepared has no mirror. As long as it is
+not enrolled, repeat `set-recover` with `--execute`, as shown below: that
+installs the mirror and changes nothing else in a finished preparation.
+
 The source is opened read-only. Its graphs, fences, ownership, transaction
 history and accepted writes remain unchanged. Writes accepted after the sealed
 cut are deliberately absent from the candidate until phase 3 catches them up.
@@ -167,6 +179,10 @@ All three verbs use exact flag allow-lists and ignore environment/server
 configuration. They make no witness or server contact. Configured witness
 contact belongs only to the separate admission and retirement phases.
 
+The two sections after this one describe the separate commands `set-admit` and
+`set-cutover`. [`set-move`](#move-the-set-in-one-stop) runs both in one shorter
+stop, with the same checks and the same journal.
+
 ## Offline witnessed set admission
 
 Builds with `ownership-witness-s3` provide `pilot set-admit`. First prepare the
@@ -205,6 +221,17 @@ witness. Add `--execute` to authenticate both enrolled files through S1, verify
 their installed policies, and fence legacy members. Witness credentials come
 from the protected files named by each configuration, never argv or environment.
 The command contacts the configured witness, never a Quipu server.
+
+If the service runs with `[quipu.search] compact_vectors = true`, add
+`--compact-vectors` to `set-admit` or `set-move`, to the plan as well as to
+the execution. These commands read no server configuration, so the option is
+how they learn about the setting. An owner file without the mirror then
+refuses before any credential is read and before any fence is written. Run the
+plan with this option **before** you enroll the candidate, because `set-recover`
+can still add the mirror at that time. After enrollment there are two ways out:
+prepare and enroll a new candidate, or omit the option and accept a service
+that searches without the mirror. The receipt always reports
+`owner_compact_vectors`, with and without the option.
 
 A legacy file may already carry a routed-graph fence from an earlier pilot,
 installed before a later migration added a graph-bearing table such as
@@ -325,6 +352,100 @@ exact native literal identity, valid-from and source annotations. Dictionary
 and transaction IDs do not cross files. Keep the journal directory protected;
 this protocol provides crash durability, not protection against whole-host rollback.
 
+## Move the set in one stop
+
+`pilot set-move` does the work of `set-admit` and `set-cutover` in one process.
+Use it when the time that the writers are stopped matters. The two separate
+commands read every legacy member twice, because the second one cannot know
+what happened after the first one ended, and they read every owner member twice
+after the catch-up. `set-move` keeps both exclusive writer leases from its
+first read to the last journal record, so it reads each state once:
+
+```sh
+quipu pilot set-move --db legacy.db --owner-file candidate.db \
+  --graph-set plan.json --graph urn:example:member --members members.json \
+  --journal coordinator.jsonl --publish-catalog generation.json \
+  --legacy-inventory legacy.inventory --owner-inventory candidate.inventory \
+  --legacy-witness-config legacy-witness.toml \
+  --owner-witness-config candidate-witness.toml
+```
+
+The default is a read-only plan. `resumes` names the phase that the journal
+has reached. Add `--execute` to move the set. Enroll both files first, as for
+`set-admit`, and keep both writers stopped until the published catalog is
+configured.
+
+The operation takes these steps, in this order:
+
+1. Authenticate both files against their witness and the installed policies,
+   take both exclusive leases, and compare both file identities with the catalog.
+2. Read the two files at the same time, one thread for each file and one
+   member at a time. The legacy thread digests every member. The owner thread
+   decodes and verifies the sealed preparation once, then proves that the owner
+   still equals it. Nothing is written before both threads agree.
+3. Complete the legacy fence, then fence and journal every member with the
+   digest of step 2 as its seal.
+4. In one owner transaction: copy the later claims of every member, read every
+   owner member in full, compare it with its seal, and record the member
+   boundaries. A difference is compared and repaired in full once; a second
+   difference rolls everything back.
+5. Record the legacy boundary and the `Forwarded` record of each member.
+6. Prove both files unchanged, compare every member of both files with its
+   seal, and publish the catalog. The `Published` records follow.
+
+### What replaces the second read
+
+SQLite counts the commits of all other connections (`data_version`) and every
+row that this connection changed (`total_changes`). Both counters are noted
+before a file is read. The read stays valid only while the first counter is
+equal and the second one moved by exactly the fence and boundary rows that the
+operation itself inserted. The database path must also still name the same
+file.
+
+If that proof fails, the operation reads every member of that file again in
+full and compares it with the seals. It never skips the check. A changed member
+refuses, and nothing is published. A change outside the set costs only the
+second read. The counters see every change that goes through SQLite. They do
+not see bytes that something writes into a stopped database file directly; the
+two separate commands could notice that by chance, so protect the directory as
+the preparation requires.
+
+The receipt reports `legacy_full_reads` and `owner_full_reads`, normally one
+each, and the seconds from the start of the first read to each milestone.
+
+### Interruption
+
+Repeat the same command. The journal has the same records in the same order as
+the one of the two separate commands, so `set-admit` and `set-cutover` can also
+finish an interrupted `set-move`, and `set-move` can finish an interrupted run
+of theirs. `set-status` advises on the next separate command. A crash rolls the
+owner transaction of step 4 back completely, or leaves it committed for every
+member. An interrupted run that already has all `Fenced` records does not check
+the owner against the preparation again; step 4 proves it against the seals.
+
+### Budget the stop
+
+Measure on copies of the real files before you schedule the stop. Every fact is
+read from disk by an index, so the disk usually sets the time, and other load
+on the same disk can multiply it. `set-move` maps the first two gigabytes of
+each file, which lets the system read the surroundings of each page at once.
+
+On one busy shared disk, a synthetic pair with 2,000,000 set facts, 400,000 other
+facts and 5,000 later writes took 646 seconds with the two separate commands and
+69 to 85 seconds with `set-move`, enrollment included. Without mapping, as for
+the part of a file beyond two gigabytes, it took 158 seconds. These are fixture
+timings, not a promise for another disk.
+
+The memory of the stop does not grow with the store. The sealed copy is checked
+one fact at a time. The rows of a member are sorted in runs of at most 512 MiB
+for each of the two files; a larger member continues in unnamed temporary files
+in the directory of its database, which therefore needs free space for about
+the size of that member. Each connection adds a page cache of 256 MiB. Mapped
+file pages also appear in the resident size, but the system can drop them.
+Two cases still load complete members: the comparison after a catch-up that
+does not reach its seal, and the earlier `set-prepare`, which holds the whole
+set and runs before the stop.
+
 ## Restart with an enrolled legacy writer
 
 On Unix with `ownership-witness-s3`, set `catalog_file` to the published
@@ -350,6 +471,42 @@ journal and live witness before serving writes. Missing configuration
 leaves the ordinary open in place, which refuses enrolled files. Keep the
 service stopped on refusal and restore the matching evidence. Fences and
 old receipts cannot authorize startup.
+
+### Search settings that need an index in the file
+
+Two search settings create an index in the database file when the server
+starts. An enrolled file refuses that. The server then starts anyway, prints one
+warning for each file and index, and counts the files in the metric
+`quipu_search_index_missing_files{index="..."}`, which is `0` when nothing is
+missing. A file that is not enrolled gets the index at startup as before, and
+a failure there still ends the process.
+
+| Setting | Index in the file | An enrolled file without it |
+| --- | --- | --- |
+| `search.compact_vectors = true` | `vectors_current` | Semantic search reads `vectors`, with the same scores but a slower scan. |
+| `search.keyword = true`, set explicitly | `lexical_fts` | A keyword search of this file refuses; automatic search answers without keywords. |
+| `search.keyword` not set | none is created | No warning; keyword search is off for this file. |
+
+`set-prepare` installs only the first of these indexes in the owner file. For
+the legacy file, start the service once with the settings, and finish
+`quipu search-index backfill`, before you enroll it.
+
+`[[quipu.current_projections]]` also writes at startup. An enrolled file that
+does not have the declared projections keeps the behavior it already had: the
+server warns, starts, and refuses `/projections` aggregates.
+
+### Replication readers of the enrolled legacy store
+
+A server that holds this admission also serves `POST /replicate/stream` from
+the legacy store. Its pooled readers share the writer's admission. ROOT and
+the unrelated graphs keep their cursors through cutover and reverse. If the
+admission is revoked, open streams end and new requests get 403. A restart
+with a fresh admission is then required.
+
+The moved members are refused on this stream with 400 while the owner holds
+them. `/share/asof` without `owner_cut` still copies the retained member, as
+sealed at the cutover, and does not contain the owner's later writes. Take the
+first copy of a moved member from its owner, with `owner_cut`.
 
 ## Retained-state set reverse
 
@@ -411,6 +568,22 @@ the live catalog with revision R+1. ROOT, unrelated routes, facts and graph-loca
 cursors remain unchanged. Member cursors crossing the reverse boundary require
 member rebootstrap; witness retirement remains a separate subsequent step.
 
+### Return replication readers to the legacy store
+
+Restart the legacy server with its `legacy_witness_config`, the live successor
+catalog, and no prefix for the reversed owner. Then, for each reader:
+
+| Reader's cursor | What the legacy stream does | Next step |
+| --- | --- | --- |
+| ROOT or an unrelated graph | Resumes. Changes made during the cutover arrive once. | None. |
+| A member, from before the reverse | Refuses with 409 `member_migration_boundary`. | Take a new first copy from `/share/asof` and follow from its `watermark_tx`. |
+| A member, from the owner's stream | Refuses it. The owner has its own store ID and transaction numbers. | Take a new first copy from `/share/asof`, as above. |
+
+The new first copy contains the writes made on the owner, once each. The
+stream then continues from that copy. The server never skips the crossing
+silently: a member cursor from before the reverse gets no session at all, even
+if it comes from a copy of the retained member taken during the cutover.
+
 ## Retire the reversed owner
 
 Keep the exact plan, the separately retained successor and the live publication
@@ -459,6 +632,7 @@ resume. The phase repeats its own checks and returns its usual receipt.
 | --- | --- |
 | Binding only, missing member or Admitted | Resume `set-admit` to complete all fences. |
 | All Fenced, partial Forwarded or partial Published | Resume `set-cutover` to finish publication. |
+| Any state above, moving in one stop | Resume `set-move` to finish both phases. |
 | All Published | Check the live generation with `set-cutover-status`. Start reverse only on an explicit rollback decision. |
 | Reconciling or partial Reversed | Resume `set-reverse` with the retained plan and successor. |
 | All Reversed | If the plan is still live, resume reverse. If the successor is live, preview or resume `set-retire`. |

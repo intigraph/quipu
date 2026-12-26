@@ -134,6 +134,9 @@ mod tools;
 #[cfg(test)]
 #[path = "server/ui_example_tests.rs"]
 mod ui_example_tests;
+#[cfg(test)]
+#[path = "server/ui_theme_tests.rs"]
+mod ui_theme_tests;
 #[path = "server/update.rs"]
 mod update;
 #[path = "server/update_eval.rs"]
@@ -341,6 +344,7 @@ async fn main() {
     // Loads beside the rest of startup; the listener waits for it below. AFTER
     // the WAL reset, which any open read transaction would block.
     let warming = background::vector_warm::start(&store, &db_path, &config, &args);
+    let prefixes = background::prefix_warm::start(&store, &db_path, &config, &args);
     if config.server.log_query_phases {
         store.enable_statement_profile();
     }
@@ -479,6 +483,7 @@ async fn main() {
     let app = process_pool::protect_worker(app);
 
     background::vector_warm::wait(warming);
+    background::prefix_warm::wait(prefixes);
     let digest_store = (!read_only && !is_relay).then(|| push_store_outer.clone());
     if let Some(replica) = config.server.replica.clone() {
         replica::start_metadata_reader(push_store_outer, replica);

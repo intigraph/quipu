@@ -26,10 +26,6 @@ impl Store {
                proposal_sha256 TEXT NOT NULL, valid_from INTEGER NOT NULL,
                valid_until INTEGER NOT NULL, revoked INTEGER NOT NULL,
                payload TEXT NOT NULL);
-             CREATE TABLE IF NOT EXISTS attest_gateway_uses (
-               grant_id TEXT NOT NULL, revision INTEGER NOT NULL,
-               nonce TEXT NOT NULL UNIQUE, consumed INTEGER NOT NULL DEFAULT 0,
-               PRIMARY KEY(grant_id,revision));
              CREATE INDEX IF NOT EXISTS attest_gateway_identity ON attest_gateway_grants
                (principal,credential_id,revoked,valid_until);
              CREATE INDEX IF NOT EXISTS attest_gateway_lookup ON attest_gateway_grants
@@ -40,7 +36,7 @@ impl Store {
                 COALESCE(json_extract(payload,'$.pattern.request.head.o.value'),0),
                 revoked,valid_until);",
         )?;
-        Ok(())
+        super::gateway::reservation::migrate(conn)
     }
 
     /// The operator switch. Off by default; off refuses every challenge and

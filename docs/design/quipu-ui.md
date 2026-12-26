@@ -11,7 +11,7 @@
 > | Standalone UI | Ships. `GET /` and `GET /ui` serve `ui/index.html`, a hand-written single page with five views: Explorer, Datalinks, Workbench, Timeline and Shapes. Routes and embedded assets are in `src/server/assets.rs`. |
 > | Rust WASM, Leptos, Sigma.js, Trunk | Not built. The UI is vanilla JavaScript. The 2D graph is a canvas force layout (`ui/graph-canvas.js`); the 3D view is `ui/datalinks.js` with a vendored `ui/vendor/three.module.min.js`. |
 > | 1. Graph Explorer | Partly. The Explorer reads `POST /graph` and `POST /query`. It does not use Triple Pattern Fragments or the spotlight API, and has no radial menu, lasso or semantic zoom. |
-> | 2. SPARQL Workbench | Partly. The editor is CodeMirror 5.65.16 **loaded from cdnjs**, not Monaco. Without the CDN it falls back to a plain textarea. There is no schema-aware autocomplete, no in-browser `spargebra` parse and no saved query history. It sends `valid_at` and `tx` with a query. |
+> | 2. SPARQL Workbench | Partly. The server bundles CodeMirror 5.65.16 and its SPARQL mode. A plain textarea is available if the editor fails to load. There is no schema-aware autocomplete, no in-browser `spargebra` parse and no saved query history. It sends `valid_at` and `tx` with a query. |
 > | 3. Temporal Navigator | Not built as a view. Time travel is the Workbench's `valid_at` and `tx` fields. |
 > | 4. Schema Browser | Partly, as the Shapes view: type distribution, shape browser and a validation run (`POST /shapes`, `POST /validate`). No VOWL schema graph. |
 > | 5. Episode Timeline | Ships as the Timeline view. |
@@ -19,7 +19,7 @@
 > | `<quipu-graph>` rendering | Uses Sigma.js only if the host page has already loaded `graphology` and `Sigma` on `window`. Quipu does not serve either library. Otherwise it renders a node list. |
 > | Bobbin embed contract (Level 2) | The shipped bridge differs from the example in that section. A widget listens for `window` messages whose `target` is its tag name: `<quipu-graph>` takes `query` and `focus`, `<quipu-entity>` takes `show` with an `iri`, `<quipu-sparql>` takes `query`, `<quipu-timeline>` takes `filter` with a `sourceType`, and `<quipu-schema>` takes `showShape`. A widget posts `nodeClick`, `entityLoaded`, `queryComplete`, `episodeClick` or `typeClick` to `window.parent`, tagged with `source`. |
 > | Semantic web patterns | The server APIs exist (`GET /entity/{iri}` with content negotiation, `POST /spotlight`, `GET /fragments`, `POST /reconcile`; see the [REST API reference](../book/src/reference/rest-api.md)). The UI does not call spotlight or fragments. The `bobbin-quipu-mapping.toml` example is not implemented. |
-> | Testing strategy | Not built as written. There are no `wasm_bindgen_test` UI tests, no Playwright UI suite and no `.github/workflows/ui-tests.yml`. The UI is guarded by server tests in `src/server/tests.rs`: `every_ui_module_import_is_a_served_public_route` checks that each local script `ui/index.html` imports is a public route, and `three_js_is_vendored_and_never_fetched` checks that three.js is vendored. No test covers the CodeMirror CDN load. (The Playwright harness under `wasm/harness/` tests the WebAssembly library, not this UI.) |
+> | Testing strategy | Not built as written. There are no `wasm_bindgen_test` UI tests, no Playwright UI suite and no `.github/workflows/ui-tests.yml`. The UI is guarded by server tests in `src/server/tests.rs`: `every_ui_module_import_is_a_served_public_route` checks that each local script `ui/index.html` imports is a public route, and `three_js_is_vendored_and_never_fetched` checks that three.js is vendored. `codemirror_is_vendored_and_ui_makes_no_remote_request` checks the bundled editor and offline loading. (The Playwright harness under `wasm/harness/` tests the WebAssembly library, not this UI.) |
 >
 > The book's browser explorer (`docs/book/src/explore/`, engine in
 > `wasm/explorer/`) is a separate static page that runs the engine in a tab.
@@ -40,8 +40,7 @@ The 2026-08-12 status note follows as written, with two dated corrections.
 > **The Leptos shell and Sigma.js/WebGL renderer this design specs were NOT
 > built.** What shipped instead is hand-rolled vanilla JS: canvas Barnes-Hut
 > force layout (`ui/graph-canvas.js`), no CDN, everything vendored in the
-> binary. *(2026-12-19 correction: the Workbench's CodeMirror editor is
-> loaded from cdnjs; the graph modules and three.js are vendored.)* A parallel Leptos 0.8 + Trunk scaffold (`quipu-ui/`, ~2.7k lines,
+> binary. A parallel Leptos 0.8 + Trunk scaffold (`quipu-ui/`, ~2.7k lines,
 > qp-m2g phases 1–4) existed but was excluded from the package, served by
 > nothing, and referenced by no recipe or doc — **removed 2026-08-12
 > (quipu-dzd)**; recover it from git history at `89612a9` if the Leptos route

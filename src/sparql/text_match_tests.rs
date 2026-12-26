@@ -43,23 +43,26 @@ fn run(store: &Store, text: &str) -> QueryResult {
 fn text_match_ranked_join_matches_keyword_search() {
     let store = fixture();
     let graph = store.lookup("urn:g1").unwrap().unwrap();
+    // The quotes matter: a bare "orchard" is the exact label of `urn:a`, and
+    // the endpoint places a node that the query names before ranked rows.
     let hits = store
-        .keyword_search_hits_in_graphs("orchard", 100, None, None, &[graph])
+        .keyword_search_hits_in_graphs("\"orchard\"", 100, None, None, &[graph])
         .unwrap();
     let result = run(
         &store,
         r#"SELECT ?s ?score ?label WHERE {
-        GRAPH <urn:g1> { ?s quipu:textMatch "orchard"; quipu:textScore ?score;
+        GRAPH <urn:g1> { ?s quipu:textMatch "\"orchard\""; quipu:textScore ?score;
             <http://www.w3.org/2000/01/rdf-schema#label> ?label }
     } ORDER BY DESC(?score) ?s"#,
     );
     let endpoint = crate::mcp::tools::tool_search(
         &store,
         &serde_json::json!({
-            "mode":"keyword", "query":"orchard", "graph":"urn:g1", "verbose":true, "limit":100
+            "mode":"keyword", "query":"\"orchard\"", "graph":"urn:g1", "verbose":true, "limit":100
         }),
     )
     .unwrap();
+    assert_eq!(result.rows().len(), 2);
     assert_eq!(result.rows().len(), hits.len());
     assert_eq!(
         result.rows().len(),
@@ -90,6 +93,45 @@ fn text_match_ranked_join_matches_keyword_search() {
         run(&store, r#"SELECT ?s { ?s quipu:textMatch "orchard" }"#)
             .rows()
             .is_empty()
+    );
+}
+
+#[test]
+fn text_match_keeps_bm25_order_for_a_query_that_names_a_node() {
+    let store = fixture();
+    let result = run(
+        &store,
+        r#"SELECT ?s ?score WHERE {
+        GRAPH <urn:g1> { ?s quipu:textMatch "orchard"; quipu:textScore ?score }
+    } ORDER BY DESC(?score) ?s"#,
+    );
+    let ranked: Vec<_> = result
+        .rows()
+        .iter()
+        .map(|row| {
+            let Value::Ref(id) = row["s"] else {
+                panic!("expected entity")
+            };
+            store.resolve(id).unwrap()
+        })
+        .collect();
+    assert_eq!(ranked, ["urn:b", "urn:a"]);
+    let endpoint = crate::mcp::tools::tool_search(
+        &store,
+        &serde_json::json!({
+            "mode":"keyword", "query":"orchard", "graph":"urn:g1", "verbose":true, "limit":100
+        }),
+    )
+    .unwrap();
+    let rows = endpoint["results"].as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0]["entity"], "urn:a");
+    assert_eq!(rows[0]["exact_name"], "query");
+    assert_eq!(rows[1]["entity"], "urn:b");
+    // Only the placed row's score differs from the BM25 relation.
+    assert_eq!(
+        result.rows()[0]["score"],
+        Value::Float(rows[1]["score"].as_f64().unwrap())
     );
 }
 

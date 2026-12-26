@@ -35,8 +35,10 @@ pub fn bind_var(bindings: &mut Bindings, var: &str, value: Value, compatible: &m
 /// (aegis-o3l46b). Going through the IRI, not the raw id, keeps attached
 /// layers correct: the caller's `lookup_all` maps it to every layer's id.
 ///
-/// The `-1` "never matches" sentinel stays unresolved, which is the old,
-/// correct-but-unpushed behaviour; `bind_var` still filters.
+/// `None` means "unbound" only for a pattern that passed [`binds_no_node`]: a
+/// variable bound to a literal, an IRI no dictionary knows or the `-1`
+/// sentinel also resolves to `None`, and a caller that scans on it reads every
+/// fact in scope for a binding that can match none.
 ///
 /// # Errors
 /// [`crate::Error::Sqlite`] if resolving the bound id fails.
@@ -117,6 +119,48 @@ pub fn resolve_object_pattern(
     }
 }
 
+/// Whether `tp`'s subject or predicate is bound to something no fact can have
+/// there, so the pattern has no solution under `bindings`.
+///
+/// A fact's subject and predicate are always stored terms, and a stored term
+/// binds as a non-negative [`Value::Ref`]. A `VALUES` IRI that no dictionary
+/// knows keeps its text ([`super::values`]) or gets a query-only negative id,
+/// and an object binding may be a literal. None of them equals any fact's
+/// subject, yet [`resolve_subject_pattern`] reports them as `None`, exactly as
+/// it reports an unbound variable. The leaf then read the whole graph and
+/// rejected every row: one unknown IRI in `VALUES ?s { … }` cost 16.9M SQLite
+/// VM steps on a 1M-fact store, where the known subjects cost 870.
+pub(super) fn binds_no_node(tp: &TriplePattern, bindings: &Bindings) -> bool {
+    let no_node = |name: &str| {
+        bindings
+            .get(name)
+            .is_some_and(|value| !matches!(value, Value::Ref(id) if *id >= 0))
+    };
+    (match &tp.subject {
+        TermPattern::Variable(v) => no_node(v.as_str()),
+        TermPattern::BlankNode(b) => no_node(b.as_str()),
+        _ => false,
+    }) || matches!(&tp.predicate, NamedNodePattern::Variable(v) if no_node(v.as_str()))
+}
+
+/// The answer of a BGP in which some pattern [`binds_no_node`] under `seed`:
+/// no rows, and the header every other plan reports.
+pub(super) fn unmatchable_bgp(
+    patterns: &[TriplePattern],
+    seed: &Bindings,
+) -> Option<(Vec<Bindings>, Vec<String>)> {
+    if !patterns.iter().any(|tp| binds_no_node(tp, seed)) {
+        return None;
+    }
+    let mut vars = Vec::new();
+    for var in patterns.iter().flat_map(triple_pattern_vars) {
+        if !vars.contains(&var) {
+            vars.push(var);
+        }
+    }
+    Some((Vec::new(), vars))
+}
+
 /// Get all variable names from a triple pattern.
 /// Includes `BlankNode` names since spargebra uses them as join variables for
 /// property path sequences (p/q is expanded into BGP with intermediate blank nodes).
@@ -190,13 +234,9 @@ pub fn join_rows(
     // a BGP hash join, those rows must still match every left operand.
     if left.len() >= 64
         && right.len() >= 64
-        && let Some(key) = left[0].keys().find(|key| {
-            !matches!(key.as_str(), "_provider" | "_trust" | "_freshness")
-                && matches!(left[0].get(*key), Some(Value::Ref(_)))
-                && matches!(right[0].get(*key), Some(Value::Ref(_)))
-        })
+        && let Some(key) = super::join_key::JoinKey::choose(left, right, ctx)?
     {
-        return probe_references(left, right, key, ctx);
+        return probe_references(left, right, &key, ctx);
     }
     let mut results = Vec::new();
     let mut i = 0usize;
@@ -209,6 +249,7 @@ pub fn join_rows(
             }
         }
     }
+    super::profile::choice("join_nested_pairs", i, Some(results.len()));
     Ok(results)
 }
 
@@ -217,16 +258,16 @@ pub fn join_rows(
 fn probe_references(
     left: &[Bindings],
     right: &[Bindings],
-    key: &str,
+    key: &super::join_key::JoinKey<'_>,
     ctx: &TemporalContext,
 ) -> Result<Vec<Bindings>> {
-    let mut buckets = std::collections::HashMap::<i64, Vec<usize>>::new();
+    let mut buckets = std::collections::HashMap::<u64, Vec<usize>>::new();
     let mut unbound = Vec::new();
     for (pos, row) in right.iter().enumerate() {
         check_eval_budget(ctx, pos, 0)?;
-        match row.get(key) {
-            Some(Value::Ref(id)) => buckets.entry(*id).or_default().push(pos),
-            _ => unbound.push(pos),
+        match key.bucket(row) {
+            Some(bucket) => buckets.entry(bucket).or_default().push(pos),
+            None => unbound.push(pos),
         }
     }
     let mut out = Vec::new();
@@ -241,9 +282,9 @@ fn probe_references(
             }
             Ok(())
         };
-        if let Some(Value::Ref(id)) = l.get(key) {
+        if let Some(bucket) = key.bucket(l) {
             let mut other = unbound.iter().copied().peekable();
-            if let Some(matches) = buckets.get(id) {
+            if let Some(matches) = buckets.get(&bucket) {
                 for &pos in matches {
                     while let Some(j) = other.next_if(|j| *j < pos) {
                         emit(j)?;
@@ -261,6 +302,7 @@ fn probe_references(
         }
     }
     check_eval_budget(ctx, probes, out.len())?;
+    super::profile::choice("join_keyed_pairs", probes, Some(out.len()));
     Ok(out)
 }
 
@@ -293,10 +335,25 @@ pub(super) fn any_exists(
     test: fn(&spargebra::algebra::GraphPattern) -> bool,
 ) -> bool {
     use spargebra::algebra::Expression;
-    let visit = |child: &Expression| any_exists(child, test);
+    any_expression(
+        expr,
+        &|e| matches!(e, Expression::Exists(inner) if test(inner)),
+    )
+}
+
+/// Test `expr` and every scalar expression inside it, but not the patterns of
+/// an `EXISTS`.
+pub(super) fn any_expression(
+    expr: &spargebra::algebra::Expression,
+    test: &dyn Fn(&spargebra::algebra::Expression) -> bool,
+) -> bool {
+    use spargebra::algebra::Expression;
+    if test(expr) {
+        return true;
+    }
+    let visit = |child: &Expression| any_expression(child, test);
     use Expression::*;
     match expr {
-        Exists(inner) => test(inner),
         Or(a, b)
         | And(a, b)
         | Equal(a, b)
@@ -313,7 +370,7 @@ pub(super) fn any_exists(
         UnaryPlus(inner) | UnaryMinus(inner) | Not(inner) => visit(inner),
         If(a, b, c) => visit(a) || visit(b) || visit(c),
         Coalesce(args) | FunctionCall(_, args) => args.iter().any(visit),
-        NamedNode(_) | Literal(_) | Variable(_) | Bound(_) => false,
+        Exists(_) | NamedNode(_) | Literal(_) | Variable(_) | Bound(_) => false,
     }
 }
 

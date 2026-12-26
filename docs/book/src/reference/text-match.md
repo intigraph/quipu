@@ -23,6 +23,10 @@ use separate groups for multiple searches. The subject can also be a fixed
 IRI. Query text must be a constant plain string, and the score a distinct
 variable. These reserved predicates execute a search rather than read facts.
 
+The [exact name rule](rest-api.md#exact-names) of `/search` does not apply here.
+When the query is the name of a node, `/search` puts that node first and can
+raise its score. `textMatch` keeps the BM25 order and score.
+
 The active SPARQL dataset determines scope: no graph clause searches ROOT;
 `FROM` replaces that default, and `GRAPH` searches the selected named graph.
 `GRAPH ?g` and `FROM NAMED` retain their normal dataset restrictions. Search

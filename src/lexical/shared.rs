@@ -1,11 +1,14 @@
 //! One rank cursor per compatible set of pinned readers.
+//!
+//! Only readers of one committed state share a cursor. If a commit lands while
+//! the request runs, the readers that start after it share a new one.
 
+use crate::snapshot_pin::{PerState, SnapshotPin, acquire};
 use crate::{Result, Store};
-use rusqlite::{Connection, OpenFlags};
+use rusqlite::Connection;
 use std::{
     collections::BTreeMap,
-    sync::{Arc, Mutex, MutexGuard, TryLockError},
-    time::Duration,
+    sync::{Arc, Mutex},
 };
 
 pub(super) struct Winner<T = ()> {
@@ -37,10 +40,15 @@ struct RankSelection {
     result: Selection,
 }
 
+/// The rank cursors of one request, one per committed state.
+pub(crate) struct Batches {
+    states: PerState<Batch>,
+    graphs: Vec<i64>,
+}
+
+/// What the readers of one committed state share.
 pub(crate) struct Batch {
     selection: Mutex<Option<RankSelection>>,
-    observer: Mutex<Connection>,
-    version: i64,
     graphs: Vec<i64>,
     completed: Mutex<Option<(Key, Hits)>>,
 }
@@ -53,60 +61,48 @@ impl Drop for Attachment<'_> {
     }
 }
 
-fn version(conn: &Connection) -> rusqlite::Result<i64> {
-    conn.query_row("PRAGMA main.data_version", [], |r| r.get(0))
-}
-
-// A reader without a request budget must never wait on another worker.
-fn acquire<T>(lock: &Mutex<T>) -> Result<Option<MutexGuard<'_, T>>> {
-    loop {
-        crate::time::check_request_deadline()?;
-        match lock.try_lock() {
-            Ok(lock) => return Ok(Some(lock)),
-            Err(TryLockError::Poisoned(_)) => return Ok(None),
-            Err(TryLockError::WouldBlock) => {
-                if crate::time::request_deadline().is_none() {
-                    return Ok(None);
-                }
-                std::thread::sleep(Duration::from_micros(250));
-            }
-        }
-    }
-}
-
-impl Batch {
+impl Batches {
+    #[cfg(test)]
     pub(crate) fn start(path: &str, graphs: &[i64]) -> Option<Arc<Self>> {
         if graphs.len() < 2 {
             return None;
         }
-        let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY).ok()?;
-        conn.busy_timeout(Duration::ZERO).ok()?;
-        Some(Arc::new(Self {
-            version: version(&conn).ok()?,
-            observer: Mutex::new(conn),
+        Some(Self::new(SnapshotPin::start(path)?, graphs))
+    }
+
+    pub(crate) fn new(pin: Arc<SnapshotPin>, graphs: &[i64]) -> Arc<Self> {
+        Arc::new(Self {
+            states: PerState::new(pin),
+            graphs: graphs.to_vec(),
+        })
+    }
+
+    /// The store's version now. Read it before a reader opens its snapshot.
+    #[cfg(test)]
+    pub(crate) fn version(&self) -> Option<i64> {
+        self.states.version()
+    }
+
+    /// Share with `reader` only if its snapshot is the state at `version`.
+    pub(crate) fn attach<'a>(&self, reader: &'a Store, version: i64) -> Option<Attachment<'a>> {
+        if reader.rank_batch.borrow().is_some() {
+            return None;
+        }
+        let batch = self
+            .states
+            .get(reader, version, || Batch::new(&self.graphs))?;
+        reader.rank_batch.replace(Some(batch));
+        Some(Attachment(reader))
+    }
+}
+
+impl Batch {
+    fn new(graphs: &[i64]) -> Self {
+        Self {
             graphs: graphs.to_vec(),
             selection: Mutex::new(None),
             completed: Mutex::new(None),
-        }))
-    }
-
-    // Compare on ONE autocommit connection before dispatch and after each
-    // worker pins its read. An intervening commit disqualifies that worker.
-    pub(crate) fn attach<'a>(self: &Arc<Self>, reader: &'a Store) -> Option<Attachment<'a>> {
-        if reader.rank_batch.borrow().is_some() || !self.pinned(reader) {
-            return None;
         }
-        reader.rank_batch.replace(Some(self.clone()));
-        Some(Attachment(reader))
-    }
-
-    fn pinned(&self, reader: &Store) -> bool {
-        let Ok(Some(observer)) = acquire(&self.observer) else {
-            return false;
-        };
-        !reader.conn.is_autocommit()
-            && reader.conn.path() == observer.path()
-            && version(&observer).ok() == Some(self.version)
     }
 
     // Both FTS counts are global to the pinned snapshot. Share even
@@ -187,8 +183,8 @@ mod tests {
         let path = dir.path().join("rank.db");
         let path = path.to_str().unwrap();
         let _writer = Connection::open(path).unwrap();
-        assert!(Batch::start(path, &[]).is_none());
-        let batch = Batch::start(path, &[0, 1]).unwrap();
+        assert!(Batches::start(path, &[]).is_none());
+        let batch = Batch::new(&[0, 1]);
         let key = || Key {
             canonical: true,
             expr: "needle".into(),
@@ -230,7 +226,7 @@ mod tests {
         INSERT INTO lexical_fts(label) VALUES ('needle'),('needle');",
         )
         .unwrap();
-        let batch = Batch::start(file.to_str().unwrap(), &[0, 1]).unwrap();
+        let batch = Batch::new(&[0, 1]);
         let reads = Arc::new(AtomicUsize::new(0));
         let observed = reads.clone();
         conn.authorizer(Some(move |ctx: AuthContext<'_>| {

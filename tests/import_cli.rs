@@ -291,17 +291,20 @@ fn refuse_internal_refuses_every_import_arm_alike() {
     );
 }
 
+#[cfg(feature = "remote")]
+#[path = "../src/provider/test_http.rs"]
+mod test_http;
+
 /// Serve `body` for every request on a loopback port; returns the base URL.
 #[cfg(feature = "remote")]
 fn serve(body: Vec<u8>) -> String {
-    use std::io::{Read, Write};
+    use std::io::Write;
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     std::thread::spawn(move || {
         for stream in listener.incoming() {
             let Ok(mut stream) = stream else { continue };
-            let mut request = [0_u8; 4096];
-            let _ = stream.read(&mut request);
+            test_http::read_request(&mut stream);
             let head = format!(
                 "HTTP/1.1 200 OK\r\nContent-Type: application/gzip\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
                 body.len()

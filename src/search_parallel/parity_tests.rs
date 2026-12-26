@@ -52,7 +52,9 @@ fn four_graph_hybrid_preserves_single_graph_winner_and_candidate_depth() {
     store.set_embedding_provider(Arc::new(Provider));
     for fusion in ["rrf", "weighted"] {
         for mode in ["explicit", "automatic", "server-derived"] {
-            let mut input = json!({"query":"dinosaur names",
+            // Word order matters: "dinosaur names" is the exact label of many
+            // nodes here, and an exact name is not ranked by candidate depth.
+            let mut input = json!({"query":"names dinosaur",
                 "fusion":fusion, "limit":10, "verbose":true});
             if mode == "explicit" {
                 input["mode"] = json!("hybrid");

@@ -25,6 +25,7 @@ mod retention;
 mod schema;
 mod scoped;
 mod scoring;
+pub(crate) mod shared_ranking;
 mod warm;
 
 pub(crate) use schema::{VECTORS_SQL, migrate_cache_trigger};
@@ -301,49 +302,18 @@ impl Store {
         // glibc-retained balloon). Keep only (entity_id, score) while scanning
         // (~16B/row); the embedding blob is transient per row; text + validity
         // are fetched below for just the `limit` survivors.
-        // Opt-in compact mirror of the current rows (see `compact`); a temporal
-        // search, or a store without a complete mirror, reads `vectors`.
-        let compact = valid_at.is_none() && self.compact_vectors_active()?;
-        let sql = if valid_at.is_some() {
-            "SELECT entity_id, embedding FROM vectors \
-             WHERE valid_from <= ?1 AND (valid_to IS NULL OR valid_to > ?1)"
-        } else if compact {
-            compact::SCAN_SQL
-        } else {
-            "SELECT entity_id, embedding FROM vectors WHERE valid_to IS NULL"
-        };
-
-        let scan_trace = crate::search_trace::phase(crate::search_trace::Phase::Scan);
-        let cached = match valid_at {
-            None => self.cached_current_scores(query_embedding)?,
-            Some(_) => None,
-        };
-        let mut scored = match cached {
-            Some(scored) => scored,
-            None => self.score_vector_rows(sql, query_embedding, valid_at)?,
-        };
-
-        drop(scan_trace);
+        let ranking = self.vector_ranking(query_embedding, valid_at)?;
         crate::time::check_request_deadline()?;
         let sort_trace = crate::search_trace::phase(crate::search_trace::Phase::Sort);
-        // Sort by score descending, take top N.
-        if compact {
-            compact::rank(&mut scored);
-        } else {
-            scored.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
-        }
         // With a `keep` predicate, walk the WHOLE ranked list and keep the first
         // `limit` entities it admits. Filtering after a truncation starves a
         // small scope: a graph of a few thousand entities
         // never survives a top-N cut taken over the whole store.
         let scored = match keep {
-            None => {
-                scored.truncate(limit);
-                scored
-            }
+            None => ranking.iter().take(limit).copied().collect(),
             Some(keep) => {
                 let mut kept = Vec::with_capacity(limit);
-                for (entity_id, score) in scored {
+                for &(entity_id, score) in ranking.iter() {
                     if kept.len() >= limit {
                         break;
                     }
