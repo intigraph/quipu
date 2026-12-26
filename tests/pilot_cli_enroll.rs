@@ -87,7 +87,13 @@ fn serve(stream: impl Read + Write, objects: &Objects) {
             let mut xml = String::from(
                 "<?xml version=\"1.0\"?><ListBucketResult><IsTruncated>false</IsTruncated>",
             );
-            for key in objects.lock().unwrap().keys() {
+            let prefix = target
+                .split(['?', '&'])
+                .find_map(|part| part.strip_prefix("prefix="))
+                .unwrap_or_default()
+                .replace("%2F", "/");
+            let objects = objects.lock().unwrap();
+            for key in objects.keys().filter(|key| key.starts_with(&prefix)) {
                 xml.push_str(&format!("<Contents><Key>{key}</Key></Contents>"));
             }
             xml.push_str("</ListBucketResult>");
@@ -306,7 +312,12 @@ fn dry_run_then_execute_then_reenroll_refuses() {
         receipt, &plan["enrollment"]["plan"]["receipt"],
         "the executed receipt is the planned one"
     );
-    assert_eq!(lab.keys(), ["lineage/abc/active/00"]);
+    let (probes, records): (Vec<_>, Vec<_>) = lab
+        .keys()
+        .into_iter()
+        .partition(|key| key.starts_with("lineage/abc-probe/"));
+    assert_eq!(records, ["lineage/abc/active/00"]);
+    assert_eq!(probes.len(), 5, "the fixed probe and one for each race");
     let inventory = std::fs::metadata(lab.path("owner.inventory")).unwrap();
     assert_eq!(inventory.permissions().mode() & 0o777, 0o600);
     assert!(!lab.path("owner.enroll-intent").exists(), "intent retired");

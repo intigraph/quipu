@@ -44,6 +44,9 @@ pub fn tool_search(store: &Store, input: &JsonValue) -> Result<JsonValue> {
                 response["complete"] == true && response["search_scope"]["partial"] != true;
             response["complete"] = complete.into();
         }
+        if response["search_scope"]["moved_graphs"].is_array() {
+            response["complete"] = false.into();
+        }
         if input["require_complete"] == true {
             if response["complete"] != true {
                 return Err(Error::InvalidValue(
@@ -414,7 +417,16 @@ pub fn tool_hybrid_search(store: &Store, input: &JsonValue) -> Result<JsonValue>
     crate::search_outcome::observation::run(
         crate::search_outcome::Operation::HybridSearch,
         input,
-        || super::fresh_search::run(store, input, || hybrid_search(store, input)),
+        || {
+            crate::moved_graphs::refuse_require_complete(store, input)?;
+            if let Some(sparql) = input.get("sparql").and_then(JsonValue::as_str) {
+                crate::moved_graphs::refuse_query(store, sparql)?;
+            }
+            let mut response =
+                super::fresh_search::run(store, input, || hybrid_search(store, input))?;
+            crate::moved_graphs::note_all(store, &mut response);
+            Ok(response)
+        },
     )
 }
 

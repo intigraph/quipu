@@ -504,7 +504,7 @@ pub fn shortest_path(
 pub fn tool_project(store: &mut Store, input: &JsonValue) -> Result<JsonValue> {
     let type_filter = input.get("type").and_then(|v| v.as_str());
     let pred_filter = input.get("predicate").and_then(|v| v.as_str());
-    let graph = input.get("graph").and_then(|v| v.as_str());
+    let graph = crate::moved_graphs::unmoved(store, input.get("graph").and_then(|v| v.as_str()))?;
     let algorithm = input
         .get("algorithm")
         .and_then(|v| v.as_str())

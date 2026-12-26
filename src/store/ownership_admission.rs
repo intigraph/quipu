@@ -23,6 +23,7 @@ use super::ownership_inventory::{self as inventory, Binding, Database, Decision,
 use super::{ownership_journal, ownership_latch};
 use crate::error::{Error, Result};
 use crate::ownership_handoff_model::witness::Reply;
+use crate::ownership_handoff_model::witness::first_record::NotKept;
 use crate::ownership_handoff_model::{Authority, Journal, WitnessHead};
 
 /// Exact admissible marker schema. SQLite keeps the original CREATE text.
@@ -48,6 +49,9 @@ pub(crate) trait WitnessSource {
         anchor: u64,
         nonce: &[u8; 32],
     ) -> Reply<(WitnessHead, Vec<(String, String)>)>;
+    /// Whether the witness refuses to replace a record, asked of the real
+    /// endpoint. It may create one probe key, never a lineage record.
+    fn keeps_first_record(&self) -> std::result::Result<(), NotKept>;
 }
 
 /// Explicit startup configuration: no default path, search or fallback.
@@ -329,6 +333,11 @@ fn checked(path: &Path, config: &EnrolledStartup<'_>, publish: bool) -> Result<A
     }
     if versions.is_empty() {
         return Err(refused("witness returned no object versions"));
+    }
+    // The head means nothing at a witness that lets a later create replace a
+    // record. A preview writes nothing anywhere, so it cannot ask.
+    if publish {
+        config.witness.keeps_first_record().map_err(refused)?;
     }
 
     // 9. Re-read the journal under the same latch.

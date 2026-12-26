@@ -130,6 +130,7 @@ pub(super) fn digest<T: Serialize>(value: &T) -> Result<String> {
 /// Acquire an exact MAIN scope with all active immutable providers fenced.
 /// History begins at this incarnation's first observation of that topology.
 pub fn acquire(store: &Store, request: &Request) -> Result<Payload> {
+    crate::moved_graphs::refuse_head(store, request.tx, &request.graphs)?;
     acquire_with_control(store, request, || Ok(()))
 }
 

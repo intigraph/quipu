@@ -24,6 +24,7 @@ fn membership_seek_scale_comparison() {
         ids: vec![graph],
         explicit: true,
         prefix_excluded: 0,
+        moved: Vec::new(),
         all: false,
     };
     for run in 0..6 {
@@ -87,6 +88,7 @@ fn membership_matches_distinct_across_graphs_and_temporal_boundaries() {
             ids,
             explicit: true,
             prefix_excluded: 0,
+            moved: Vec::new(),
             all: false,
         };
         for at in [None, Some("2025-12-31"), Some("2026-01-01")] {

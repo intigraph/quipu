@@ -470,6 +470,7 @@ pub fn tool_overlay_compose(store: &Store, input: &JsonValue) -> Result<JsonValu
     let overlay_g = store
         .lookup(overlay_iri)?
         .ok_or_else(|| Error::InvalidValue(format!("overlay '{overlay_iri}' is not interned")))?;
+    crate::moved_graphs::refuse_overlay(store, overlay_g)?;
     let precedence = input
         .get("precedence")
         .and_then(JsonValue::as_str)
