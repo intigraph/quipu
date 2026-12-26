@@ -197,9 +197,17 @@ fn searches_that_cannot_share_a_scan_are_not_counted() {
 #[test]
 fn production_counters_see_the_fallback() {
     let (_dir, store, graphs) = many_graphs();
+    let control = control(&store, &graphs, 4);
+    let interrupted = expose(&store, &graphs, 4, &[BeforePin(5)]);
+    assert_parity(&interrupted, &control);
+    assert_eq!(interrupted.commits, 1);
+    assert_eq!(interrupted.attached, GRAPHS - 1);
+    assert_eq!([interrupted.independent, interrupted.shared], [1, 2]);
+
     let before = fanout::totals();
     let at: Vec<_> = (5..GRAPHS).map(BeforePin).collect();
     let run = expose(&store, &graphs, 4, &at);
+    assert_parity(&run, &control);
     assert_eq!(run.commits, 15);
     assert_eq!([run.attached, run.independent, run.shared], [5, 15, 1]);
     let after = fanout::totals();
