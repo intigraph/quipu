@@ -244,6 +244,11 @@ equivalent typed-literal bound can. Unknown extension functions and casts with
 volatile arguments retain the conservative plan. Invalid casts keep their
 existing type-error behavior; this optimization does not change query budgets.
 
+On a store with attached files, an IRI constant in `=`, `!=`, `sameTerm`, `IN`
+or `NOT IN` names the same term wherever it is interned: in the local file, in
+one attached file or in several. An IRI that no file holds equals nothing.
+Two variables compare the same way, and `COUNT` admits the rows `SELECT` returns.
+
 ### RDFS Inference
 
 A fixed class in an `rdf:type` pattern expands to its subclasses in the
