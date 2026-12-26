@@ -122,16 +122,36 @@ fn scans_openly<'a>(
             pinned.truncate(outer);
             found
         }
+        GP::Project { inner, variables } => {
+            // Only projected names can carry outer pins into the subquery.
+            // Keep the outer pins intact for sibling branches.
+            let outer: HashSet<_> = pinned.iter().copied().collect();
+            let mut visible = Vec::new();
+            for v in variables {
+                super::pattern_util::check_eval_budget(ctx, 0, 0)?;
+                if outer.contains(v.as_str()) {
+                    visible.push(v.as_str());
+                }
+            }
+            path.push(pattern);
+            let found = scans_openly(ctx, inner, graph, path, &mut visible);
+            path.pop();
+            found
+        }
         GP::Graph { name, inner } => scans_openly(ctx, inner, graph_variable(name), path, pinned),
         GP::Union { left, right } => Ok(scans_openly(ctx, left, graph, path, pinned)?
             || scans_openly(ctx, right, graph, path, pinned)?),
         GP::LeftJoin { left: inner, .. }
         | GP::Minus { left: inner, .. }
         | GP::OrderBy { inner, .. }
-        | GP::Project { inner, .. }
+        | GP::Slice {
+            inner,
+            length: None,
+            ..
+        }
         | GP::Distinct { inner }
         | GP::Reduced { inner } => scans_openly(ctx, inner, graph, path, pinned),
-        // Filters above a slice or grouping do not test individual source facts.
+        // Filters above a finite slice or grouping do not test individual source facts.
         GP::Slice { inner, .. } | GP::Group { inner, .. } => {
             scans_openly(ctx, inner, graph, &mut Vec::new(), pinned)
         }
@@ -153,7 +173,7 @@ fn filters_open_source(
     if pinned.contains(graph) {
         return Ok(false);
     }
-    let mut subjects = HashSet::new();
+    let mut binds = HashMap::new();
     for tp in patterns {
         super::pattern_util::check_eval_budget(ctx, 0, 0)?;
         if !is_open(tp)
@@ -168,26 +188,45 @@ fn filters_open_source(
         {
             return Ok(false);
         }
-        subjects.extend(variable(&tp.subject));
+        if let Some(name) = variable(&tp.subject) {
+            binds.insert(
+                name,
+                Dependency {
+                    reads: true,
+                    computes: false,
+                },
+            );
+        }
     }
-    if subjects.is_empty() {
+    if binds.is_empty() {
         return Ok(false);
     }
 
     // Fold from source to filter. Resolve the RHS before replacing a name:
     // the outermost binding wins, and can still read the previous binding.
-    let mut binds = HashMap::new();
     for step in path[first..].iter().rev() {
         match step {
+            GP::Project { variables, .. } => {
+                // Rebuild from the projection list so each step costs only
+                // its own width, even for deeply nested subqueries.
+                let mut projected = HashMap::new();
+                for v in variables {
+                    super::pattern_util::check_eval_budget(ctx, 0, 0)?;
+                    if let Some(&dep) = binds.get(v.as_str()) {
+                        projected.insert(v.as_str(), dep);
+                    }
+                }
+                binds = projected;
+            }
             GP::Extend {
                 variable,
                 expression,
                 ..
             } => {
-                let dep = dependency(ctx, expression, &subjects, &binds)?;
+                let dep = dependency(ctx, expression, &binds)?;
                 binds.insert(variable.as_str(), dep);
             }
-            GP::Filter { expr, .. } if dependency(ctx, expr, &subjects, &binds)?.computes => {
+            GP::Filter { expr, .. } if dependency(ctx, expr, &binds)?.computes => {
                 return Ok(true);
             }
             _ => {}
@@ -260,20 +299,17 @@ struct Dependency {
 fn dependency(
     ctx: &TemporalContext,
     expr: &Expression,
-    subjects: &HashSet<&str>,
     binds: &HashMap<&str, Dependency>,
 ) -> Result<Dependency> {
     super::pattern_util::check_eval_budget(ctx, 0, 0)?;
     #[cfg(test)]
     tests::visit();
     if let Expression::Variable(v) = expr {
-        let mut dep = binds.get(v.as_str()).copied().unwrap_or_default();
-        dep.reads |= subjects.contains(v.as_str());
-        return Ok(dep);
+        return Ok(binds.get(v.as_str()).copied().unwrap_or_default());
     }
     let mut dep = Dependency::default();
     for arg in operands(expr) {
-        let child = dependency(ctx, arg, subjects, binds)?;
+        let child = dependency(ctx, arg, binds)?;
         dep.reads |= child.reads;
         dep.computes |= child.computes;
     }

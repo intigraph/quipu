@@ -290,3 +290,47 @@ pub(super) fn visit() {
         VISITS.set(Some(count + 1));
     }
 }
+
+#[test]
+fn hidden_subject_name_can_be_reused_for_a_predicate() {
+    let store = fixture(FACTS - 1);
+    let text = "SELECT ?p WHERE { { SELECT ?p WHERE { GRAPH ?g { ?s ?p ?o } } } \
+                BIND(?p AS ?s) FILTER(STR(?s) = 'urn:p:note') } LIMIT 1";
+    let expected = query(&store, text).unwrap();
+    assert_eq!(expected.rows().len(), 1);
+    let actual = enforced(true, || query(&store, text)).unwrap();
+    assert_eq!(actual.rows(), expected.rows());
+}
+
+#[test]
+fn outer_graph_pin_does_not_anchor_a_hidden_graph() {
+    let store = fixture(FACTS - 1);
+    let scan = |projection: &str, name: &str, binding: &str| {
+        let text = format!(
+            "SELECT {name} WHERE {{ {{ SELECT {projection} WHERE {{ GRAPH ?g {{ ?s ?p ?o }} }} }} \
+             {binding} FILTER(?g = <urn:graph:0> && STR({name}) = 'rare') }}"
+        );
+        refused(&store, &text)
+    };
+    assert!(!scan("?g ?s", "?s", ""));
+    let reuse = "BIND(<urn:graph:0> AS ?g)";
+    assert_eq!(
+        [
+            scan("?s", "?s", reuse),
+            scan("(?s AS ?alias)", "?alias", reuse)
+        ],
+        [true, true]
+    );
+}
+
+#[test]
+fn offset_alone_does_not_bound_an_ordered_source() {
+    let store = fixture(FACTS - 1);
+    let ordered = |slice: &str| {
+        format!(
+            "SELECT ?s WHERE {{ {{ SELECT ?s WHERE {{ GRAPH ?g {{ ?s ?p ?o }} }} ORDER BY ?s {slice} }} FILTER(CONTAINS(STR(?s), 'rare')) }}"
+        )
+    };
+    assert!(!refused(&store, &ordered("LIMIT 5 OFFSET 1")));
+    assert!(refused(&store, &ordered("OFFSET 1")));
+}
