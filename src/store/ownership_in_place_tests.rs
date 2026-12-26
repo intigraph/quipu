@@ -37,6 +37,10 @@ fn refuses_enrollment_retirement_and_incomplete_snapshots() {
             "UPDATE ownership_enforcement SET phase='pending'",
             "incomplete",
         ),
+        (
+            "DROP TABLE ownership_enforcement",
+            "requires an enforced snapshot",
+        ),
         ("DELETE FROM ownership_enforcement", "incomplete"),
         ("DELETE FROM log_epoch", "incomplete"),
         ("DELETE FROM store_identity", "incomplete"),
@@ -106,4 +110,24 @@ fn crash_before_commit_remains_unbound() {
 #[test]
 fn crash_after_commit_is_writable() {
     crash(true);
+}
+
+#[test]
+fn idle_reader_blocks_recovery_until_closed() {
+    let (_dir, _, path) = snapshot();
+    let reader = Store::open_read_only(&path).unwrap();
+    let old = reader.log_epoch().unwrap();
+    let id = reader.store_id().unwrap();
+    let inode = fs::metadata(&path).unwrap().ino();
+    let err = Store::restore_independent_in_place(&path).unwrap_err();
+    assert!(err.to_string().contains("snapshot is open"), "{err}");
+    assert_eq!(reader.log_epoch().unwrap(), old);
+    drop(reader);
+    let epoch = Store::restore_independent_in_place(&path).unwrap();
+    assert_ne!(epoch, old);
+    assert_eq!(fs::metadata(&path).unwrap().ino(), inode);
+    let recovered = Store::open(&path).unwrap();
+    recovered.require_ownership().unwrap();
+    assert_eq!(recovered.log_epoch().unwrap(), epoch);
+    assert_eq!(recovered.store_id().unwrap(), id);
 }

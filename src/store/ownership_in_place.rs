@@ -60,6 +60,9 @@ fn recover(source: &Path, boundary: impl Fn(bool)) -> Result<String> {
     let tx = rusqlite::Transaction::new_unchecked(&store.conn, TransactionBehavior::Exclusive)?;
     crate::store::ownership_startup::require_unenrolled(&tx)?;
     transfer::require_live(&path)?;
+    if !super::marked_on(&tx)? {
+        return Err(failure("in-place recovery requires an enforced snapshot"));
+    }
     super::admit(&tx, true)?;
     let destination = sidecar(&path);
     if destination.try_exists().map_err(failure)? {
@@ -68,10 +71,11 @@ fn recover(source: &Path, boundary: impl Fn(bool)) -> Result<String> {
     let valid: bool = tx.query_row(
         "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name IN ('facts','attestation_bindings'))
          AND EXISTS(SELECT 1 FROM ownership_enforcement WHERE id=1 AND length(adopted_epoch)>0)
-         AND (SELECT count(*) FROM store_identity)=1 AND (SELECT count(*) FROM log_epoch)=1",
+         AND (SELECT count(*) FROM store_identity)=1 AND (SELECT count(*) FROM log_epoch)=1
+         AND EXISTS(SELECT 1 FROM store_identity WHERE id=1 AND length(store_id)>0)
+         AND EXISTS(SELECT 1 FROM log_epoch WHERE id=1 AND length(epoch)>0)",
         [], |r| r.get(0))?;
-    let id = store.store_id()?;
-    if !valid || id.is_empty() || store.log_epoch()?.is_empty() {
+    if !valid {
         return Err(failure("incomplete snapshot"));
     }
 
@@ -89,7 +93,7 @@ fn recover(source: &Path, boundary: impl Fn(bool)) -> Result<String> {
         version: 1,
         host: host()?,
         path: path.clone(),
-        store_id: id,
+        store_id: store.store_id()?,
         adopted_epoch: epoch.clone(),
     };
     staged
