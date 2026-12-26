@@ -29,7 +29,7 @@ pub(super) fn unauthorized(path: &str, why: &str) -> Response {
                                     "reason": "missing_or_invalid_bearer_token",
                                     "credential_type": "bearer",
                                     "provisioning": format!(
-                                        "Obtain an accepted token from this server's administrator. Shantytown and TAMBO clients read ~/.config/quipu/token (mode 0400), overridden by QUIPU_AUTH_TOKEN_FILE or QUIPU_AUTH_TOKEN. Configure a matching token; installing an arbitrary token cannot grant access. {} See the REST API reference Authentication section for provisioning.",
+                                        "Obtain an accepted token from this server's administrator. Clients that follow the Quipu token convention read ~/.config/quipu/token (mode 0400), overridden by QUIPU_AUTH_TOKEN_FILE or QUIPU_AUTH_TOKEN. Configure a matching token; installing an arbitrary token cannot grant access. {} See the REST API reference Authentication section for provisioning.",
                                         signed_authentication(),
                                     ),
                                 })),

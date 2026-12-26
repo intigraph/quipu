@@ -135,3 +135,16 @@ async fn bearer_refusal_names_the_accepted_signed_methods() {
         "{text}"
     );
 }
+
+#[tokio::test]
+async fn bearer_refusal_keeps_credentials_private() {
+    let response = call("/set", Some("Bearer rejected-fixture")).await;
+    assert_eq!(response.status(), 401);
+    let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    let body = std::str::from_utf8(&bytes).unwrap();
+    for secret in ["rejected-fixture", "writer-fixture", "alice-fixture"] {
+        assert!(!body.contains(secret));
+    }
+}
