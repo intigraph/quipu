@@ -1,4 +1,6 @@
 """Counterexamples for the existing-target CI integration, without network."""
+from io import BytesIO
+from urllib.error import HTTPError, URLError
 import importlib.util
 import json
 import hashlib
@@ -11,6 +13,60 @@ from unittest.mock import patch
 spec = importlib.util.spec_from_file_location('ci', Path(__file__).with_name('shape-propagation-ci.py'))
 m = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(m)
+
+
+class RemoteSource(unittest.TestCase):
+    def setUp(self):
+        for target, name, attr in [(m.urllib.request, 'urlopen', 'open_url'),
+                                   (m.time, 'sleep', 'sleep')]:
+            mock = patch.object(target, name)
+            self.addCleanup(mock.stop)
+            setattr(self, attr, mock.start())
+        env = patch.dict(m.os.environ, {'QUIPU_PROPAGATION_QUECHUA_REPO': ''})
+        self.addCleanup(env.stop)
+        env.start()
+
+    def read(self):
+        return m.source_file('quechua', 'ns.ttl')
+
+    def test_transient_fault_then_success(self):
+        for error in [HTTPError('url', 503, 'busy', {}, None),
+                      HTTPError('url', 429, 'limited', {}, None),
+                      URLError('offline'), TimeoutError(), ConnectionResetError()]:
+            with self.subTest(error=error):
+                self.open_url.side_effect = [error, BytesIO(b'ok')]
+                self.assertEqual(self.read(), b'ok')
+                self.sleep.assert_called_once()
+                self.sleep.reset_mock()
+
+    def test_persistent_503_stays_fatal(self):
+        self.open_url.side_effect = HTTPError('url', 503, 'busy', {}, None)
+        with self.assertRaisesRegex(OSError, '4 attempt.*503.*busy'):
+            self.read()
+        self.assertEqual(self.open_url.call_count, 4)
+        self.assertEqual(self.sleep.call_count, 3)
+
+    def test_404_fails_immediately(self):
+        self.open_url.side_effect = HTTPError('url', 404, 'missing', {}, None)
+        with self.assertRaises(HTTPError):
+            self.read()
+        self.open_url.assert_called_once()
+        self.sleep.assert_not_called()
+
+    def test_size_limit_fails_immediately(self):
+        self.open_url.return_value = BytesIO(b'x' * (2*1024*1024 + 1))
+        with self.assertRaisesRegex(ValueError, 'read budget'):
+            self.read()
+        self.open_url.assert_called_once()
+        self.sleep.assert_not_called()
+
+    def test_deadline_limits_timeout_and_stops_retries(self):
+        self.open_url.side_effect = TimeoutError('slow')
+        with patch.object(m.time, 'monotonic', side_effect=[0, 55, 56, 60]):
+            with self.assertRaisesRegex(OSError, '2 attempt.*slow'):
+                self.read()
+        self.assertEqual(self.open_url.call_args.kwargs['timeout'], 4)
+        self.sleep.assert_called_once()
 
 
 class ExistingTarget(unittest.TestCase):
