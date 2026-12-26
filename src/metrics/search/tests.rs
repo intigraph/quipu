@@ -95,3 +95,40 @@ fn malformed_external_summaries_cannot_fabricate_a_zero() {
             .any(|line| line.starts_with("quipu_search_zero_results_total{"))
     );
 }
+
+#[test]
+fn a_partial_zero_counts_one_request_and_no_miss_on_each_surface() {
+    let body = |partial: bool| {
+        json!({"results":[],"count":0,"context_results":[],"insufficient_context":true,
+            "context":{"contract":"quipu-context/v1","similarity_floor":0.52,
+                "outcome":"NO CONTEXT","reason":"no_candidates",
+                "candidate_count":0,"admitted_count":0},
+            "search_scope":{"partial":partial}})
+    };
+    let metrics = SearchMetrics::default();
+    for surface in [Surface::Http, Surface::Mcp] {
+        for partial in [true, false] {
+            let call = Call::new(surface, Operation::Search);
+            call.response(&json!({"query":"fixture"}), &body(partial));
+            metrics.observe(&call.finish(Some(200), None).unwrap());
+        }
+    }
+    let mut text = String::new();
+    metrics.render(&mut text);
+    let mut series: Vec<_> = text.lines().filter(|line| !line.starts_with('#')).collect();
+    series.sort_unstable();
+    // Every call is one request; only the complete search is also a miss.
+    assert_eq!(
+        series,
+        [
+            r#"quipu_search_miss_reasons_total{surface="http",operation="search",reason="no_candidates"} 1"#,
+            r#"quipu_search_miss_reasons_total{surface="mcp",operation="search",reason="no_candidates"} 1"#,
+            r#"quipu_search_requests_total{surface="http",operation="search",outcome="empty"} 1"#,
+            r#"quipu_search_requests_total{surface="http",operation="search",outcome="unknown"} 1"#,
+            r#"quipu_search_requests_total{surface="mcp",operation="search",outcome="empty"} 1"#,
+            r#"quipu_search_requests_total{surface="mcp",operation="search",outcome="unknown"} 1"#,
+            r#"quipu_search_zero_results_total{surface="http",operation="search",kind="no_candidates"} 1"#,
+            r#"quipu_search_zero_results_total{surface="mcp",operation="search",kind="no_candidates"} 1"#,
+        ]
+    );
+}
