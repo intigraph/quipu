@@ -166,15 +166,16 @@ seconds and a clear reduction in throttled periods before lowering fan-out.
 
 ## A commit during an all-graph search
 
-Graph readers share one ranking scan only while the database version stays
-the one recorded at the start of the request. After a commit, every reader that
-has not attached yet runs its own scan. The tests in
-`src/search_parallel/fallback_tests.rs` count this at exact points between
-attachments, with 1, 4 and 16 readers. They do not depend on timing.
+Graph readers share one ranking scan per committed state. A commit between
+workers starts a new group. A commit during a worker's version check forces
+that worker to rank independently. The tests in
+`src/search_parallel/fallback_tests.rs` count scans at controlled boundaries
+with 1, 4 and 16 readers.
 
 The probe below measures the cost with 195 graphs and 16 readers under a real
-eight-core quota. It compares no commit, one commit before the first
-attachment, and one commit before the first and after every 16th attachment.
+eight-core quota. It compares no commit, one commit during the first
+worker's version check, and commits during that check for the first worker
+and every 16 workers thereafter.
 All cases serialize snapshot attachment in the same way.
 
 ```sh

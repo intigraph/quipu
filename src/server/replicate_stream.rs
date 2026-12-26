@@ -102,7 +102,11 @@ impl Source {
         if let Some(owner) = &self.owner {
             return owner.ended(boundary).await;
         }
-        let check = move |read: &quipu::Store| boundary.ended_reason(read).map_err(AppError::from);
+        let check = move |read: &quipu::Store| {
+            // A revoked admission releases no buffered proof and takes no challenge.
+            read.ownership_state()?;
+            boundary.ended_reason(read).map_err(AppError::from)
+        };
         if let Some(lane) = &self.store.readers.replication {
             lane.run(check).await
         } else {

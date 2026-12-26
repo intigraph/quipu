@@ -540,7 +540,7 @@ impl ReadPool {
         } else {
             let mut conns = Vec::with_capacity(want.saturating_add(1));
             for i in 0..want.saturating_add(1) {
-                match quipu::Store::open_read_only_with_attachments(db_path, store.attachments()) {
+                match store.open_pool_reader(db_path) {
                     Ok(mut r) => {
                         r.adopt_read_config_from(store);
                         conns.push(FairMutex::new(r));

@@ -174,13 +174,24 @@ impl Store {
     }
 
     pub(super) fn decode_prepare(&self, document: &str) -> Result<Plan> {
+        self.decode_prepare_with(document, std::marker::PhantomData)
+    }
+
+    /// Decode the document or its pages through `seed`, checksums included.
+    pub(super) fn decode_prepare_with<T, S>(&self, document: &str, seed: S) -> Result<T>
+    where
+        S: for<'de> serde::de::DeserializeSeed<'de, Value = T>,
+    {
         let chunked: bool = self.conn.query_row(
             "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name=?1)",
             [CHUNKS],
             |r| r.get(0),
         )?;
         if !chunked {
-            return serde_json::from_str(document).map_err(refused);
+            let mut decoder = serde_json::Deserializer::from_str(document);
+            let value = seed.deserialize(&mut decoder).map_err(refused)?;
+            decoder.end().map_err(refused)?;
+            return Ok(value);
         }
         let manifest: Manifest = serde_json::from_str(document).map_err(refused)?;
         let sum = manifest.pages.iter().try_fold(0u64, |n, p| {
@@ -220,9 +231,9 @@ impl Store {
         // and `end` below still drives it to its aggregate checksum.
         let reader = std::io::BufReader::with_capacity(1024 * 1024, reader);
         let mut decoder = serde_json::Deserializer::from_reader(reader);
-        let plan = Plan::deserialize(&mut decoder).map_err(refused)?;
+        let value = seed.deserialize(&mut decoder).map_err(refused)?;
         decoder.end().map_err(refused)?;
-        Ok(plan)
+        Ok(value)
     }
 }
 

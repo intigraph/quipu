@@ -203,7 +203,8 @@ impl Store {
         }
         let iri: String = self
             .conn
-            .query_row(&self.resolve_sql, params![id], |row| row.get(0))
+            .prepare_cached(&self.resolve_sql)
+            .and_then(|mut stmt| stmt.query_row(params![id], |row| row.get(0)))
             .map_err(|_| Error::UnknownTerm(id))?;
         // `iri_to_id` stays local-only, as in `warm_term_cache`. Resolving an
         // attached layer's id (a GRAPH ?g query ranges the layer's graphs) used to

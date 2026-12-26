@@ -172,8 +172,7 @@ impl Store {
         let next = GraphSetCatalog::from_json(req.next_catalog)?;
         validate_catalogs(&current, &next, req.graph)?;
         let prepared = owner
-            .read_prepare()?
-            .map(|plan| plan.status().clone())
+            .read_prepare_status()?
             .ok_or_else(|| refused("missing preparation journal"))?;
         if prepared.phase != Phase::AwaitingAdmission
             || prepared.catalog_sha256 != hex::encode(Sha256::digest(req.graph_set))

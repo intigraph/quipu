@@ -1,6 +1,9 @@
 //! One rank cursor per compatible set of pinned readers.
+//!
+//! Only readers of one committed state share a cursor. If a commit lands while
+//! the request runs, the readers that start after it share a new one.
 
-use crate::snapshot_pin::{SnapshotPin, acquire};
+use crate::snapshot_pin::{PerState, SnapshotPin, acquire};
 use crate::{Result, Store};
 use rusqlite::Connection;
 use std::{
@@ -37,9 +40,15 @@ struct RankSelection {
     result: Selection,
 }
 
+/// The rank cursors of one request, one per committed state.
+pub(crate) struct Batches {
+    states: PerState<Batch>,
+    graphs: Vec<i64>,
+}
+
+/// What the readers of one committed state share.
 pub(crate) struct Batch {
     selection: Mutex<Option<RankSelection>>,
-    pin: Arc<SnapshotPin>,
     graphs: Vec<i64>,
     completed: Mutex<Option<(Key, Hits)>>,
 }
@@ -52,7 +61,7 @@ impl Drop for Attachment<'_> {
     }
 }
 
-impl Batch {
+impl Batches {
     #[cfg(test)]
     pub(crate) fn start(path: &str, graphs: &[i64]) -> Option<Arc<Self>> {
         if graphs.len() < 2 {
@@ -63,20 +72,37 @@ impl Batch {
 
     pub(crate) fn new(pin: Arc<SnapshotPin>, graphs: &[i64]) -> Arc<Self> {
         Arc::new(Self {
-            pin,
+            states: PerState::new(pin),
             graphs: graphs.to_vec(),
-            selection: Mutex::new(None),
-            completed: Mutex::new(None),
         })
     }
 
-    /// Share with `reader` only if it holds the pinned snapshot.
-    pub(crate) fn attach<'a>(self: &Arc<Self>, reader: &'a Store) -> Option<Attachment<'a>> {
-        if reader.rank_batch.borrow().is_some() || !self.pin.holds(reader) {
+    /// The store's version now. Read it before a reader opens its snapshot.
+    #[cfg(test)]
+    pub(crate) fn version(&self) -> Option<i64> {
+        self.states.version()
+    }
+
+    /// Share with `reader` only if its snapshot is the state at `version`.
+    pub(crate) fn attach<'a>(&self, reader: &'a Store, version: i64) -> Option<Attachment<'a>> {
+        if reader.rank_batch.borrow().is_some() {
             return None;
         }
-        reader.rank_batch.replace(Some(self.clone()));
+        let batch = self
+            .states
+            .get(reader, version, || Batch::new(&self.graphs))?;
+        reader.rank_batch.replace(Some(batch));
         Some(Attachment(reader))
+    }
+}
+
+impl Batch {
+    fn new(graphs: &[i64]) -> Self {
+        Self {
+            graphs: graphs.to_vec(),
+            selection: Mutex::new(None),
+            completed: Mutex::new(None),
+        }
     }
 
     // Both FTS counts are global to the pinned snapshot. Share even
@@ -161,8 +187,8 @@ mod tests {
         let path = dir.path().join("rank.db");
         let path = path.to_str().unwrap();
         let _writer = Connection::open(path).unwrap();
-        assert!(Batch::start(path, &[]).is_none());
-        let batch = Batch::start(path, &[0, 1]).unwrap();
+        assert!(Batches::start(path, &[]).is_none());
+        let batch = Batch::new(&[0, 1]);
         let key = || Key {
             canonical: true,
             expr: "needle".into(),
@@ -204,7 +230,7 @@ mod tests {
         INSERT INTO lexical_fts(label) VALUES ('needle'),('needle');",
         )
         .unwrap();
-        let batch = Batch::start(file.to_str().unwrap(), &[0, 1]).unwrap();
+        let batch = Batch::new(&[0, 1]);
         let reads = Arc::new(AtomicUsize::new(0));
         let observed = reads.clone();
         conn.authorizer(Some(move |ctx: AuthContext<'_>| {

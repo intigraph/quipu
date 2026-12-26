@@ -34,6 +34,19 @@ preferred-citation:
   date-published: 2026-08-17
   doi: "10.48550/arXiv.2608.16813"
   url: "https://arxiv.org/abs/2608.16813"
+references:
+  - type: article
+    title: >-
+      Shape-Aware Three-Way Merge for RDF Knowledge Graphs: The schema defines
+      the conflict: an implementation and evaluation
+    authors:
+      - given-names: Steve
+        family-names: Brown
+        orcid: "https://orcid.org/0009-0009-1720-1785"
+    year: 2026
+    date-published: 2026-11-25
+    doi: "10.48550/arXiv.2611.34870"
+    url: "https://arxiv.org/abs/2611.34870"
 keywords:
   - knowledge graph
   - bitemporal

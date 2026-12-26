@@ -2,13 +2,18 @@
 //!
 //! One eligible worker at a time holds a turn from before it pins its
 //! snapshot until its attachment is decided. The boundary callback runs while
-//! the turn is held: `0` before the first pin, then `n` after the nth
-//! decision. A commit made there falls between two known attachments. A turn
+//! the turn is held, between workers or inside a version check. A turn
 //! waits only for the current holder, never for a worker that might not exist.
 use std::collections::HashMap;
 use std::sync::{Arc, Condvar, LazyLock, Mutex, MutexGuard, PoisonError};
 
-type Boundary = Box<dyn FnMut(usize) + Send>;
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Point {
+    Between(usize),
+    BeforePin(usize),
+}
+
+type Boundary = Box<dyn FnMut(Point) + Send>;
 
 struct State {
     busy: bool,
@@ -42,7 +47,7 @@ pub(crate) struct Installed {
 }
 
 /// Control eligible workers on the store at `path`.
-pub(crate) fn install(path: &str, boundary: impl FnMut(usize) + Send + 'static) -> Installed {
+pub(crate) fn install(path: &str, boundary: impl FnMut(Point) + Send + 'static) -> Installed {
     let gate = Arc::new(Gate {
         state: Mutex::new(State {
             busy: false,
@@ -90,20 +95,27 @@ pub(crate) fn turn(path: &str) -> Option<Turn> {
     state.busy = true;
     if !state.started {
         state.started = true;
-        (state.boundary)(0);
+        (state.boundary)(Point::Between(0));
     }
     drop(state);
     Some(Turn(gate))
 }
 
 impl Turn {
+    /// Commit here to invalidate just this worker's version check.
+    pub(crate) fn before_pin(&self) {
+        let mut state = self.0.state();
+        let decided = state.eligible;
+        (state.boundary)(Point::BeforePin(decided));
+    }
+
     /// Record this worker's decision, then run the boundary that follows it.
     pub(crate) fn finish(self, attached: bool) {
         let mut state = self.0.state();
         state.eligible += 1;
         state.attached += usize::from(attached);
         let decided = state.eligible;
-        (state.boundary)(decided);
+        (state.boundary)(Point::Between(decided));
     }
 }
 

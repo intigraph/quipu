@@ -315,7 +315,10 @@ fn fallback_row(reader: &Store, graphs: usize, every: usize, cpu: impl Fn() -> [
     let writer = Store::open(&path).unwrap();
     let commits = Arc::new(AtomicUsize::new(0));
     let made = commits.clone();
-    let gate = gate::install(&path, move |decided| {
+    let gate = gate::install(&path, move |point| {
+        let gate::Point::BeforePin(decided) = point else {
+            return;
+        };
         let due = match every {
             0 => false,
             1 => decided == 0,
@@ -354,15 +357,15 @@ fn fallback_row(reader: &Store, graphs: usize, every: usize, cpu: impl Fn() -> [
 fn fallback_rows_separate_the_control_from_each_exposure() {
     let (_dir, reader) = quota_reader(6, 2);
     let mut control = None;
-    for (every, commits, attached) in [(0, 0, 6), (1, 1, 0), (3, 3, 0)] {
+    for (every, commits, shared) in [(0, 0, 1), (1, 1, 1), (3, 2, 2)] {
         let row = fallback_row(&reader, 6, every, || [0; 4]);
         assert_eq!(row["partial"], false, "{row}");
         assert_eq!(row["bounded"], false);
         assert_eq!(row["commits"], commits);
         assert_eq!(row["eligible"], 6);
-        assert_eq!(row["attached"], attached);
-        assert_eq!(row["independent"], 6 - attached);
-        assert_eq!(row["shared"], usize::from(attached > 0));
+        assert_eq!(row["attached"], 6 - commits);
+        assert_eq!(row["independent"], commits);
+        assert_eq!(row["shared"], shared);
         assert_eq!(
             &row["results"],
             control.get_or_insert_with(|| row["results"].clone())

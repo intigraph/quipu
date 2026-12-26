@@ -46,6 +46,8 @@ mod set;
 mod set_admit;
 #[path = "cli_pilot_set_cutover.rs"]
 mod set_cutover;
+#[path = "cli_pilot_set_move.rs"]
+mod set_move;
 #[path = "cli_pilot_set_reverse.rs"]
 mod set_reverse;
 
@@ -73,6 +75,7 @@ pub fn run(args: &[String]) {
         "set-prepare" | "set-status" | "set-recover" => set::run(verb, rest),
         "set-cutover" | "set-cutover-status" => set_cutover::run(verb, rest),
         "set-admit" => set_admit::run(rest),
+        "set-move" => set_move::run(rest),
         _ => {
             eprintln!("{USAGE}");
             std::process::exit(if verb == "--help" || verb == "-h" {
@@ -104,12 +107,13 @@ usage: quipu pilot <verb> [--execute]   (dry run unless --execute)
   pilot set-reverse --db LEGACY --owner-file OWNER --graph MEMBER --graph-set PLAN --catalog LIVE --next-catalog NEXT --set-journal JOURNAL --witness-config CONFIG [--legacy-witness-config CONFIG] [--execute]
   pilot set-retire --db LEGACY --owner-file OWNER --graph-set PLAN --catalog LIVE --next-catalog NEXT --set-journal J --journal OWNER_JOURNAL --witness-config CONFIG --root-principal ROOT --operator OP [--identity-registry FILE] [--execute]
   pilot set-status --owner-file OWNER --graph-set PLAN --set-journal J
-  pilot set-recover --resume set-admit|set-cutover|set-reverse|set-retire (same flags as that verb)
+  pilot set-recover --resume set-admit|set-cutover|set-move|set-reverse|set-retire (same flags as that verb)
   pilot set-status --owner-file OWNER [--graph-set PLAN]
   pilot set-recover --owner-file OWNER --graph-set PLAN [--abort] [--execute]
   pilot set-cutover --db LEGACY --owner-file OWNER --graph-set PLAN --journal J --publish-catalog NEW --legacy-inventory LI --owner-inventory OI --legacy-witness-config LC --owner-witness-config OC [--execute]
   pilot set-cutover-status (same file/config flags as set-cutover, read-only)
-  pilot set-admit --db LEGACY --owner-file OWNER --graph-set PLAN --graph MEMBER --members FILE --journal J --legacy-inventory FILE --owner-inventory FILE --legacy-witness-config FILE --owner-witness-config FILE [--execute]
+  pilot set-admit --db LEGACY --owner-file OWNER --graph-set PLAN --graph MEMBER --members FILE --journal J --legacy-inventory FILE --owner-inventory FILE --legacy-witness-config FILE --owner-witness-config FILE [--compact-vectors] [--execute]
+  pilot set-move (set-admit flags plus --publish-catalog NEW; set-admit and set-cutover in one stop) [--execute]
   pilot read-policy --file POLICY --owner IRI --grant-file INPUT --source PROVENANCE [--execute]
   pilot enroll --db DB --journal J --unit full-store --principal P --witness-config F [--identity-registry R] [--execute]
   pilot reverse --db LEGACY --owner-file OWNER --graph IRI --revision R --generation G --catalog CAT_R --next-catalog CAT_R1 [--journal J] [--execute]

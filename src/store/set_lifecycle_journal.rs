@@ -1,6 +1,7 @@
 //! Protected append-only coordinator evidence; never an ownership capability.
 use super::refused;
 use crate::Result;
+use crate::store::held_lock::HeldLock;
 use serde::{Deserialize, Serialize};
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Write};
@@ -42,7 +43,9 @@ pub(crate) struct Record {
 }
 
 pub(crate) struct Journal {
-    file: File,
+    // One stop opens the journal more than once, so each handle must let go
+    // of the lock when it is dropped and not at the last close.
+    file: HeldLock,
     pub records: Vec<Record>,
 }
 
@@ -69,7 +72,7 @@ impl Journal {
     }
 
     fn open_mode(path: &Path, binding: &Binding, create: bool, execute: bool) -> Result<Self> {
-        let mut file = OpenOptions::new()
+        let file = OpenOptions::new()
             .read(true)
             .append(execute)
             .create(create)
@@ -79,6 +82,7 @@ impl Journal {
             .map_err(refused)?;
         rustix::fs::flock(&file, rustix::fs::FlockOperation::NonBlockingLockExclusive)
             .map_err(refused)?;
+        let mut file = HeldLock::new(file);
         let meta = file.metadata().map_err(refused)?;
         if !meta.is_file()
             || meta.permissions().mode() & 0o077 != 0
@@ -96,7 +100,7 @@ impl Journal {
             return Err(refused("journal path changed"));
         }
         let mut bytes = Vec::new();
-        (&mut file)
+        (&mut *file)
             .take(MAX_BYTES + 1)
             .read_to_end(&mut bytes)
             .map_err(refused)?;

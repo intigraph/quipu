@@ -26,6 +26,20 @@ pub(super) fn require_unenrolled(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
+impl super::Store {
+    /// Whether this file carries the enrollment marker. Its schema is then
+    /// final: SQLite refuses every commit outside an ownership scope, so an
+    /// index that the file lacks cannot be created at startup any more.
+    pub fn is_enrolled(&self) -> Result<bool> {
+        Ok(enrolled(&self.conn)?)
+    }
+
+    /// The main database file, for operator messages.
+    pub fn file_path(&self) -> Option<&str> {
+        self.conn.path().filter(|path| !path.is_empty())
+    }
+}
+
 pub(super) fn unavailable() -> Error {
     Error::PolicyDenied(
         "store handoff: enrolled startup requires a protected journal and fresh authenticated external admission; writable startup is unavailable".into(),

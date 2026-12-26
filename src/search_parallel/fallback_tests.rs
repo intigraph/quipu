@@ -1,8 +1,7 @@
-//! One commit during a search, at an exact point between two attachments.
-//!
-//! These tests count work; they do not time it. A commit that lands before a
-//! reader attaches makes that reader run its own ranking scan.
+//! Readers share one scan per committed state. Only a commit inside a
+//! worker's version check forces that worker to scan independently.
 use super::*;
+use crate::lexical::shared::gate::Point::{self, BeforePin, Between};
 use crate::lexical::shared::{counts, gate};
 use crate::metrics::search_shards::fanout;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -37,7 +36,7 @@ struct Exposure {
 }
 
 /// Search with `slots` readers, committing once at each listed boundary.
-fn expose(store: &Store, graphs: &[String], slots: usize, at: &'static [usize]) -> Exposure {
+fn expose(store: &Store, graphs: &[String], slots: usize, at: &[Point]) -> Exposure {
     static NEXT: AtomicUsize = AtomicUsize::new(0);
     let path = store.conn.path().unwrap().to_owned();
     let mut reader = Store::open_read_only(&path).unwrap();
@@ -46,6 +45,7 @@ fn expose(store: &Store, graphs: &[String], slots: usize, at: &'static [usize]) 
     // The writer is its own connection, as a concurrent client would be.
     let writer = Store::open(&path).unwrap();
     let (tx, committed) = mpsc::channel();
+    let at = at.to_vec();
     let gate = gate::install(&path, move |decided| {
         if at.contains(&decided) {
             let iri = format!("urn:commit:{}", NEXT.fetch_add(1, Ordering::Relaxed));
@@ -56,10 +56,16 @@ fn expose(store: &Store, graphs: &[String], slots: usize, at: &'static [usize]) 
         }
     });
     counts::reset(&path);
+    fanout::observed::start(&path);
     let input = json!({"graphs":graphs,"mode":"keyword","query":"dinosaur names","limit":10,"verbose":true});
     let response = crate::tool_search(&reader, &input).unwrap();
     let [independent, shared] = counts::finish(&path);
+    let recorded = fanout::observed::finish(&path);
     let [eligible, attached] = gate.counts();
+    assert_eq!(
+        recorded,
+        [[independent, shared], [eligible - attached, attached]]
+    );
     drop(gate);
     let iris: Vec<String> = committed.try_iter().collect();
     for iri in &iris {
@@ -110,19 +116,19 @@ fn control(store: &Store, graphs: &[String], slots: usize) -> Exposure {
 }
 
 #[test]
-fn one_commit_costs_one_scan_per_graph_not_yet_attached() {
+fn one_commit_between_workers_splits_shared_scans() {
     let (_dir, store, graphs) = many_graphs();
     for slots in [1, 4, 16] {
         let control = control(&store, &graphs, slots);
-        for at in [&[0][..], &[1], &[10], &[19], &[20]] {
-            let attached = at[0];
+        for n in [0, 1, 10, 19, 20] {
+            let at = &[Between(n)];
             let run = expose(&store, &graphs, slots, at);
             assert_parity(&run, &control);
             assert_eq!(run.commits, 1, "slots={slots} at={at:?}");
-            assert_eq!(run.attached, attached, "slots={slots} at={at:?}");
+            assert_eq!(run.attached, GRAPHS, "slots={slots} at={at:?}");
             assert_eq!(
                 [run.independent, run.shared],
-                [GRAPHS - attached, usize::from(attached > 0)],
+                [0, 1 + usize::from(n > 0 && n < GRAPHS)],
                 "slots={slots} at={at:?}"
             );
         }
@@ -130,18 +136,16 @@ fn one_commit_costs_one_scan_per_graph_not_yet_attached() {
 }
 
 #[test]
-fn only_the_first_of_repeated_commits_changes_the_count() {
+fn repeated_commits_share_one_scan_per_state() {
     let (_dir, store, graphs) = many_graphs();
     let control = control(&store, &graphs, 4);
-    for (at, attached) in [(&[0, 5, 10][..], 0), (&[5, 6, 15][..], 5)] {
+    for (first, scans) in [(0, 3), (5, 4)] {
+        let at = &[Between(first), Between(6), Between(15)];
         let run = expose(&store, &graphs, 4, at);
         assert_parity(&run, &control);
         assert_eq!(run.commits, 3);
-        assert_eq!(run.attached, attached);
-        assert_eq!(
-            [run.independent, run.shared],
-            [GRAPHS - attached, usize::from(attached > 0)]
-        );
+        assert_eq!(run.attached, GRAPHS);
+        assert_eq!([run.independent, run.shared], [0, scans]);
     }
 }
 
@@ -194,7 +198,10 @@ fn searches_that_cannot_share_a_scan_are_not_counted() {
 fn production_counters_see_the_fallback() {
     let (_dir, store, graphs) = many_graphs();
     let before = fanout::totals();
-    expose(&store, &graphs, 4, &[5]);
+    let at: Vec<_> = (5..GRAPHS).map(BeforePin).collect();
+    let run = expose(&store, &graphs, 4, &at);
+    assert_eq!(run.commits, 15);
+    assert_eq!([run.attached, run.independent, run.shared], [5, 15, 1]);
     let after = fanout::totals();
     // Other tests may add to these process-wide counters, never subtract.
     assert!(after.0[0] - before.0[0] >= 20, "complete graphs");
