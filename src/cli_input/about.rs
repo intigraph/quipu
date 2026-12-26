@@ -88,7 +88,7 @@ pub(crate) static ABOUT: &[(&str, &str)] = &[
     ("store init", "Create a writable store in an explicit or home-allocated term space"),
     ("store status", "Report inactive or enforced native store ownership without adopting"),
     ("store adopt", "Bind an existing native store to this host and path with a fresh epoch"),
-    ("store restore", "Restore a SQLite snapshot to a new path and explicitly adopt it"),
+    ("store restore", "Restore a SQLite snapshot to a new path or recover it in place"),
     ("events", "Read store event records such as refusals"),
     ("fork", "Create, list, diff, drop or promote named forks of ROOT"),
     ("mini", "Owner-bound local mini lifecycle with one JSON result; no database override"),

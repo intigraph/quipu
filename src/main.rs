@@ -501,6 +501,7 @@ COMMANDS:
     qp store status [--db <path>]
     qp store adopt [--db <path>]
     qp store restore <source.db> [--independent-recovery] [--db <new-path>]
+    qp store restore <source.db> --in-place --independent-recovery
                                                                      REPLACES the store with a --full pack, binary or text
     qp share --output <dir> [--graph IRI|--group-id ID|--construct QUERY] [--shapes NAME]... [--no-shapes] [--parent-share ID] [--since <parent-reference>] [--turtle]
     qp share ... [--destination internal]   skip the outward scrub and stamp the manifest; LAN-internal destinations only

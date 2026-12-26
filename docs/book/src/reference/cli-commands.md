@@ -84,13 +84,15 @@ qp store adopt
 
 ### `qp store restore`
 
-Restore a SQLite snapshot to a new path and explicitly adopt it.
+Restore a SQLite snapshot to a new path or recover it in place.
 
 ```text
 qp store restore <source.db>
 ```
 
 - `--independent-recovery`: Accept a non-exclusive copy of an enforced store.
+
+- `--in-place`: Bind a bare snapshot on Linux with --independent-recovery and no --db.
 
 ## `qp version`
 

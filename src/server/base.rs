@@ -191,10 +191,6 @@ pub(crate) fn report_federation(store: &quipu::Store, federation: &quipu::Federa
     }
 }
 
-pub(crate) async fn health() -> impl IntoResponse {
-    axum::Json(json!({"status": "ok"}))
-}
-
 /// Prometheus scrape endpoint (usage measurement). Counters come from the
 /// request middleware and the policy handler; graph counts come from the
 /// periodic snapshot. A scrape never acquires a store connection or scans facts.
@@ -225,7 +221,7 @@ pub(crate) async fn metrics_handler(
 
 /// What build is actually running (aegis-odnr).
 ///
-/// `/health` answers `{"status":"ok"}` identically on every build ever made, so
+/// `/health` answers liveness without a build identity, so
 /// "is the fix deployed?" could not be answered from outside — a P0 was filed
 /// against the wrong root cause because source was read and the DEPLOYED server
 /// was measured. The git SHA is the field that matters: a semantic version does
@@ -721,7 +717,7 @@ pub(crate) async fn workflow_capabilities(
 /// Read-only server status routes, kept with their handlers.
 pub(crate) fn status_routes() -> axum::Router<SharedStore> {
     axum::Router::new()
-        .route("/health", axum::routing::get(health))
+        .route("/health", axum::routing::get(super::health::health_check))
         .route("/version", axum::routing::get(version))
         .route("/stats", axum::routing::get(stats))
         .route(

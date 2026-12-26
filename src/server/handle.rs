@@ -34,6 +34,8 @@ pub(crate) type SharedStore = Arc<StoreHandle>;
 /// `FairMutex` — so every existing call site is unchanged and writes are still
 /// serialised. `read()` is the new path.
 pub(crate) struct StoreHandle {
+    /// Snapshot at startup so health never waits on the writer.
+    pub(crate) ownership_read_only: bool,
     /// Coalesced hints only; durable rows remain in the existing SQLite logs.
     pub(crate) commit_wake: tokio::sync::watch::Sender<()>,
     /// The change feed's shared reader, started by the first change stream.
@@ -248,6 +250,7 @@ impl StoreHandle {
                 .ok()
         });
         Self {
+            ownership_read_only: store.ownership_state().is_err(),
             commit_wake,
             changes_hub: std::sync::OnceLock::new(),
             scanner: local_reader("background scans"),
@@ -305,6 +308,7 @@ impl StoreHandle {
     pub(crate) fn writer_only(store: quipu::Store) -> Self {
         let commit_wake = Self::commit_wake_for(&store);
         Self {
+            ownership_read_only: store.ownership_state().is_err(),
             commit_wake,
             changes_hub: std::sync::OnceLock::new(),
             scanner: None,
