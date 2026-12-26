@@ -9,25 +9,37 @@
 use std::fs::File;
 
 /// A file whose lock the caller has just taken. It is never shared on purpose:
-/// dropping this ends the lock for every copy of the descriptor.
-pub(super) struct HeldLock(File);
+/// only the acquiring process may end the lock for all descriptor copies.
+pub(crate) struct HeldLock {
+    file: File,
+    owner: u32,
+    unlock: fn(&File) -> std::io::Result<()>,
+}
 
 impl HeldLock {
-    pub(super) fn new(locked: File) -> Self {
-        Self(locked)
+    pub(crate) fn new(file: File) -> Self {
+        Self::with_unlock(file, File::unlock)
+    }
+
+    pub(crate) fn with_unlock(file: File, unlock: fn(&File) -> std::io::Result<()>) -> Self {
+        Self {
+            file,
+            owner: std::process::id(),
+            unlock,
+        }
     }
 }
 
 impl std::ops::Deref for HeldLock {
     type Target = File;
     fn deref(&self) -> &File {
-        &self.0
+        &self.file
     }
 }
 
 impl std::ops::DerefMut for HeldLock {
     fn deref_mut(&mut self) -> &mut File {
-        &mut self.0
+        &mut self.file
     }
 }
 
@@ -35,6 +47,12 @@ impl Drop for HeldLock {
     fn drop(&mut self) {
         // On failure the close that follows still releases the lock, as soon
         // as the last copy is gone. No holder can be admitted wrongly.
-        let _ = self.0.unlock();
+        if self.owner == std::process::id() {
+            let _ = (self.unlock)(&self.file);
+        }
     }
 }
+
+#[cfg(all(test, unix))]
+#[path = "fork_test.rs"]
+pub(crate) mod fork_test;

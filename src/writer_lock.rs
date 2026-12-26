@@ -5,11 +5,16 @@
 
 use std::fs::{File, OpenOptions};
 
+#[cfg(unix)]
+use crate::store::held_lock::HeldLock;
 use crate::{Error, Result};
 
 /// Retain this guard until every writable store handle has been dropped.
 /// Nonparticipating writers and replacing a live database file are unsupported.
 pub struct WriterLock {
+    #[cfg(unix)]
+    _file: HeldLock,
+    #[cfg(not(unix))]
     _file: File,
 }
 
@@ -34,6 +39,10 @@ impl WriterLock {
                 "cannot acquire single-writer lock for {path}: {e}; use the REST client for a served database"
             ))
         })?;
+        #[cfg(all(unix, not(target_os = "macos")))]
+        let file = HeldLock::new(file);
+        #[cfg(target_os = "macos")]
+        let file = HeldLock::with_unlock(file, |file| byte_lock(file, libc::F_UNLCK));
         Ok(Self { _file: file })
     }
 }
@@ -45,19 +54,24 @@ fn try_lock(file: &File) -> std::result::Result<(), std::fs::TryLockError> {
 
 #[cfg(target_os = "macos")]
 fn try_lock(file: &File) -> std::io::Result<()> {
+    byte_lock(file, libc::F_WRLCK)
+}
+
+#[cfg(target_os = "macos")]
+fn byte_lock(file: &File, kind: libc::c_short) -> std::io::Result<()> {
     use std::os::fd::AsRawFd;
 
     // Darwin flock conflicts with SQLite's POSIX transaction locks, including
     // in this process. Reserve byte zero with an open-file-description lock;
     // SQLite locks its database at PENDING_BYTE (0x40000000).
     // OFD ownership survives unrelated SQLite descriptors closing, unlike a
-    // process-associated F_SETLK lock. Closing this guard releases ownership.
+    // process-associated F_SETLK lock. Unlock the same byte on drop.
     // Unsupported filesystems must refuse rather than open without a lock.
     let lock = libc::flock {
         l_start: 0,
         l_len: 1,
         l_pid: -1,
-        l_type: libc::F_WRLCK,
+        l_type: kind,
         l_whence: libc::SEEK_SET as _,
     };
     // SAFETY: file owns a live descriptor and lock is initialized for this

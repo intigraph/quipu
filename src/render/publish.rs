@@ -271,6 +271,8 @@ pub fn publish(plan: &RenderPlan, destination: &Path, dry_run: bool) -> Result<C
             ))
         },
     )?;
+    #[cfg(unix)]
+    let lock = crate::store::held_lock::HeldLock::new(lock);
     let before = current(&parent, Path::new(name))?;
     let desired = stamps(&plan.files);
     let noop = before.manifest.as_ref().is_some_and(|m| {

@@ -168,3 +168,28 @@ fn changed_archive_unsafe_member_and_duplicate_library_never_publish() {
         assert!(!cache.join(VERSION).exists());
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn forked_child_does_not_extend_failed_install_lock() {
+    use crate::store::held_lock::fork_test::{Forked, alone};
+    alone(|| {
+        let temp = tempfile::tempdir().unwrap();
+        let expected = fixture(&temp.path().join("source"));
+        let cache = temp.path().join("cache");
+        let artifacts = [Artifact {
+            name: "fixture".into(),
+            url: "https://files.pythonhosted.org/fixture".into(),
+            sha256: String::new(),
+        }];
+        let mut child = None;
+        for _ in 0..2 {
+            let failure = acquire_from(&cache, &expected, &artifacts, |_, _| {
+                child.get_or_insert_with(Forked::now);
+                Err(error("offline fixture"))
+            })
+            .unwrap_err();
+            assert!(failure.to_string().contains("offline fixture"), "{failure}");
+        }
+    });
+}
