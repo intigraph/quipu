@@ -7,26 +7,276 @@ are generated from the versioned release records.
 
 ## [Unreleased]
 
-## [0.19.28] - 2026-12-17
+## [0.20.0] - 2026-12-26
+
+Version 0.19.28 was never published. All its changes are in 0.20.0.
+
+### Breaking changes
+
+Stores and replication
+
+- `quipu store restore` and `Store::restore` refuse a copy of a store with enforced ownership (#1890). First stop the original writer and every later owner of that store. Then run the command with `--independent-recovery`, or call `Store::restore_independent`. Do not add the option to scripts as an automatic second try.
+- `quipu store adopt` refuses a copied store with enforced ownership (#1835). Restore the copy to a new path with `quipu store restore --independent-recovery` instead, after the same checks.
+- A relay now asks its source for the shape history (#1708). Upgrade the source first, then the relays, from upstream to downstream. A relay that is upgraded first answers reads with 503 until its source is upgraded. If the relay uses a scoped credential, also set `QUIPU_SCOPED_REPLICATION_ALLOW_SHAPES=true` on the source, or `request_shapes = false` in `[quipu.server.relay]` on the relay. The first choice shows the whole shape history to every follower that the scoped profile admits.
+- With `[quipu.graph_sets]` enabled, feeds and projections answer 503 for a graph that another owner file holds (#1876, #1882). Read such a graph with `/query` and an explicit `FROM` or `GRAPH`, with central reads enabled.
+- An `identity` graph can no longer be frozen (#1737). Remove such graphs from freeze jobs.
+- 0.20.0 adds tables, indexes and triggers to a store when it opens or uses it. Whether an older program can still open that store is not tested. Make a backup before the upgrade, and go back to that backup if you go back to an older version.
+
+Command line: these calls now stop with exit code 2 and do nothing
+
+- `quipu read --tx` and `quipu unravel --tx` with a value that is not a whole number of 0 or more (#1748, #1749). Correct the value. Before, the bad value was ignored or gave a wrong answer.
+- `quipu acquire scope` with a sign in `--tx`, such as `+1`, or with `--tx`, `--source-store-id`, `--max-vm-steps` or `--deadline-ms` given twice (#1750, #1787). Give each option once, and `--tx` as digits only. A malformed `--tx` gave exit code 1 before.
+- `quipu merge` and `quipu fork promote` with `--propose` but no `--emit-decisions`, or with `--dry-run` or `--reviewer` but no `--decisions` (#1721). The same applies to `merge --slot-scoped` without `--emit-decisions` and to `fork promote --actor` without `--decisions`. Add the missing option, or remove the other one. Before, the command ignored the option and wrote to the store.
+- `quipu share --actor` (#1724). Remove it; it was never recorded. To name the author, sign the share and use `--attest-agent`.
+- `quipu import delta` with `--db` or `--destination` (#1727). Remove them; they never had an effect.
+
+Server, MCP and Python client
+
+- A webhook subscription no longer repeats a failed batch without end (#1743). After 8 failed attempts, which take a few minutes, the server records the batch as undelivered and goes on with the next one. Watch `quipu_push_undelivered_total`, and raise `push_max_attempts` in `[quipu.events]` if your receiver can be away for longer. The REST reference tells how to send a batch again.
+- `/ask` and `quipu_ask` use the `graph` that you name and refuse an unknown one (#1741). They also refuse `graphs`, `fork` and `include_kinds`. Name a registered graph, a dataset or ROOT. Before, the answer came from ROOT.
+- A named query refuses a short name such as `item-42` where it needs a full IRI (#1645). Send the full IRI. Before, the answer was empty.
+- Search returns the same IRI once for each graph that holds it (#1534). If you need one result for each IRI, combine the rows in your client; use `graph` and `entity` together as the key.
+- `quipu_search` over MCP refuses a `context_similarity_floor` below 0.52 (#1719). Use 0.52 or more.
+- `/episode/retract` also retracts the facts of the episode in named graphs (#1744). Before, it reported them as retracted, but they stayed. Check callers that relied on that.
+- Loading shapes refuses a file with a rule that cannot run and stores nothing from it (#1909). Correct the rules that the error names. If you remove a rule, the server also withdraws the facts that only this rule derived.
+- A SPARQL `SERVICE` call is refused if the remote is below a trust or freshness floor in `[quipu.labels]`, also with `SERVICE SILENT` (#1765). Correct the label of the remote or lower the floor.
+- In a chain of delegation, two principals that each hold `*` beside named graphs no longer pass on `*` (#1891). Name the graphs that both share, or make `*` the only `authorityOver` value.
+- The Python client does not follow a redirect when a request carries a credential; it raises an error (#1735). Set `base_url` to the final address.
+
+Rust library
+
+- `compact::PrefixCache` is removed (#1962). Use `PrefixMap::from_store`, which keeps its own cache.
+- `store::push::deliver_tick` takes a `RetryPolicy` and a new kind of callback, and `Delivery` has new variants (#1743). `resolution::resolve_episode_nodes` takes a `graph` argument (#1672). `ReactiveReasoner::reload` returns the old rules (#1909). Adapt these calls.
+- Public configuration and result structs have new fields, and some public enums have new variants. Build the structs with `..Default::default()` where they have a default, and add a `_` arm to a `match`.
+
+Removed files
+
+- The Desire Path recipe, with its shapes, query and import script, is no longer in this repository (#1658). If you use it, keep your copy from 0.19.27.
 
 ### Added
 
 - *(auth)* Attribute open reads to a presented bearer (#1688)([64fa612](https://github.com/scbrown/quipu/commit/64fa6123f75f013b2d0c23bd366bd3416734e319))
 - *(server)* Log body size class and client header presence (#1687)([fc99860](https://github.com/scbrown/quipu/commit/fc99860f6f7258ae4a2d2ad79d0da276baaf57e6))
 - *(ci)* Add a stack-boundary lint and remove the Desire Path connector from quipu (#1658)([6f6aaef](https://github.com/scbrown/quipu/commit/6f6aaefe8e2e4fcd94a16991185a14c227679b16))
+- *(store)* Add a bounded exact-receipt evidence reader (#1697)([b40ecd6](https://github.com/scbrown/quipu/commit/b40ecd60900d593ba57b069063258e508d918ccc))
+- *(projections)* Validity tokens that keep row pages and aggregates valid across a tx change (#1695)([4b13a45](https://github.com/scbrown/quipu/commit/4b13a45083919f8f0501d60339cb74e9c196a162))
+- *(search)* Resolve versioned ontology proofs on the neighborhood snapshot (#1681)([03e284c](https://github.com/scbrown/quipu/commit/03e284cf2817e99c7db26dda559da93a9899bc70))
+- *(events)* Emit entity.lapsed when a declared expiresAt deadline passes (#1699)([903e9f0](https://github.com/scbrown/quipu/commit/903e9f00df8d7af7d70330f010b2dfe0602e179c))
+- *(replication)* Validate live grants once per check and verify buffered cut revocation (#1700)([b840fbc](https://github.com/scbrown/quipu/commit/b840fbc1af0d3ada5a075e8a69dbdd2fc395848b))
+- *(server)* Account for exclusive resolve phases across read workers (#1679)([67f37ae](https://github.com/scbrown/quipu/commit/67f37aea4053769c83a9c3f3634619de26f44a91))
+- *(metrics)* Reserve declared HTTP client labels at startup (#1707)([493a70c](https://github.com/scbrown/quipu/commit/493a70c7e97cca645855e97b434c5641845e427e))
+- *(replication)* Gate scoped relay reads on signed snapshot coverage (#1703)([0e6c17d](https://github.com/scbrown/quipu/commit/0e6c17d89983b09d9ddd17320f4976022c489de0))
+- *(metrics)* Callers declare an optional agent class for query metrics (#1663)([1adc062](https://github.com/scbrown/quipu/commit/1adc062a53adf121c5a574f5fbe6312c053affb9))
+- *(relay)* Serve scoped keyword searches with signed coverage evidence (#1715)([3211b05](https://github.com/scbrown/quipu/commit/3211b05609937b5af7655e5e0cb1d0a73384d304))
+- *(replication)* Allow scoped replication beside disjoint legacy replication identities (#1746)([28e0a9f](https://github.com/scbrown/quipu/commit/28e0a9ffc0a415cae6ff92c1277cbbbafc2ac599))
+- *(metrics)* Count write-side requests by declared agent (#1647)([8a3687c](https://github.com/scbrown/quipu/commit/8a3687c4724a6295f841762a11d740392958ce28))
+- *(server)* Trace episode admission and execution on terminal requests (#1646)([b2059ce](https://github.com/scbrown/quipu/commit/b2059ce7bc9e215bcc5f68138001db36f693806d))
+- *(replication)* Authenticate shape history with scoped relay coverage (#1708)([3520ebf](https://github.com/scbrown/quipu/commit/3520ebff17ba5856f570cef96fe8e9b5e093dc8a))
+- *(feeds)* Split the event hub, test cursor resume and enforce per-graph replicate grants in the feed cursor (#1726)([fc831a6](https://github.com/scbrown/quipu/commit/fc831a66beede482c026e2d2531db54d92062888))
+- *(relay)* Support finite follower runs with freshness summaries (#1714)([105de59](https://github.com/scbrown/quipu/commit/105de59533c710051592760fbf2edb71a1f8eb67))
+- *(events)* Distinguish pruned ROOT history from type-filter gaps (#1775)([c84201f](https://github.com/scbrown/quipu/commit/c84201f363247ea1e0949c33cd8da2fa26b43cd8))
+- *(server)* Grant conditional ROOT writes for a single predicate (#1717)([d487fee](https://github.com/scbrown/quipu/commit/d487fee609ef2d8157c528e7957a5cd9645b599f))
+- *(server)* Route opted-in episodes to enrolled graph owners (#1784)([9d8417c](https://github.com/scbrown/quipu/commit/9d8417c6ef0c0b5eb399d674880491c6d8e5d9d9))
+- *(search)* Rank eligible ROOT entities before hybrid branch limits (#1788)([c8cea63](https://github.com/scbrown/quipu/commit/c8cea63825c111a971fe416caec0acd03a77403e))
+- *(local-endpoint)* Route a shared relay and per-lead minis behind one endpoint core (#1752)([87d3d25](https://github.com/scbrown/quipu/commit/87d3d25b812c71bb17e38607a038b9ed65d981c3))
+- *(query)* Measure routed read phases and add an offline scale probe (#1857)([31ee034](https://github.com/scbrown/quipu/commit/31ee0346783c8c15f28786c989b97bfd0cd0327d))
+- *(metrics)* Count committed automatic vector inserts and replacements (#1858)([a26d1b4](https://github.com/scbrown/quipu/commit/a26d1b4b4602132d0ab147016282aa3aa480d166))
+- *(search)* Admit verifiable neighborhood evidence and isolate search metrics (#1861)([d06b2fb](https://github.com/scbrown/quipu/commit/d06b2fb8694ffa133b18e68e4d866172e7634bbe))
+- *(pilot)* Recover offline graph sets and retire reversed owners through the witness (#1790)([98df921](https://github.com/scbrown/quipu/commit/98df92187b3d48b9a523f2afccd1ee882b194bf6))
+- *(search)* Exclude selected graphs by IRI prefix (#1868)([ae75ac7](https://github.com/scbrown/quipu/commit/ae75ac752bd327fda17c5c1f1198ffffcbd379a0))
+- *(pilot)* Activate and fence a retired graph-set successor (#1845)([ff99cd9](https://github.com/scbrown/quipu/commit/ff99cd92ef6e90d4e67ea7cc64b24ea399951a4a))
+- *(auth)* Support read-only named credentials for central queries (#1875)([d278735](https://github.com/scbrown/quipu/commit/d2787352d4c8ece0d9b15c93ccc573d64f14b26b))
+- *(replication)* Serve signed streams from a graph-set owner (#1886)([6309605](https://github.com/scbrown/quipu/commit/630960561cb4f7c3b40d9d1fe67dd3d2dcbb15d9))
+- *(replication)* Let a relay follow a graph-scoped source without shape history (#1904)([08d7bd9](https://github.com/scbrown/quipu/commit/08d7bd93e21bc10049e0ed55c95aba824bb64dc9))
+- *(replication)* First copy for a push reader from a graph-set owner (#1896)([c968501](https://github.com/scbrown/quipu/commit/c968501e0c0a3dd80884cf67f34f9dc3c4ba7719))
+- *(search)* Log keyword paths once per HTTP search (#1905)([2bff304](https://github.com/scbrown/quipu/commit/2bff304a704d033879c176c02dd926152c34ee95))
+- *(reasoner)* Settle derived facts when rules change and time each observer (#1909)([37cc8e2](https://github.com/scbrown/quipu/commit/37cc8e2466695059d6d5175125e065759d3d6140))
+- *(shapes)* Add an opt-in hardware inventory vocabulary (#1922)([b3fb0d5](https://github.com/scbrown/quipu/commit/b3fb0d56a6bd78564b2caeeffc99bc7eb4640e58))
+- *(search)* Time merge prefix loading and name the call in slow records (#1923)([0e732e5](https://github.com/scbrown/quipu/commit/0e732e5bad74e5e617204df19d92406238a7827c))
+- *(ui)* Vendor the Workbench editor and adopt the shared control-page theme (#1930)([82172c7](https://github.com/scbrown/quipu/commit/82172c7df39e46f9c05527641ae352d3cc082c79))
+- *(pilot)* Move a graph set in one stop (#1950)([6675dcb](https://github.com/scbrown/quipu/commit/6675dcb3b71411c41f8947bf7212680f7e975178))
 
+### CI/CD
 
+- *(boundaries)* Enforce the stack-boundary lint (#1701)([75df7a2](https://github.com/scbrown/quipu/commit/75df7a272e448a34073d6cf1782b471fdf36205f))
+- *(test)* Run the shacl and OWL suites in parallel (#1895)([4e3aee3](https://github.com/scbrown/quipu/commit/4e3aee3019df38a70cc568ff6f823946b0ee9ec8))
 
+### Changed
 
+- *(cli)* Share transaction parsing across read, query and unravel (#1783)([c52246c](https://github.com/scbrown/quipu/commit/c52246ce1eed55770e5e52377bcca34309902a9b))
+
+### Documentation
+
+- *(mcp)* Ship a VS Code mcp.json template for Copilot agent mode (#1671)([f6c2b67](https://github.com/scbrown/quipu/commit/f6c2b67516589daa7762fabb0d328c0e3af1e924))
+- *(search)* Correct model install side effects and shipped hybrid balance (#1754)([529a3de](https://github.com/scbrown/quipu/commit/529a3de53d955c7785b4987f108951c01db4195a))
+- *(design)* Map multi-file publication and handoff scenarios to delivery evidence (#1766)([c7b1f35](https://github.com/scbrown/quipu/commit/c7b1f353c2726969937472a4fc9ee1e5bb68ddc7))
+- *(book)* Use the admitted share and shapes load syntax (#1762)([be9d2dd](https://github.com/scbrown/quipu/commit/be9d2dd8c995c1324e9fc97e5d591f1606bf2d5f))
+- *(reasoner)* State that reactive-reasoner is in the default build (#1758)([51d90a2](https://github.com/scbrown/quipu/commit/51d90a2f3a2ea2863a3ac2a0d5b47389fa049466))
+- *(fluent)* Document fluent HTTP and CLI limits and refresh stream filter status (#1774)([a6b76a4](https://github.com/scbrown/quipu/commit/a6b76a4d390a3cb42398fd28334398a3bbb5e2d5))
+- *(book)* Correct tutorial and recipe examples against the current CLI and API (#1768)([5c6622e](https://github.com/scbrown/quipu/commit/5c6622e8dd93e3b06c6f59fa0c7becfe3941a8c9))
+- *(governance)* Reconcile episode, SHACL, shape and REST governance docs with the implementation (#1734)([180d7b9](https://github.com/scbrown/quipu/commit/180d7b90ddb68b93491104321d32255b7736e0a5))
+- Reconcile the REST, API, CLI and README reference with the implementation (#1736)([8fe5845](https://github.com/scbrown/quipu/commit/8fe58452bf9fec3111230745327657fc64b06593))
+- *(reasoning)* Reconcile reasoning, search and graph docs with the implementation (#1733)([ef21269](https://github.com/scbrown/quipu/commit/ef212690bd5221a2ad59093771a228a40a8b0fea))
+- *(graph-sets)* Docs parity, refuse freezing identity graphs, episode scope tests (#1737)([888d71c](https://github.com/scbrown/quipu/commit/888d71c4f31f4152a2443d7fdc1b43c4b8b7fb8f))
+- Reconcile the CLI, REST, tutorial and operations docs with the implementation; docgen stops advertising --db on store-free commands (#1738)([85a02f6](https://github.com/scbrown/quipu/commit/85a02f6886f07488c8b71d6e8864723c9bcad1ef))
+- *(book)* Clarify write checks, search, sharing and navigation (#1805)([00c28fb](https://github.com/scbrown/quipu/commit/00c28fb4ad806961ac62d879425669b5ac70e6ae))
+- *(cli)* Clarify change feed pagination and generated command help (#1816)([84070bd](https://github.com/scbrown/quipu/commit/84070bd46e1bb57bd03c6e6d2554813bd5f76c09))
+- *(examples)* Clarify graph queries, benchmark recipes and container storage (#1806)([fc4e363](https://github.com/scbrown/quipu/commit/fc4e3635ad65a58e5966ed313f7966c64224597f))
+- *(quipu)* Clarify listener grants, policy enforcement and mini refusals (#1848)([b1332c6](https://github.com/scbrown/quipu/commit/b1332c60242f72f59304fbe8dfb0d93b49bfeab3))
+- *(security)* Add a security and access model page to the book (#1908)([0fd6a4a](https://github.com/scbrown/quipu/commit/0fd6a4a6141ca75b19808adc5ee59ae26e2bce0a))
+- *(rest)* Match the REST reference to the server routes (#1942)([ebe3cc7](https://github.com/scbrown/quipu/commit/ebe3cc7393ba6a03869e30a5d2d79ab3dbddce00))
+- *(mcp)* Match the MCP tool reference to the tool schemas (#1936)([289653c](https://github.com/scbrown/quipu/commit/289653cae17d4481e5306ff0964ae407c301137f))
+- *(cli)* Describe every command and option on the CLI pages (#1943)([0c11912](https://github.com/scbrown/quipu/commit/0c11912a13aef3e56b175200d6182b836f8a2555))
+- *(readme)* Cite the shape-aware merge preprint, arXiv 2611.34870 (#1969)([74f52b8](https://github.com/scbrown/quipu/commit/74f52b80a67ca76fe7897f786a7727942c17634b))
+
+### Fixed
+
+- *(graph-sets)* Hold the legacy lineage latch through update commits (#1660)([2a35687](https://github.com/scbrown/quipu/commit/2a356871671d9b448341b967f551f38d28e84ac5))
+- *(vector)* Wait for a busy shared vector copy instead of scanning SQLite (#1702)([2366342](https://github.com/scbrown/quipu/commit/2366342a63ec5c3b4f30bf8cc1af28f478fec2d0))
+- *(sparql)* Charge SQLite scan work to the per-graph path budget (#1648)([43e18ec](https://github.com/scbrown/quipu/commit/43e18ecfb306319f824628627768fe8ec70ff001))
+- *(queries)* Refuse a relative IRI where a param is the whole IRI (#1645)([1700983](https://github.com/scbrown/quipu/commit/17009833013542d74bbdb5969044d5db7bc2ef25))
+- *(proposal)* Reuse loaded shape sets with byte-identical Turtle (#1710)([8673703](https://github.com/scbrown/quipu/commit/867370374f2facedef735ff0a0381a819b252bbd))
+- *(cli)* Reject a malformed unravel --tx even with --valid-at (#1749)([85ad1b2](https://github.com/scbrown/quipu/commit/85ad1b265efd3c843d181050f7a2f2dbf69ea24b))
+- *(align)* Check apply version before creating the derived graph (#1728)([65a5fe3](https://github.com/scbrown/quipu/commit/65a5fe34ce6eb8954ee9bc9275ba501bf4459a76))
+- *(asof-share)* Charge every digest run against the spool quota before writing it (#1725)([ce50818](https://github.com/scbrown/quipu/commit/ce50818dbd4cf9cfd4833a6e2eea4cde4cace6cc))
+- *(cli)* Cover mini and feature-gated pilot verbs in help and the command index (#1751)([a81b84a](https://github.com/scbrown/quipu/commit/a81b84af354f4e6fd84e55df808063aeda95ef6b))
+- *(cli)* Refuse repeated singleton options in acquire scope before store open (#1750)([fe79584](https://github.com/scbrown/quipu/commit/fe795847b4d64bbaf92d92dee7d3d4c1d34cb633))
+- *(cli)* Refuse a malformed read --tx instead of reading another snapshot (#1748)([509baed](https://github.com/scbrown/quipu/commit/509baed51002905d6a48ded7a3c762fd69cac327))
+- *(share)* Clear a stale delta staging sibling and document share side effects (#1761)([28f8fb2](https://github.com/scbrown/quipu/commit/28f8fb27a9f7a3e567a2bf98cc7e9a0779504a85))
+- *(episode)* Retract named-graph episode facts in their owning graph (#1744)([1d7c7d2](https://github.com/scbrown/quipu/commit/1d7c7d21a170984535e0e14e3b94493f9d1fcaa4))
+- *(push)* Send webhook deliveries without holding the writer lock (#1743)([40ad270](https://github.com/scbrown/quipu/commit/40ad270a75cc4632cdf4c7bbdd2b5c6fc25b122e))
+- *(ui)* Query the emitted episode predicates in the Episodes example (#1742)([04c92d9](https://github.com/scbrown/quipu/commit/04c92d9b3969f43a85a657338b76281ff1fdab10))
+- *(governance)* Stop recommending unadmitted endorse commands in transition refusals (#1739)([8b5aeda](https://github.com/scbrown/quipu/commit/8b5aedaf8c6418894f0974af2546cd3dfbb21601))
+- *(test)* Make the sharing-flag doc drift check compare real flags (#1731)([b13dec9](https://github.com/scbrown/quipu/commit/b13dec96eb0d26667b36626e221e188068eb4f40))
+- *(cli)* Admit entity-ref group help without assuming a root spec (#1730)([a231011](https://github.com/scbrown/quipu/commit/a231011e185d04bc29981902aafb0bc89fd5b75d))
+- *(cli)* Admit import promote --into, --retire-from and --dry-run (#1729)([b181dc3](https://github.com/scbrown/quipu/commit/b181dc3aa76dd8fbf315076f57e0410163d75f2f))
+- *(cli)* Refuse share --actor, which no share output records (#1724)([131c051](https://github.com/scbrown/quipu/commit/131c05177fb8a479ebfbd8a16635fb0d039c7625))
+- *(audit)* Dispatch audit tree before opening the store (#1723)([5061327](https://github.com/scbrown/quipu/commit/50613278ba41c4bbed2ef67e90c27afa30d08fda))
+- *(cli)* Refuse unpaired preview flags on merge and fork promote instead of writing (#1721)([baadea7](https://github.com/scbrown/quipu/commit/baadea76c3ae50d9f6d3178afab9cdda85aa42f0))
+- *(mcp)* Align context similarity floor bounds with native projection (#1719)([1778a23](https://github.com/scbrown/quipu/commit/1778a23345cd78ac831d66750565f9fef1ffcc72))
+- *(search)* Preserve graph identity in search results (#1534)([b8ecafc](https://github.com/scbrown/quipu/commit/b8ecafc9ce465b0277cf027ff0b86d4c8cc72014))
+- *(cli)* Honor --json on path draft and audit quarantine purge (#1745)([3c7f6e7](https://github.com/scbrown/quipu/commit/3c7f6e77bd08ef574d7551124088f216bd1fa325))
+- *(ask)* Bind an explicit graph scope in quipu_ask and /ask (#1741)([9493936](https://github.com/scbrown/quipu/commit/9493936944fadce9573095875f01d7f80b346297))
+- *(service)* Apply label floors to SPARQL SERVICE and record cross-store design status (#1765)([84c55c5](https://github.com/scbrown/quipu/commit/84c55c5860625bfa957728a0e6466888f2874b5d))
+- *(docgen)* Stop advertising --db on validate and derive store-free commands from dispatch (#1767)([7b9d3e1](https://github.com/scbrown/quipu/commit/7b9d3e172a9d8bf4c6dbb5e7abeb3ae9d43dd1b2))
+- *(cli)* State HTTP-only scope in fluent help footers (#1756)([9e0af71](https://github.com/scbrown/quipu/commit/9e0af71f6ec73f6295ffe7e017398465e275c051))
+- *(store)* Select due facts in the lapse event savepoint (#1780)([a0388f0](https://github.com/scbrown/quipu/commit/a0388f0b155fec3bf6405fe063f188a46d0afbb1))
+- *(cli)* Admit documented share recipient profile options (#1720)([a76eca9](https://github.com/scbrown/quipu/commit/a76eca9136b56487a14e81661dbd17c78918a95d))
+- *(cli)* Refuse storage options that import delta never applies (#1727)([e26aed9](https://github.com/scbrown/quipu/commit/e26aed987b5e79b34d4f46c5930b95ed19f329fd))
+- *(events)* Index retention cutoffs and shorten writer holds (#1778)([a4856ee](https://github.com/scbrown/quipu/commit/a4856ee3fc25c6c6007ac90c97ea0a1fc477527a))
+- *(client)* Opt-in Python read credential, no credentialed redirects, and governance docs parity (#1735)([0049063](https://github.com/scbrown/quipu/commit/00490639d8c663c9f61c3b66c61fd4c1c1639cd6))
+- *(server)* Admit scoped replication bearers to graph-authorized feeds (#1786)([48d1044](https://github.com/scbrown/quipu/commit/48d10448b8346643a602a09712bb3c23c1eafa45))
+- *(cli)* Reject signed acquire scope --tx values and exit 2 for invalid input (#1787)([cbbe816](https://github.com/scbrown/quipu/commit/cbbe816b12d280fd8295f44eefff0c1afdd9761e))
+- *(query)* Preserve the final fractional second of composed reads (#1793)([4151614](https://github.com/scbrown/quipu/commit/4151614b2f1decc4d1bee2e2fe88fceaf48bcd32))
+- *(sparql)* Preserve multiple interior dots in prefixed names (#1833)([afdff44](https://github.com/scbrown/quipu/commit/afdff445f3dc932c979e0503326d3b4543f05fdc))
+- *(query)* Stop abandoned HTTP reads at worker checkpoints (#1838)([6c12046](https://github.com/scbrown/quipu/commit/6c12046109ab7e0a091980f764ab75220185275b))
+- *(mini)* Retire verified archive promotions with durable receipts (#1826)([607eb64](https://github.com/scbrown/quipu/commit/607eb64cdb703dc74831eccb11e5eb7882549f5c))
+- *(pilot)* Reverse enrolled WAL graph sets and retire their owners (#1844)([3de8b88](https://github.com/scbrown/quipu/commit/3de8b886692135b1d55b21d61fcfd967c6380b44))
+- *(store)* Preserve shape registry commit errors after automatic rollback (#1850)([55821c2](https://github.com/scbrown/quipu/commit/55821c2fe9a56d1fa78d859c2c4dbde19a58d190))
+- *(mcp)* Preserve unambiguous agent attribution on native HTTP calls (#1830)([be75182](https://github.com/scbrown/quipu/commit/be75182139b291a7cfcaef87b48c07631b6f3f6d))
+- *(search)* Refill bounded graph readers and report coverage totals (#1863)([0c9c7ad](https://github.com/scbrown/quipu/commit/0c9c7ad5dd1a70d8fc6bde9fef17592d4fe05e2a))
+- *(fixtures)* Respace pilot and Seeds databases directly to their owner paths (#1867)([3506d12](https://github.com/scbrown/quipu/commit/3506d1297f5958d9f787336013b0e61029233152))
+- *(store)* Fence the original writer before local ownership transfer (#1835)([53cebfe](https://github.com/scbrown/quipu/commit/53cebfe52f31f7695b0c438f5371bad7803e25d6))
+- *(vector)* Honor request deadlines during shared copy waits and full scans (#1872)([3b39b51](https://github.com/scbrown/quipu/commit/3b39b51b40690376ac0d1b82c0139cff7546406f))
+- *(sparql)* Evaluate correlated EXISTS in scalar expressions (#1871)([1ce88ce](https://github.com/scbrown/quipu/commit/1ce88ce5957ed013388e4a3bd8472853df7abc50))
+- *(server)* Refuse incomplete local reads on split graph servers (#1876)([cee3a51](https://github.com/scbrown/quipu/commit/cee3a510c657e668d533807e2c7c105a78095016))
+- *(replication)* Stop legacy stream proofs when graphs move to an owner (#1880)([6debe6c](https://github.com/scbrown/quipu/commit/6debe6c30d1919afe68b98f91f19433819070d6e))
+- *(resolution)* Retain the label index across interleaved commits (#1881)([b142836](https://github.com/scbrown/quipu/commit/b1428367deaf532933d97faf60cb20a59c81c4bc))
+- *(server)* Serve local feeds and projections on split servers (#1882)([087d47f](https://github.com/scbrown/quipu/commit/087d47f9f96f9b7de3025100f39a5fa1909d5261))
+- *(query)* Answer graph variables bound by VALUES across owner files (#1879)([5bae612](https://github.com/scbrown/quipu/commit/5bae61292c1dd309e302081e2338c856c8e5f373))
+- *(search)* Rank pooled graph candidates before reciprocal rank fusion (#1885)([640a070](https://github.com/scbrown/quipu/commit/640a070f8b5f689145efa51d44fc4dd8a34d8d49))
+- *(search)* Load the shared vector copy before serving and keep it through pruning (#1893)([9670439](https://github.com/scbrown/quipu/commit/9670439cb64263ceb82133e7c2f2144d97d2b2d5))
+- *(governance)* Stop mixed wildcard grants widening a delegation chain (#1891)([ffb52d4](https://github.com/scbrown/quipu/commit/ffb52d47429d965a84c38c92af7cbbdfa43a80e4))
+- *(store)* Require an explicit choice to restore an enforced store (#1890)([5aa7c93](https://github.com/scbrown/quipu/commit/5aa7c930cdd0c32d1f1dfe03e33d5757b092b790))
+- *(ask)* Answer stored queries across graph owners (#1888)([48fad1d](https://github.com/scbrown/quipu/commit/48fad1d60b2c43baf9559d9c62a4918ea44c039a))
+- *(reasoner)* Run recursive rules to a fixpoint on reactive writes (#1892)([8add242](https://github.com/scbrown/quipu/commit/8add24273e82a82fbd9b252ccebc72fcd9054caf))
+- *(replication)* Read a small graph through its own index on a new follower's first page (#1907)([0184174](https://github.com/scbrown/quipu/commit/0184174f01b37cefa7b6065f2c04857cbac1cc58))
+- *(mcp)* Keep healthy lexical rows when a graph times out (#1914)([ae37113](https://github.com/scbrown/quipu/commit/ae37113c9443407bf0ef7b6f38fbfc1b31f2d526))
+- *(search)* Warm the vector copy under any configured search mode (#1919)([abe7af2](https://github.com/scbrown/quipu/commit/abe7af2be86e0cafb6c422c40bdd385e387379f8))
+- *(python)* Build the source package without the root Cargo.lock (#1921)([ba0d198](https://github.com/scbrown/quipu/commit/ba0d1980d82d017f04b50bc6581caff852f6c0b8))
+- *(server)* Move the capability tests to the end of update_write_id (#1946)([7cc1aaa](https://github.com/scbrown/quipu/commit/7cc1aaa97387c570a53eee80e0d38cd0bea8f35c))
+- *(ci)* Publish the release conformance report in the run that measures it (#1924)([aafc41d](https://github.com/scbrown/quipu/commit/aafc41d298b49c0110b1fdfd66b938c4c6f42bc4))
+- *(search)* Return a node first when the query is its exact name (#1933)([74ff328](https://github.com/scbrown/quipu/commit/74ff3280529f560614830579cdede42b119151b0))
+- *(server)* Stream from an enrolled store under the writer's admission (#1949)([c83484f](https://github.com/scbrown/quipu/commit/c83484f63dc7372803871c25387805bdf7f98e5c))
+- *(sparql)* Look up listed subjects the store does not know instead of scanning (#1954)([4d8c5e6](https://github.com/scbrown/quipu/commit/4d8c5e668d90ca54a201459fb382e4fa9da6417e))
+- *(server)* Start with an enrolled file that lacks a search index (#1953)([bc5a8bf](https://github.com/scbrown/quipu/commit/bc5a8bf2b457cb0699ec68d62d4e4518f67a565c))
+- *(store)* Release a dropped file lock while a forked child still has a copy (#1973)([46d9659](https://github.com/scbrown/quipu/commit/46d9659a73c64f7996b2e5bee2a4d992f819f17c))
+
+### Miscellaneous
+
+- Release v0.19.28 (#1689)([d9f10bf](https://github.com/scbrown/quipu/commit/d9f10bf0515a4ac1aea96c0a8eca0f28114c1b8a))
+
+### Reverted
+
+- *(sparql)* Run a type test once per group again (#1932) (#1935)([d84e10c](https://github.com/scbrown/quipu/commit/d84e10c7d7e9ee18299fb0e46c177d44775f427b))
 
 ### Testing
 
 - *(census)* State the empty gap ledger in the qualification record (#1693)([c6a52f1](https://github.com/scbrown/quipu/commit/c6a52f1d8454d2fd62cd4620180998cbb3f79f30))
+- *(census)* Reject incomplete prior identity and reversed write times (#1685)([9828172](https://github.com/scbrown/quipu/commit/9828172b145141c06bbc69a54a4c35420635d188))
+- *(search)* Freeze paired agent controls and verify fixture hashes at runtime (#1705)([edeb15d](https://github.com/scbrown/quipu/commit/edeb15d03d18ea11043b2ba3a14101e693ecbcf7))
+- *(search)* Replay the startup keyword DDL through the real ownership fence (#1656)([a77e42c](https://github.com/scbrown/quipu/commit/a77e42c271956b5614124b26094d3e7c1b64101b))
+- *(writer)* Borrow the CAS server fixture in contention checks (#1680)([7a574b4](https://github.com/scbrown/quipu/commit/7a574b4205dfee02b4a8729911cc46b6f95a834e))
+- *(search)* Extend walk fairness property to hubs, all directions and tight caps (#1753)([71ef46a](https://github.com/scbrown/quipu/commit/71ef46a7cc78fa098ba20f401f38b3a538561074))
+- *(store)* Profile offline composed read phases (#1781)([96be46f](https://github.com/scbrown/quipu/commit/96be46fd529f104d7fcb2e22f861e68ee4906779))
+- *(episode)* Compare isolated and shared repository resolution and validation (#1785)([ed47cfb](https://github.com/scbrown/quipu/commit/ed47cfbd97d34ee299aa7477310a62ef46a22c7c))
+- *(search)* Freeze per-call limits and compare global development controls (#1789)([51a2303](https://github.com/scbrown/quipu/commit/51a23036f6de54585bd6828398766953381ee830))
+- *(store)* Reject a stale member epoch before graph-set reverse (#1791)([3578f34](https://github.com/scbrown/quipu/commit/3578f34e9a4972750ff6b6e29b1ffd102cd257d6))
+- *(merge)* Verify native competency answers and document fixture gaps (#1812)([2b00136](https://github.com/scbrown/quipu/commit/2b00136bc613abf98925c6a5c1fb636d1dd29486))
+- *(relay)* Measure continuous local visibility for two principals (#1817)([0338104](https://github.com/scbrown/quipu/commit/03381042e640515e9c6b8a67472557d3d4335bc7))
+- *(cli)* Check tutorial and recipe commands through argument admission (#1837)([8ad54b1](https://github.com/scbrown/quipu/commit/8ad54b1ef66eff0e1b1f73a438bf5a73b73be73c))
+- *(query)* Verify routed GitHub attempts and ROOT policy joins (#1847)([a390777](https://github.com/scbrown/quipu/commit/a390777cb2f4084791315b22f961d5781fd82f55))
+- *(endpoint)* Isolate inferred companion joins on partial relay slices (#1852)([de170f9](https://github.com/scbrown/quipu/commit/de170f93ce1efb09cec33c61e4c9bea4fae542ca))
+- *(replication)* Distinguish heartbeat replay from fresh challenge answers (#1854)([9688370](https://github.com/scbrown/quipu/commit/96883707c3a35ef7bd191bf4b618c9dd3301337e))
+- *(merge)* Cover reciprocal share agreement and conditional refusal inputs (#1853)([574ad02](https://github.com/scbrown/quipu/commit/574ad023957726ceb26f59ef37766fa9ba08cafd))
+- *(freeze)* Verify graph kind admission through CLI and shared tool handler (#1829)([f56363d](https://github.com/scbrown/quipu/commit/f56363d7e6e42e892089351eb89e36a6a0ed0cdd))
+- *(pilot)* Verify single-owner episode parity and fenced reverse (#1856)([df15452](https://github.com/scbrown/quipu/commit/df15452d047b98121434f2c8c9b374b4de85305b))
+- *(store)* Verify deletion, verdict and proposal boundaries (#1832)([1d83f6d](https://github.com/scbrown/quipu/commit/1d83f6da00c9f7dfb4fc5140b45222b6edf2bf5c))
+- *(search)* Compare global and strict retrieval on frozen tasks (#1862)([bbe00ba](https://github.com/scbrown/quipu/commit/bbe00bad22afde8e9161dc65cbe4f132d84b5d7d))
+- *(search)* Compare graph reader limits under an eight-core quota (#1877)([fd1d28c](https://github.com/scbrown/quipu/commit/fd1d28cecd761d3be2ad2afb062e2e2e07a259f0))
+- *(mini)* Cover refresh after reference-only home changes (#1901)([6ff9e6e](https://github.com/scbrown/quipu/commit/6ff9e6e1290eae812f8eabe37e52259ad083abb7))
+- *(mini)* Refuse a stale merge plan after an unrelated home transaction (#1898)([3df5312](https://github.com/scbrown/quipu/commit/3df531286a025be77df4a6cd4a5f712da63a3b56))
+- *(auth)* Prove read-only named credentials cannot write (#1887)([f7d6187](https://github.com/scbrown/quipu/commit/f7d61872dbc5dc4f9c28722ef96837277a5624e3))
+- *(mini)* Refuse final retirement after a late local edit (#1903)([a592be6](https://github.com/scbrown/quipu/commit/a592be6529e19b7dc2f32f8c968f2ef4b69cf44e))
+- *(mini)* Keep receipt lookup scoped to its owner (#1897)([f074937](https://github.com/scbrown/quipu/commit/f0749378efb67a6cbeaa2ef18be21b7588f62c23))
+- *(pilot)* Refuse set reverse to a catalog that does not advance (#1902)([13fd548](https://github.com/scbrown/quipu/commit/13fd548f1001a4862e29c3f8031b9d0588c15fa7))
+- *(mini)* Prove recovery leases stay isolated between sibling seats (#1899)([fc301de](https://github.com/scbrown/quipu/commit/fc301de5f79487b6e8a260e2c4c0bbe402360b5e))
+- *(pilot)* Refuse a set reverse that drops only the middle member (#1900)([0529aca](https://github.com/scbrown/quipu/commit/0529acab3b401905c247b61dafd673eee8db6708))
+- *(pilot)* Cover torn journals and overlapping names in set reverse (#1906)([f5f0ade](https://github.com/scbrown/quipu/commit/f5f0ade85a088000f05cbc74f899e5710d88e604))
+- *(pilot)* Refuse a set reverse whose owner file was replaced (#1910)([ba927da](https://github.com/scbrown/quipu/commit/ba927da8710c4af7ad02d5b1b0aa30baaab7108a))
+- *(pilot)* Kill an ingress owner handoff and reverse at every sync (#1917)([c0c10dd](https://github.com/scbrown/quipu/commit/c0c10dd3c6e5269681e438e67d7dc0ba7a9025ed))
+- *(server)* Cover concurrent sibling owner writes in composed reads (#1916)([588cbf0](https://github.com/scbrown/quipu/commit/588cbf0f328217923021ca8da205486a958c0c1b))
+- Read the whole request in the hand-made HTTP servers (#1940)([220988c](https://github.com/scbrown/quipu/commit/220988c6a76f1c32b676b44306c3a714801bbdae))
+- *(search)* Check matched 24-hour latency windows offline (#1913)([cd008f9](https://github.com/scbrown/quipu/commit/cd008f9a44a072737e2c02f0df8879f84df8ddfa))
 
 ### Perf
 
 - *(vector)* Rank resolution candidates on the shared in-memory vector copy (#1686)([99f223b](https://github.com/scbrown/quipu/commit/99f223b4d0920e5af0b7eb1fa88c5380feb5e9cb))
 - *(search)* Share FTS ranking across compatible graph readers (#1694)([667ec58](https://github.com/scbrown/quipu/commit/667ec581fd3303887ed4c3942eac9b0c1f532ce8))
+- *(search)* Render lexical evidence for winners after releasing the shared rank lock (#1698)([937a43b](https://github.com/scbrown/quipu/commit/937a43b0defa7171f6800f1141c17ca7af1cc05b))
+- *(episode)* Skip resolution work for subjects that already exist and prune the vector scan (#1672)([d18a52a](https://github.com/scbrown/quipu/commit/d18a52a0a9ad472c204532b03006d9449297c7a3))
+- *(server)* Profile hybrid searches and reuse cold worker label scans (#1706)([8be9fad](https://github.com/scbrown/quipu/commit/8be9fadd008a358f339785628b008bd8d169388b))
+- *(server)* Isolate session verification and maintenance scans from query readers (#1712)([da6f48d](https://github.com/scbrown/quipu/commit/da6f48dd1bd74ecc8662b2d7abcd30024b8330aa))
+- *(search)* Score the shared vector copy on several threads and probe ROOT visibility with one cached statement (#1716)([d310fef](https://github.com/scbrown/quipu/commit/d310fef700f06863592a1604058634e05e9fa170))
+- *(server)* Release the verifier before a signed read's ledger spend (#1722)([4a91226](https://github.com/scbrown/quipu/commit/4a91226f720c4f27faf146d989220694212cd984))
+- *(store)* Reuse SHACL post-state probe statements (#1641)([4dc6945](https://github.com/scbrown/quipu/commit/4dc6945931c670564b9994eee0e4cedf7010cda7))
+- *(episode)* Reuse reader vocabulary validation under the writer lock (#1779)([36be889](https://github.com/scbrown/quipu/commit/36be889caa7cec40dd408041b35db396c15501ca))
+- *(sparql)* Seek value and graph for object-bound leaves in a one-graph default (#1776)([851eb33](https://github.com/scbrown/quipu/commit/851eb330558d19d03a4b3ccd6ba71996257448c3))
+- *(store)* Resolve composed aliases on demand for bounded graph reads (#1782)([531fe5d](https://github.com/scbrown/quipu/commit/531fe5d8d65521b97bb2ab4ecffbaa00f3233a02))
+- *(sparql)* Index pinned pages and probe incoming edges by object (#1792)([08b9c16](https://github.com/scbrown/quipu/commit/08b9c16545a2fb31a628c3c0ce792056deca30a6))
+- *(sparql)* Seek pinned named graph predicates at the current snapshot (#1836)([220a1e0](https://github.com/scbrown/quipu/commit/220a1e03361f479ca6b340bec291aa2b1e29a070))
+- *(sparql)* Bound dictionary lookups during routed graph joins (#1859)([424669b](https://github.com/scbrown/quipu/commit/424669bb816f7124b68e9d7e5bf5a55833896e47))
+- *(sparql)* Deduplicate single reference projections by dictionary id (#1860)([8aaf963](https://github.com/scbrown/quipu/commit/8aaf963528dad832091519e6af62063ec419353a))
+- *(search)* Share lexical bounds and reuse graph membership plans (#1873)([010b60d](https://github.com/scbrown/quipu/commit/010b60d65a0615c2e0c5807f2ec055651155d106))
+- *(resolution)* Read the label delta by transaction, once per generation (#1911)([8c544f9](https://github.com/scbrown/quipu/commit/8c544f99922ba6990eb18b74cc81281ed7b7a27c))
+- *(sparql)* Stop a named-graph ASK at its first match (#1926)([8b3859f](https://github.com/scbrown/quipu/commit/8b3859ffa2893636350f0576763cc694c5a688e2))
+- *(reasoner)* Key rule-body joins on every bound column (#1915)([4932430](https://github.com/scbrown/quipu/commit/49324308c820b755a8e5a7aa205b03372b712a4f))
+- *(sparql)* Order nested-loop patterns by selectivity in groups with a type (#1932)([994e04d](https://github.com/scbrown/quipu/commit/994e04dde76a760a30731dd85354b590dfcfc2c4))
+- *(set-cutover)* Read each member once and copy only later claims (#1939)([70bc0f6](https://github.com/scbrown/quipu/commit/70bc0f6d22cc6bfcb049830649ffc0d72c5171c3))
+- *(search)* Share one vector ranking across the graphs of a request (#1934)([11eb983](https://github.com/scbrown/quipu/commit/11eb983e8b7d1dc6925ef29382bc6d260cfb1ce6))
+- *(sparql)* Choose hash-join columns from the rows, not from hash order (#1938)([3a75958](https://github.com/scbrown/quipu/commit/3a75958eafcda246be6a1c5871f41a8cd06cef45))
+- *(query)* Share one replay of the shape history between all readers (#1962)([c5ce1ab](https://github.com/scbrown/quipu/commit/c5ce1ab48805e4f607bf549b8095c4d1201cf717))
+- *(search)* Look a name up once for all graphs of a request (#1972)([a32a9c5](https://github.com/scbrown/quipu/commit/a32a9c5d91999a0a336e1c0548e755d4093f2d33))
 
 ## [0.19.27] - 2026-12-17
 
