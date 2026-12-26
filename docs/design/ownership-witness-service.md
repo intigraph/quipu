@@ -206,7 +206,7 @@ So the order comes from the questions, not from the IDs. The answer that led to 
 latest question, and every older number is dead. A question that is asked later can only reach the
 service that runs then: a service takes the exclusive lock of the database before it starts an
 opening, and holds it as long as it runs. A second running copy of the machine stays
-[outside](#what-stays-outside).
+[outside](#what-stays-outside-so-the-deployment-must-exclude-it).
 
 An answer may still name an opening that ended while the answer was on its way. That is safe: the
 host has not shown its memory for the next opening yet. Whatever it does until then is in its
