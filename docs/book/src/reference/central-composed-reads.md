@@ -257,6 +257,9 @@ for evaluation. Success includes `X-Quipu-Substring-Index: v6`.
 
 Prepare each existing file explicitly on its sole writer using the
 [substring backfill](substring-search.md) before enabling composed search.
+`quipu pilot set-prepare` does this for a new owner file whose source has a
+complete index; an [enrolled file](../recipes/graph-set-preparation.md#substring-index)
+cannot get one later.
 The index covers all member graphs in that file; future writes maintain it
 through the same transactional triggers as the legacy store. Owner initialization
 may call `Store::backfill_substring_batch` on the supplied writer before admission.

@@ -67,6 +67,31 @@ fn details(status: &Status, owner: &str, catalog: Option<&str>) -> Json {
     }})
 }
 
+/// What the receipt says about the substring index. `source` is known only to
+/// `set-prepare`; the other verbs never open the source file.
+fn substring_index(owner: &str, source: Option<bool>, planned: bool) -> Result<Json, String> {
+    let complete = open_ro(owner)?
+        .substring_index_ready()
+        .map_err(|e| e.to_string())?;
+    let mut out = json!({"owner_complete":complete});
+    if let Some(source) = source {
+        out["source_complete"] = json!(source);
+    }
+    out["note"] = json!(match (complete, source, planned) {
+        (true, ..) => "the owner file has a complete substring index",
+        (false, Some(true), true) => "--execute builds it in the owner file",
+        (false, Some(false), _) =>
+            "the source file has no complete substring index, so the owner file gets none; \
+             a composed query that requires it will refuse this file. Before enrollment, \
+             `quipu search-index backfill --kind substring --db OWNER` can still add it",
+        _ =>
+            "the owner file has no complete substring index; a composed query that requires it \
+             will refuse this file. Before enrollment, \
+             `quipu search-index backfill --kind substring --db OWNER` can still add it",
+    });
+    Ok(out)
+}
+
 fn prepare(rest: &[String]) -> Out {
     let f = parse(
         rest,
@@ -101,6 +126,8 @@ fn prepare(rest: &[String]) -> Out {
         plan.status().clone()
     };
     let mut body = details(&state, owner, Some(cat));
+    body["substring_index"] =
+        substring_index(owner, Some(plan.source_has_substring_index()), !execute)?;
     if !execute {
         body["next_command"] = json!([
             "quipu",
@@ -141,12 +168,14 @@ fn status(rest: &[String]) -> Out {
         return Err("planning catalog changed".into());
     }
     drop(candidate);
+    let mut body = details(&state, owner, f.opt("--graph-set"));
+    body["substring_index"] = substring_index(owner, None, false)?;
     Ok(receipt(
         "set-status",
         false,
         before,
         identity(Path::new(owner)),
-        details(&state, owner, f.opt("--graph-set")),
+        body,
     ))
 }
 
@@ -172,11 +201,13 @@ fn recover(rest: &[String]) -> Out {
     } else {
         state
     };
+    let mut body = details(&state, owner, Some(cat));
+    body["substring_index"] = substring_index(owner, None, false)?;
     Ok(receipt(
         "set-recover",
         execute,
         before,
         identity(Path::new(owner)),
-        details(&state, owner, Some(cat)),
+        body,
     ))
 }

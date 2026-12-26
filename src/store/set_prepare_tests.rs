@@ -284,6 +284,118 @@ fn preparation_installs_the_compact_vector_mirror_before_enrollment() {
     );
 }
 
+fn index_source(store: &Store) {
+    while !store.backfill_substring_batch(2).unwrap().complete {}
+}
+
+/// Current facts whose text holds `needle`, through the index.
+fn found(store: &Store, needle: &str) -> i64 {
+    store
+        .conn
+        .query_row(
+            "SELECT count(*) FROM substring_fts WHERE substring_fts MATCH ?1",
+            [format!("\"{needle}\"")],
+            |r| r.get(0),
+        )
+        .unwrap()
+}
+
+/// Enrollment freezes the schema and a composed read can require the index in
+/// every file, so an indexed source gives an indexed owner. Recovery alone
+/// must know this: it never opens the source.
+#[test]
+fn an_indexed_source_gives_an_indexed_owner_even_after_an_interruption() {
+    let mut l = lab();
+    index_source(&l.source);
+    let source = std::fs::read(l.dir.path().join("legacy.db")).unwrap();
+    let p = plan(&l);
+    assert!(p.source_has_substring_index());
+    assert!(l.owner.substring_progress().unwrap().is_none(), "read-only");
+    l.owner.begin_graph_set_prepare(&p).unwrap();
+    // The sealed journal is what an older release writes and reads.
+    let sealed = serde_json::to_value(&p).unwrap();
+    assert_eq!(sealed.as_object().unwrap().len(), 3, "{sealed}");
+
+    // Process death after the intent, then a failed import.
+    drop(l.owner);
+    l.owner = Store::open(l.dir.path().join("owner.db").to_str().unwrap()).unwrap();
+    l.owner
+        .conn
+        .execute_batch(
+            "CREATE TRIGGER fail_second BEFORE INSERT ON events
+        WHEN NEW.type='graph.created' AND NEW.subject='urn:set:b'
+        BEGIN SELECT RAISE(ABORT,'injected second-member failure'); END;",
+        )
+        .unwrap();
+    assert!(
+        l.owner
+            .recover_graph_set_prepare(&l.catalog, false)
+            .is_err()
+    );
+    l.owner
+        .conn
+        .execute_batch("DROP TRIGGER fail_second")
+        .unwrap();
+    let prepared = l
+        .owner
+        .recover_graph_set_prepare(&l.catalog, false)
+        .unwrap();
+    assert!(l.owner.substring_index_ready().unwrap());
+    assert_eq!(found(&l.owner, "hello@en"), 3);
+
+    // Later writes and retractions keep it complete.
+    write(
+        &mut l.owner,
+        GRAPHS[0],
+        None,
+        "urn:set:later",
+        Value::Str("Later text".into()),
+    );
+    assert_eq!(found(&l.owner, "later text"), 1);
+    l.owner
+        .conn
+        .execute(
+            "DELETE FROM facts WHERE rowid=(SELECT max(rowid) FROM facts)",
+            [],
+        )
+        .unwrap();
+    assert_eq!(found(&l.owner, "later text"), 0);
+
+    // A repeated recovery finishes an index that is there but incomplete.
+    l.owner.drop_substring_index().unwrap();
+    assert!(!l.owner.backfill_substring_batch(1).unwrap().complete);
+    let again = l
+        .owner
+        .recover_graph_set_prepare(&l.catalog, false)
+        .unwrap();
+    assert_eq!(again, prepared);
+    assert!(l.owner.substring_index_ready().unwrap());
+    assert_eq!(found(&l.owner, "hello@en"), 3);
+    assert_eq!(
+        std::fs::read(l.dir.path().join("legacy.db")).unwrap(),
+        source
+    );
+}
+
+#[test]
+fn a_source_without_a_complete_index_gives_an_owner_without_it() {
+    for partial in [false, true] {
+        let mut l = lab();
+        if partial {
+            assert!(!l.source.backfill_substring_batch(1).unwrap().complete);
+        }
+        let p = plan(&l);
+        assert!(!p.source_has_substring_index());
+        l.owner.begin_graph_set_prepare(&p).unwrap();
+        for _ in 0..2 {
+            l.owner
+                .recover_graph_set_prepare(&l.catalog, false)
+                .unwrap();
+            assert!(l.owner.substring_progress().unwrap().is_none());
+        }
+    }
+}
+
 #[test]
 fn abort_is_terminal_and_enrollment_is_an_offline_recovery_barrier() {
     for complete in [false, true] {
@@ -796,4 +908,118 @@ fn source_preflight_counts_literal_expansion_before_export() {
     assert!(l.source.prepare_source_size_floor(&GRAPHS, 7000).is_err());
     assert!(start.elapsed() < std::time::Duration::from_secs(1));
     assert!(l.owner.graph_set_prepare_status().unwrap().is_none());
+}
+
+/// What the index adds to a preparation, on a board-like synthetic source of
+/// 200,000 facts with 65 bytes of text for each fact on average:
+/// `cargo test --release --no-default-features --lib substring_index_cost --
+/// --ignored --nocapture`.
+#[test]
+#[ignore = "measurement"]
+fn substring_index_cost() {
+    const FACTS: u64 = 200_000;
+    let size = |s: &Store| -> i64 {
+        s.conn
+            .query_row(
+                "SELECT page_count * page_size FROM pragma_page_count, pragma_page_size",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap()
+    };
+    for index in [false, true] {
+        let mut l = lab();
+        let bytes = fill_board(&mut l.source, FACTS);
+        if index {
+            while !l.source.backfill_substring_batch(10_000).unwrap().complete {}
+        }
+        let clock = std::time::Instant::now();
+        let p = plan(&l);
+        l.owner.begin_graph_set_prepare(&p).unwrap();
+        let sealed = clock.elapsed();
+        l.owner
+            .recover_graph_set_prepare(&l.catalog, false)
+            .unwrap();
+        assert_eq!(l.owner.substring_index_ready().unwrap(), index);
+        eprintln!(
+            "index {index}: {FACTS} facts, {bytes} text bytes, plan and intent {sealed:?}, \
+             whole {:?}, owner {} bytes",
+            clock.elapsed(),
+            size(&l.owner)
+        );
+        if !index {
+            continue;
+        }
+        let clock = std::time::Instant::now();
+        l.owner.rebuild_substring_index().unwrap();
+        eprintln!("bulk alone: {:?}", clock.elapsed());
+        // The alternative: triggers during the import, which writes 256 rows
+        // with each statement in one transaction.
+        l.owner.drop_substring_index().unwrap();
+        l.owner.conn.execute_batch("VACUUM").unwrap();
+        let without = size(&l.owner);
+        l.owner.initialize_substring_index().unwrap();
+        let clock = std::time::Instant::now();
+        l.owner.conn.execute_batch("SAVEPOINT import").unwrap();
+        for first in (0..=FACTS + 9).step_by(256) {
+            l.owner
+                .conn
+                .execute(
+                    "UPDATE facts SET op=op WHERE rowid BETWEEN ?1 AND ?1+255",
+                    [i64::try_from(first).unwrap()],
+                )
+                .unwrap();
+        }
+        l.owner.conn.execute_batch("RELEASE import").unwrap();
+        let triggers = clock.elapsed();
+        let grown = size(&l.owner) - without;
+        eprintln!("triggers over the same rows: {triggers:?}, {grown} bytes");
+    }
+}
+
+/// References, states, titles and longer texts in equal parts, from a fixed
+/// generator over 20,000 made-up words. Returns the bytes of text.
+fn fill_board(source: &mut Store, facts: u64) -> usize {
+    let mut state = 7u64;
+    let mut word = || {
+        state = state
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1);
+        let mut n = (state >> 33) % 20_000;
+        n = n * n / 20_000; // Some words are frequent.
+        let mut word = String::new();
+        for _ in 0..3 {
+            word.push(char::from(b"bcdfghklmnprstvz"[(n % 16) as usize]));
+            word.push(char::from(b"aeiou"[(n / 16 % 5) as usize]));
+            n = n.wrapping_mul(2_654_435_761) >> 7;
+        }
+        word
+    };
+    let (mut bytes, mut datums) = (0, Vec::new());
+    source.conn.execute_batch("SAVEPOINT terms").unwrap();
+    for i in 0..facts {
+        let length = [0, 1, 10, 28][(i % 4) as usize];
+        let text = (0..length).map(|_| word()).collect::<Vec<_>>().join(" ");
+        bytes += text.len();
+        datums.push(Datum {
+            entity: source.intern(&format!("urn:item:{}", i / 8)).unwrap(),
+            attribute: source.intern(&format!("urn:field:{}", i % 8)).unwrap(),
+            value: if length == 0 {
+                Value::Ref(source.intern(&format!("urn:item:{}", i / 16)).unwrap())
+            } else {
+                Value::Str(text)
+            },
+            valid_from: AT.into(),
+            valid_to: None,
+            op: Op::Assert,
+        });
+    }
+    source.conn.execute_batch("RELEASE terms").unwrap();
+    let g = source.committed_graph_id(GRAPHS[0]).unwrap().unwrap();
+    for part in datums.chunks(5_000) {
+        source
+            .transact_to_graph(part, AT, None, Some("snapshot:one"), g)
+            .unwrap();
+    }
+    bytes
 }

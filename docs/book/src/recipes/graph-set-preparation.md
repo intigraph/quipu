@@ -138,6 +138,52 @@ history and accepted writes remain unchanged. Writes accepted after the sealed
 cut are deliberately absent from the candidate until phase 3 catches them up.
 The preparation receipt must never be used as a final cutover receipt.
 
+### Substring index
+
+The same transaction also builds the complete
+[substring index](../reference/substring-search.md) in the candidate, **if the
+source file has a complete one** at the sealed cut. After the move, a composed
+query that requires the index needs it in every file, the owner file included,
+and an enrolled file cannot get it any more. The index is built in bulk after
+the import. From then on its triggers keep it complete: during the catch-up of
+the stop, for later writes to the enrolled owner, and in the legacy file during
+a reverse. A new copy after a reverse gets its own index in the same way.
+
+Every receipt has a `substring_index` object. `owner_complete` describes the
+candidate. `set-prepare` also reports `source_complete`, in the dry run as well.
+If the source has no index, or an incomplete one, the candidate gets none, and
+`note` says so. A resumed preparation follows the source as it was at the sealed
+cut.
+
+Check `owner_complete` with `set-status` **before** you enroll the candidate. If
+it is `false` and clients need the index, build it now. This is also the way for
+a candidate that an earlier release prepared, because `set-recover` does not
+open the source and cannot know what it had:
+
+```sh
+quipu search-index backfill --kind substring --batch-size 10000 --db candidate.db
+quipu pilot set-status --owner-file candidate.db --graph-set plan.json
+```
+
+One call handles one batch; repeat it until `complete` is `true`. To remove the
+index from a candidate that is not enrolled, use
+`quipu search-index drop --kind substring --db candidate.db`.
+
+The step belongs to `set-prepare`, which runs before the stop, while the server
+still serves from the legacy file. On synthetic data with 200,000 facts and
+13.5 MB of text it added 2.5 seconds of processor time and 64 MB to the owner
+file: about 320 bytes for each fact, or 4.7 bytes for each byte of text. The
+write-ahead log needs the same space again until its checkpoint. A slow disk
+adds to the time. The stop itself does not build anything, but the receipts of
+`enroll` and `set-move` read and hash the whole owner file before and after, so
+these reads grow with the file. Run
+`cargo test --release --no-default-features --lib substring_index_cost -- --ignored --nocapture`
+to repeat the measurement.
+
+The keyword index (`lexical_fts`) is not built. Keyword search runs only on the
+primary file. A routed owner file is read through SPARQL, which does not use
+that index.
+
 ## Inspect and recover
 
 ```sh
@@ -487,7 +533,9 @@ a failure there still ends the process.
 | `search.keyword = true`, set explicitly | `lexical_fts` | A keyword search of this file refuses; automatic search answers without keywords. |
 | `search.keyword` not set | none is created | No warning; keyword search is off for this file. |
 
-`set-prepare` installs only the first of these indexes in the owner file. For
+`set-prepare` installs only the first of these indexes in the owner file. The
+[substring index](#substring-index) has no server setting: the server neither
+creates it nor warns, and a query that requires it refuses with HTTP 400. For
 the legacy file, start the service once with the settings, and finish
 `quipu search-index backfill`, before you enroll it.
 

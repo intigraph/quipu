@@ -27,6 +27,9 @@ the action. `status`
 opens the store through the maintenance path; it is not a promise of a file-free
 observation. A complete, supported schema is required for `ready: true`.
 
+A new owner file for a graph-set move gets its index from
+[`quipu pilot set-prepare`](../recipes/graph-set-preparation.md#substring-index).
+
 The derived tables and transaction triggers track current inserts, retractions
 and rollbacks. They are omitted from logical exports; receivers prepare their own
 index. Exact RDF equality is checked after fingerprint collisions. Language and
