@@ -196,6 +196,11 @@ pub fn diff_bounded(
     graph: Option<&str>,
     limit: usize,
 ) -> Result<std::result::Result<ChangeSet, DiffTooLarge>> {
+    // `main` is the present state, which a frozen copy cannot give; a side
+    // pinned with `tx:N` is this file's history.
+    if let Some(iri) = graph.filter(|_| [from, to].contains(&&DiffSide::Main)) {
+        crate::moved_graphs::refuse_named(store, iri)?;
+    }
     let head = store.latest_tx_id()?;
     let at = |side: &DiffSide| -> Result<i64> {
         match side {
@@ -294,6 +299,9 @@ fn touched_state(store: &Store, cs: &ChangeSet) -> Result<BTreeSet<Statement>> {
 pub fn classify(store: &Store, cs: &ChangeSet) -> Result<PatchState> {
     let all: BTreeSet<Statement> = cs.deletes.iter().chain(&cs.inserts).cloned().collect();
     refuse_blank(&all, "changeset")?;
+    for iri in all.iter().filter_map(|s| s.graph.as_deref()) {
+        crate::moved_graphs::refuse_named(store, iri)?;
+    }
     let current = touched_state(store, cs)?;
     let present = |s: &Statement| -> Result<bool> { Ok(current.contains(&canonical(store, s)?)) };
     let mut already_deleted = Vec::new();

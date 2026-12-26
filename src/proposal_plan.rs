@@ -109,6 +109,10 @@ pub struct ProposalPlan {
     pub stored_queries: Vec<String>,
     /// Live named graphs containing a newly failing focus node.
     pub named_graphs: Vec<String>,
+    /// Graphs this store holds only as a frozen copy: the scans above cannot
+    /// see what their own files hold now. Absent when no graph has moved.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub moved_graphs: Vec<String>,
     /// Frozen snapshot graphs holding data that uses a changed term.
     pub snapshots: Vec<String>,
     /// Operations in the proposal's migration program.
@@ -239,6 +243,7 @@ pub fn plan(store: &Store, id: i64, threshold: u8) -> Result<ProposalPlan> {
         newly_failing,
         stored_queries,
         named_graphs,
+        moved_graphs: store.search_config().moved_graphs.to_vec(),
         snapshots,
         migration_ops,
         undetermined,

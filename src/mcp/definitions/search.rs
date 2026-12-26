@@ -41,6 +41,7 @@ pub(super) fn defs() -> Vec<JsonValue> {
                     },
                     "fields": { "type":"array", "minItems":1, "items":{"type":"string", "enum":["title","label","description"]}, "description":"Plain keyword mode only. Restrict matching to original assertion fields; title aliases label (RDFS/SKOS labels, schema:name, DC title). Omitted fields retain all-field entity search." },
                     "require_complete": { "type":"boolean", "description":"Plain keyword mode only. Refuse truncated or partial results rather than returning an incomplete successful answer." },
+                    "sparql": { "type": "string", "description": "Only the literal fallback uses this SELECT query to filter candidates. All modes reject queries that can read a moved graph. Use quipu_hybrid_search for SPARQL filtering with vectors." },
                     "structured_query": { "type": "string", "description": "Explicit boolean field/phrase/prefix candidate expression. Requires structured=true and SQLite. Candidate selection precedes ranking; default off." },
                     "filters": { "type": "object", "description": "Equivalent strict AST: {term:string}, {not:expr}, {and:[expr,expr]}, {or:[expr,expr]}. Mutually exclusive with structured_query." },
                     "query": { "type": "string", "description": "Natural language search query (auto-embedded when EmbeddingProvider is attached)" },

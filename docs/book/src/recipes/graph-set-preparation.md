@@ -552,9 +552,11 @@ admission is revoked, open streams end and new requests get 403. A restart
 with a fresh admission is then required.
 
 The moved members are refused on this stream with 400 while the owner holds
-them. `/share/asof` without `owner_cut` still copies the retained member, as
-sealed at the cutover, and does not contain the owner's later writes. Take the
-first copy of a moved member from its owner, with `owner_cut`.
+them. Without `owner_cut`, `/share/asof` refuses a moved member with 400
+`graph_moved` unless you pin the request with `tx`. Pinning it to the legacy
+store's current transaction copies the retained member as sealed at cutover,
+without the owner's later writes. Take the first copy of a moved member from
+its owner, with `owner_cut`.
 
 ## Retained-state set reverse
 

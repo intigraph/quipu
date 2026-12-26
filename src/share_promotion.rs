@@ -190,6 +190,9 @@ pub(crate) fn promote_subjects_into_graph(
             "retire_from must differ from target_graph: a graph cannot be moved into itself".into(),
         ));
     }
+    for graph in [Some(target), retire_from].into_iter().flatten() {
+        crate::moved_graphs::refuse_named(store, graph)?;
+    }
     let wanted = store.current_facts_in_graph(staging)?;
     let subjects: HashSet<i64> = wanted.iter().map(|f| f.entity).collect();
     let key = |f: &Fact| (f.entity, f.attribute, f.value.to_bytes());

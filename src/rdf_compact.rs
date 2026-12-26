@@ -127,6 +127,7 @@ pub(crate) fn serialize(triples: &[Triple], limit: usize) -> Result<CompactRdf> 
 
 /// Serialize all asserted facts of exactly one named graph; unknown scope fails.
 pub fn export_compact_graph(store: &Store, graph: &str) -> Result<CompactRdf> {
+    crate::moved_graphs::refuse_named(store, graph)?;
     let id = store
         .lookup(graph)?
         .ok_or_else(|| Error::InvalidValue("unknown compact RDF graph".into()))?;

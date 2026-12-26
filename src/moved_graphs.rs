@@ -5,14 +5,16 @@
 //! The server therefore lists the moved graphs in
 //! [`SearchConfig::moved_graphs`](crate::config::SearchConfig). Search leaves
 //! them out, names them in `search_scope`, and refuses a request that asks for
-//! one. An empty list is every store without graph sets: each function here
-//! then returns before it reads anything.
+//! one. Reads that hand out one named graph refuse it as well. An empty list is
+//! every store without graph sets: each function here then returns before it
+//! reads anything.
 use rusqlite::params;
 use serde_json::{Value as JsonValue, json};
 
 use crate::{Error, Result, Store, Value};
 
 const NAMED: &str = "this endpoint does not read a moved graph";
+const QUERY: &str = "/query reads a moved graph only with central_reads on and in a plain query";
 const COMPLETE: &str = "require_complete cannot be met";
 const VARIABLE: &str = "GRAPH ?g would omit a moved graph; name its graphs with FROM NAMED";
 const EMPTY: &str = "every graph in the search scope has moved";
@@ -105,6 +107,26 @@ pub(crate) fn refuse_query_request(store: &Store, request: &JsonValue) -> Result
         refuse_named(store, &store.graph_display_name(graph))?;
     }
     refuse_query(store, request["query"].as_str().unwrap_or_default())
+}
+
+/// Refuse a `/query` request that would read a frozen copy as the present
+/// state. A read pinned with `tx` still answers from this file's history.
+fn refuse_query_head(store: &Store, request: &JsonValue) -> Result<()> {
+    if names(store).is_empty() || request["tx"].is_i64() {
+        return Ok(());
+    }
+    refuse_query_request(store, request).map_err(|error| match error {
+        Error::GraphMoved { graph, .. } => refusal(&graph, QUERY),
+        other => other,
+    })
+}
+
+/// Say in a registry row that its graph is only a frozen copy here. Adds
+/// nothing to the row of a graph that did not move.
+pub(crate) fn mark_row(store: &Store, row: &mut JsonValue) {
+    if names(store).iter().any(|moved| row["iri"] == **moved) {
+        row["moved"] = json!(true);
+    }
 }
 
 /// Refuse a composed overlay when it, or the parent it reads, has moved.
@@ -248,5 +270,23 @@ impl Store {
     /// is the ordinary store.
     pub fn set_moved_graphs(&mut self, graphs: Vec<String>) {
         self.search_config_mut().moved_graphs = graphs.into();
+    }
+
+    /// Refuse a read that names `graph` when this store holds only its frozen
+    /// copy. For handlers that read a graph without a guarded library call.
+    ///
+    /// # Errors
+    /// [`Error::GraphMoved`] when the graph has moved.
+    pub fn refuse_moved_graph(&self, graph: &str) -> Result<()> {
+        refuse_named(self, graph)
+    }
+
+    /// Refuse a `/query` request that this store would answer from a frozen
+    /// copy: by query text, `graph`, `include_kinds` or a dataset member.
+    ///
+    /// # Errors
+    /// [`Error::GraphMoved`] naming the first moved graph.
+    pub fn refuse_moved_query(&self, request: &JsonValue) -> Result<()> {
+        refuse_query_head(self, request)
     }
 }

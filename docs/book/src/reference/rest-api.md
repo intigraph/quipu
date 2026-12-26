@@ -4652,6 +4652,10 @@ For compact transport, append `&transport=compact-v1` to a named graph
 `GET` or `HEAD`. Any other transport value or compact transport with
 `?default` returns 400.
 
+A graph that [moved to its own file](central-composed-reads.md#other-reads-of-a-moved-graph)
+is refused on `GET` and `HEAD` with 400 and `"code": "graph_moved"`, in both
+transports. Writes to it are refused as well.
+
 ### `POST /export`
 
 Choose at most one of `graph`, `group_id` and `construct`. Omit all three

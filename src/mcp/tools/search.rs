@@ -16,6 +16,10 @@ use crate::types::Value;
 /// `EmbeddingProvider` is used to embed the text automatically.
 pub fn tool_search(store: &Store, input: &JsonValue) -> Result<JsonValue> {
     crate::search_outcome::observation::run(crate::search_outcome::Operation::Search, input, || {
+        // Check before dispatch because the literal fallback applies this filter.
+        if let Some(sparql) = input.get("sparql").and_then(JsonValue::as_str) {
+            crate::moved_graphs::refuse_query(store, sparql)?;
+        }
         if crate::neighborhood::requested(input) {
             return crate::neighborhood::prepare(
                 store.search_config(),

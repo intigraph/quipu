@@ -144,6 +144,7 @@ pub(crate) async fn embed_backfill_graph(
             .and_then(JsonValue::as_u64)
             .map_or(256, |n| usize::try_from(n).unwrap_or(usize::MAX))
             .clamp(1, 2000);
+        store.read().refuse_moved_graph(&graph)?;
         match backfill_graph_embeddings(&store, &graph, max_entities) {
             Ok(outcome) => Ok(axum::Json(json!({
                 "status": "ok",

@@ -105,9 +105,9 @@ def refused(url, graph, since):
     return events.status, events.refusal
 
 
-def copy(url, graph):
+def copy(url, graph, **options):
     """A first copy: its records and the cursor to follow it from."""
-    events = Events(url, "/share/asof", scope(graph))
+    events = Events(url, "/share/asof", scope(graph, **options))
     assert events.status == 200, (events.status, events.refusal)
     event, data = events.next()
     events.close()
@@ -224,8 +224,12 @@ def run(stack):
         for since in (0, cursors[MEMBER], head):
             status, body = refused(url, graph, since)
             assert status == 400 and "moved to another owner" in body, (status, body)
-    # A plain copy of a moved member is the retained one, sealed at the cutover.
-    retained, sealed = copy(url, MEMBER)
+    # Only a pinned copy can read the retained member, sealed at cutover.
+    status, body = post(url, "/share/asof", scope(MEMBER))
+    assert status == 400, (status, body)
+    body = json.loads(body)
+    assert body["code"] == "graph_moved" and body["graph"] == MEMBER, body
+    retained, sealed = copy(url, MEMBER, tx=head)
     assert facts(retained) == [("assert", "urn:before"), ("assert", MEMBER + ":first")]
     update(url, MEMBER, "urn:on-owner")
     update(url, MEMBER, "urn:before", "DELETE")
