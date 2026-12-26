@@ -10,6 +10,7 @@ MAX_BYTES = 1024 * 1024
 VOCABULARY = 'vocabulary-alias-identity/v1'
 # Each detection operation pairs with exactly one correction operation.
 OPERATIONS = {VOCABULARY: 'managed-reader-first-writer-upgrade/v1',
+              'network-listener-auth/v1': 'configure-listener-auth/v1',
               'replication-upgrade-order/v1': 'managed-source-first-relay-upgrade/v1',
               'enforced-snapshot-restore-refusal/v1': 'explicit-independent-recovery/v1'}
 

@@ -19,12 +19,16 @@ impl Drop for Server {
 }
 
 fn spawn(root: &std::path::Path) -> Server {
+    spawn_on(root, "127.0.0.1")
+}
+
+fn spawn_on(root: &std::path::Path, host: &str) -> Server {
     let reservation = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = reservation.local_addr().unwrap();
     drop(reservation);
     let log = std::fs::File::create(root.join("server.log")).unwrap();
     let child = Command::new(env!("CARGO_BIN_EXE_quipu-server"))
-        .args(["--bind", &address.to_string(), "--db"])
+        .args(["--bind", &format!("{host}:{}", address.port()), "--db"])
         .arg(root.join("store.db"))
         .current_dir(root)
         .env_clear()
@@ -33,7 +37,17 @@ fn spawn(root: &std::path::Path) -> Server {
         .stderr(log)
         .spawn()
         .unwrap();
-    Server { child, address }
+    let mut server = Server { child, address };
+    if host == "localhost" {
+        use std::net::ToSocketAddrs;
+        server.address = (host, address.port())
+            .to_socket_addrs()
+            .unwrap()
+            .next()
+            .unwrap();
+        assert!(server.address.ip().is_loopback());
+    }
+    server
 }
 
 fn request(server: &Server, token: Option<&str>, write: bool) -> std::io::Result<u16> {
@@ -157,4 +171,110 @@ fn identical_bearers_still_exit_two_even_when_the_previous_deadline_expired() {
     let log = std::fs::read_to_string(dir.path().join("server.log")).unwrap();
     assert!(log.contains("current and previous bearer must be distinct"));
     assert!(!log.contains("new-test-bearer"));
+}
+
+#[test]
+fn listener_policy_checks_effective_bind_before_opening_store() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::create_dir(root.join(".bobbin")).unwrap();
+    let config = root.join(".bobbin/config.toml");
+    for bind in [
+        "0.0.0.0:0",
+        "[::]:0",
+        "192.0.2.1:0",
+        "[2001:db8::1]:0",
+        "localhost:0",
+        "invalid",
+    ] {
+        for token in ["", "auth_token = ''", "auth_token = '   '"] {
+            std::fs::write(&config, format!("[quipu.server]\nbind = '{bind}'\n{token}")).unwrap();
+            let result = Command::new(env!("CARGO_BIN_EXE_quipu-server"))
+                .current_dir(root)
+                .env_clear()
+                .env("HOME", root)
+                .env("QUIPU_AUTH_TOKEN", "client-only")
+                .args(["--check-config", ".bobbin/config.toml"])
+                .output()
+                .unwrap();
+            let log = String::from_utf8(result.stderr).unwrap();
+            assert_eq!(result.status.code(), Some(2), "{log}");
+            assert!(
+                log.contains("auth_token") && log.contains("allow_unauthenticated_non_loopback"),
+                "{log}"
+            );
+            assert!(!root.join("store.db").exists());
+        }
+    }
+    // The CLI can override a safe file. Bound the wait even if startup regresses.
+    for token in ["", "auth_token = ''", "auth_token = '   '"] {
+        std::fs::write(&config, format!("[quipu.server]\n{token}")).unwrap();
+        let mut server = spawn_on(root, "0.0.0.0");
+        let until = Instant::now() + Duration::from_secs(10);
+        let status = loop {
+            if let Some(status) = server.child.try_wait().unwrap() {
+                break status;
+            }
+            assert!(
+                Instant::now() < until,
+                "server did not refuse wildcard bind"
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        let log = std::fs::read_to_string(root.join("server.log")).unwrap();
+        assert_eq!(status.code(), Some(2), "{log}");
+        assert!(
+            log.contains("auth_token") && log.contains("allow_unauthenticated_non_loopback"),
+            "{log}"
+        );
+        assert!(!root.join("store.db").exists());
+    }
+    for bind in ["127.1.2.3:0", "[::1]:0"] {
+        std::fs::write(&config, format!("[quipu.server]\nbind = '{bind}'")).unwrap();
+        assert!(
+            Command::new(env!("CARGO_BIN_EXE_quipu-server"))
+                .args(["--check-config", ".bobbin/config.toml"])
+                .current_dir(root)
+                .status()
+                .unwrap()
+                .success()
+        );
+    }
+}
+
+#[test]
+fn listener_policy_serves_loopback_and_explicit_network_modes() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::create_dir(root.join(".bobbin")).unwrap();
+    for (host, settings, warn) in [
+        ("127.0.0.1", "", false),
+        ("0.0.0.0", "auth_token = 'network-test-token'", false),
+        (
+            "localhost",
+            "allow_unauthenticated_non_loopback = true",
+            true,
+        ),
+    ] {
+        std::fs::write(
+            root.join(".bobbin/config.toml"),
+            format!("[quipu.server]\n{settings}"),
+        )
+        .unwrap();
+        let mut server = spawn_on(root, host);
+        ready(&mut server, root);
+        let log = std::fs::read_to_string(root.join("server.log")).unwrap();
+        assert_eq!(
+            log.contains("warning: allow_unauthenticated_non_loopback"),
+            warn,
+            "{log}"
+        );
+        if settings.starts_with("auth_token") {
+            assert_eq!(request(&server, None, true).unwrap(), 401);
+            assert_eq!(
+                request(&server, Some("network-test-token"), true).unwrap(),
+                200
+            );
+        }
+    }
 }

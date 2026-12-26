@@ -83,6 +83,7 @@ stops being read.
 | `server.enabled` | `false` | Parsed for compatibility. Neither value starts or stops HTTP serving. Launch `quipu-server` for HTTP. [`quipu mcp`](agent-setup.md#local-stdio-mcp) runs the companion over stdio. |
 | `server.bind` | `127.0.0.1:3030` | Server bind address |
 | `server.auth_token` | unset | Bearer token required on write endpoints when set |
+| `server.allow_unauthenticated_non_loopback` | `false` | Permit network listeners without a write token and warn on startup |
 | `server.previous_auth_token` | unset | Previous write bearer accepted temporarily during rotation; requires `server.auth_token` and a positive grace duration |
 | `server.previous_auth_token_expires_at_epoch_secs` | unset | Absolute UTC Unix epoch expiry for the previous bearer; at most 24 hours away when starting; expired previous bearers are ignored |
 | `server.replication_credentials_file` | unset | Version-1 verifier registry for full-store (unscoped) replication identities; see [Replication-only identities](../reference/rest-api.md#replication-only-identities) |
@@ -193,6 +194,26 @@ Undeclared callers share the remaining slots. When full, the server reclaims
 the least recently used undeclared slot idle for at least 30 minutes or counts
 the new caller under `other`. Omitting the key or setting `[]` leaves all 31
 named slots available to undeclared callers.
+
+## Network listeners
+
+By default, only numeric loopback addresses such as `127.0.0.1:3030` and
+`[::1]:3030` can start without a write token. Wildcards (`0.0.0.0` and `::`),
+host names (including `localhost`) and unrecognized addresses require a
+nonblank `auth_token` under `[quipu.server]`. This applies after `--bind`
+overrides the file, including on read-only servers. Client environment variables
+and named credentials do not set the server's write token.
+
+Before upgrading, provision a private token in the server configuration and
+send it as `Authorization: Bearer <token>` on writes. Check the file with
+`quipu-server --check-config .bobbin/config.toml` and check any command-line
+override separately. Reads remain open by default.
+
+For an intentionally open network listener, set
+`allow_unauthenticated_non_loopback = true` under `[quipu.server]`.
+Without a token, the server warns that remote callers may write. This option
+does not disable configured authentication. MCP stdio and the local endpoint
+profile do not use the main HTTP listener.
 
 ## Zero-downtime bearer rotation
 
@@ -811,7 +832,7 @@ CLI flags always take precedence:
 
 ```bash
 quipu read "SELECT ..." --db /tmp/test.db    # Overrides store_path
-quipu-server --bind 0.0.0.0:8080             # Overrides server.bind
+quipu-server --bind 0.0.0.0:8080             # Requires server.auth_token by default
 ```
 
 ## Read-only follower serving
