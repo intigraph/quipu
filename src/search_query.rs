@@ -123,7 +123,7 @@ fn search_query(store: &Store, input: &JsonValue) -> Result<JsonValue> {
     let mut probe = options.clone();
     probe["query"] = text.into();
     crate::moved_graphs::refuse_query_request(store, &probe)?;
-    let mut moved: Vec<String> = Vec::new();
+    let mut omissions = json!({});
     let mut seeds: BTreeMap<String, JsonValue> = BTreeMap::new();
     for retriever in ["keyword", "semantic"] {
         if mode != "hybrid" && mode != retriever {
@@ -148,12 +148,11 @@ fn search_query(store: &Store, input: &JsonValue) -> Result<JsonValue> {
             return Err(invalid("keyword mode does not accept embedding"));
         }
         let result = crate::tool_search(store, &search)?;
-        // Both retrievers resolve the same scope, so one list is the list.
-        if let Some(graphs) = result["search_scope"]["moved_graphs"].as_array() {
-            moved = graphs
-                .iter()
-                .filter_map(|graph| graph.as_str().map(Into::into))
-                .collect();
+        // A keyword retrieval can omit archives even when vectors are available.
+        for key in ["moved_graphs", "frozen_graphs"] {
+            if result["search_scope"][key].is_array() {
+                omissions[key] = result["search_scope"][key].clone();
+            }
         }
         let hits = result["results"]
             .as_array()
@@ -207,7 +206,11 @@ fn search_query(store: &Store, input: &JsonValue) -> Result<JsonValue> {
         "scope_note":"Bounded retrieval seeds, not a complete graph enumeration; query dataset is selected separately.",
         "result":result
     });
-    crate::moved_graphs::note_left_out(&mut response, &moved);
+    if omissions != json!({}) {
+        response["complete"] = json!(false);
+        omissions["complete"] = json!(false);
+        response["search_scope"] = omissions;
+    }
     Ok(response)
 }
 

@@ -299,11 +299,7 @@ impl LeftOut {
         // Archive packs have no lexical index. Remove both the retained
         // registration and the attached id before scheduling shard readers.
         let mut frozen = Vec::new();
-        let mode = input["mode"].as_str().unwrap_or(&config.mode);
-        if ids.iter().any(|id| *id != 0)
-            && (matches!(mode, "keyword" | "hybrid")
-                || (mode == "auto" && input.get("query").is_some()))
-        {
+        if ids.iter().any(|id| *id != 0) {
             for graph in archives(store, None)? {
                 if names(store).contains(&graph) || config.graph_exclusion(&graph).is_some() {
                     continue;
@@ -313,6 +309,12 @@ impl LeftOut {
                 ids.retain(|id| !graph_ids.contains(id));
                 if before == ids.len() {
                     continue;
+                }
+                let mode = crate::mcp::tools::search_fusion::resolved_mode(store, input)?;
+                if mode == "semantic"
+                    || (mode == "hybrid" && input["alpha"].as_f64().unwrap_or(config.alpha) == 1.0)
+                {
+                    return Ok(Self { moved, frozen });
                 }
                 if !selected(&graph) || input["require_complete"] == true || ids.is_empty() {
                     return Err(archived(&graph));

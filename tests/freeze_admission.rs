@@ -87,3 +87,29 @@ fn mcp_and_rest_freeze_admission() {
         .map_err(|e| e.to_string())
     });
 }
+
+#[test]
+fn frozen_local_cli_export_fails_with_thaw_instructions() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("store.db");
+    let db = path.to_str().unwrap();
+    seed(db, None);
+    Store::open(db)
+        .unwrap()
+        .freeze_graph(GRAPH, dir.path().to_str().unwrap(), TS, None)
+        .unwrap();
+    for flags in [vec![], vec!["--read-only"]] {
+        let output = Command::new(env!("CARGO_BIN_EXE_quipu"))
+            .args(["export", "--graph", GRAPH, "--db", db])
+            .args(flags)
+            .output()
+            .unwrap();
+        assert!(!output.status.success());
+        assert!(output.stdout.is_empty());
+        let message = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            message.contains(GRAPH) && message.contains("frozen") && message.contains("thaw"),
+            "{message}"
+        );
+    }
+}

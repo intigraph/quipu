@@ -713,7 +713,7 @@ fn frozen_local_keyword_scope_reports_the_archive_and_keeps_live_hits() {
     seed_window(&mut store);
     crate::rdf::ingest_rdf(
         &mut store,
-        br#"<urn:live> <http://www.w3.org/2000/01/rdf-schema#label> "sentinel" ."#,
+        br#"<urn:live> <http://www.w3.org/2000/01/rdf-schema#label> "sentinel" ."#.as_slice(),
         oxrdfio::RdfFormat::Turtle,
         None,
         TS2,
@@ -736,6 +736,15 @@ fn frozen_local_keyword_scope_reports_the_archive_and_keeps_live_hits() {
         assert_eq!(result["search_scope"]["frozen_graphs"], json!([WINDOW]));
         assert!(result["search_scope"]["moved_graphs"].is_null());
     }
+    let seeded = crate::tool_search_query(
+        &store,
+        &json!({
+            "query":"sentinel", "sparql":"SELECT ?s WHERE { ?s ?p ?o }"
+        }),
+    )
+    .unwrap();
+    assert_eq!(seeded["search_scope"]["frozen_graphs"], json!([WINDOW]));
+    assert_eq!(seeded["complete"], false);
     for (key, value) in [("graph", json!(WINDOW)), ("require_complete", json!(true))] {
         let mut request = input.clone();
         request[key] = value;
