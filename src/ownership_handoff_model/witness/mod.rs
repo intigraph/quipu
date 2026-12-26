@@ -7,6 +7,8 @@ use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, Mutex};
 #[cfg(test)]
 mod conformance;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) mod first_record;
 pub(crate) mod objects;
 mod records;
 #[cfg(all(feature = "ownership-witness-s3", not(target_arch = "wasm32")))]
@@ -55,6 +57,7 @@ pub(crate) trait AuthorityWitness {
 #[derive(Default)]
 struct Memory {
     entries: BTreeMap<Key, Vec<u8>>,
+    probes: BTreeMap<String, Vec<u8>>,
     faults: VecDeque<Fault>,
     read_budget: usize,
 }
@@ -97,6 +100,25 @@ impl Objects for MemoryObjects {
             return Reply::Unknown;
         }
         Reply::Ok(memory.entries.keys().map(|k| objects::name(*k)).collect())
+    }
+    fn probe_get(&self, key: &str) -> Reply<Option<Object>> {
+        let Ok(memory) = self.0.lock() else {
+            return Reply::Unknown;
+        };
+        Reply::Ok(memory.probes.get(key).map(|bytes| Object {
+            version: version(bytes),
+            bytes: bytes.clone(),
+        }))
+    }
+    fn probe_create(&self, key: &str, bytes: &[u8]) -> Reply<Created> {
+        let Ok(mut memory) = self.0.lock() else {
+            return Reply::Unknown;
+        };
+        if memory.probes.contains_key(key) {
+            return Reply::Ok(Created::Exists);
+        }
+        memory.probes.insert(key.into(), bytes.to_vec());
+        Reply::Ok(Created::New)
     }
     fn fault(&self) -> Option<Fault> {
         self.0
@@ -160,6 +182,11 @@ impl<B: Objects> ObjectWitness<B> {
     /// is written; an unreadable or foreign lineage reads as UNKNOWN later.
     pub(crate) fn attach(store_id: String, backend: B) -> Self {
         Self { store_id, backend }
+    }
+    /// The check of a server start: see [`first_record`].
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn keeps_first_record(&self) -> Result<(), first_record::NotKept> {
+        first_record::second_create_is_refused(&self.backend)
     }
     fn call<T>(&self, f: impl FnOnce(&Self) -> Reply<T>) -> Reply<T> {
         let fault = self.backend.fault();

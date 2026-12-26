@@ -358,6 +358,10 @@ pub(crate) fn retire_owner<B: Objects>(req: &RetireRequest<'_, B>) -> Result<Ret
             ));
         }
     }
+    if !matches!(head, WitnessHead::Retired { .. }) {
+        // At least one record follows, and it must be the first of its key.
+        witness.keeps_first_record().map_err(refused)?;
+    }
     if matches!(head, WitnessHead::Active { .. }) {
         match witness.reserve(ATTEMPT, &request) {
             Reply::Ok(()) => {}
