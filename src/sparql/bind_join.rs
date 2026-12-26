@@ -48,7 +48,7 @@ pub(crate) fn seed_safe(pattern: &GraphPattern) -> bool {
 /// The variables `pattern` binds, in the order its evaluation reports them.
 /// Only called on [`seed_safe`] patterns; needed when the `VALUES` table is
 /// empty and nothing is evaluated, so the projection header is unchanged.
-fn seed_safe_vars(pattern: &GraphPattern) -> Vec<String> {
+pub(super) fn seed_safe_vars(pattern: &GraphPattern) -> Vec<String> {
     let mut vars: Vec<String> = Vec::new();
     match pattern {
         GraphPattern::Bgp { patterns } => {

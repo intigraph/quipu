@@ -81,6 +81,11 @@ impl Deadline {
         }
     }
 
+    /// The budget this deadline was created with, in milliseconds.
+    pub(crate) fn budget_millis(&self) -> u64 {
+        self.1
+    }
+
     /// Milliseconds remaining until this deadline, saturating at zero.
     #[must_use]
     pub fn remaining_millis(&self) -> u64 {

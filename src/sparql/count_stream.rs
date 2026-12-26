@@ -208,6 +208,12 @@ pub(super) fn visit(
             })
         }
         GraphPattern::Filter { expr, inner } => {
+            if let Some(starts) = super::filter_in::starts(store, expr, inner, ctx, seed)? {
+                for bound in &starts {
+                    visit(store, pattern, ctx, bound, emit)?;
+                }
+                return Ok(());
+            }
             let compiled = expr::Program::filter(store, expr);
             let matches = |row: &Bindings| match &compiled {
                 Some(program) => Ok(program.matches(row)),

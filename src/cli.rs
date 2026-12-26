@@ -572,7 +572,8 @@ fn query_error_exit_code(error: &quipu::Error) -> i32 {
         quipu::Error::QueryTimeout { .. }
         | quipu::Error::RequestTimeout { .. }
         | quipu::Error::QueryComplexity { .. }
-        | quipu::Error::UnanchoredScan { .. } => 2,
+        | quipu::Error::UnanchoredScan { .. }
+        | quipu::Error::GroupByOverBudget { .. } => 2,
         _ => 1,
     }
 }

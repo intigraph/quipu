@@ -253,6 +253,18 @@ forms and joins retain their existing complexity limits.
 | isIRI | `FILTER(isIRI(?o))` |
 | IN / NOT IN | `FILTER(?name IN ("Alice", "Bob"))` |
 
+`FILTER(?v IN (<a>, <b>))` runs as one bound lookup per IRI, like `VALUES`,
+instead of scanning every row and then filtering. This applies when:
+
+- the `IN` is a top-level `&&` condition and lists at most 128 IRIs, with no
+  literals or expressions;
+- `?v` occurs in the first triple pattern, whose subject is still unbound;
+- the conditions before it cannot fail the query (a `REGEX` can, for example).
+
+The complete `FILTER` still judges every row, so the answer is unchanged. Any
+other `IN`, and every `NOT IN`, keeps the ordinary scan. Row order without an
+`ORDER BY` is unspecified and can differ between the two plans.
+
 Implemented XSD constructors (`string`, `integer`, `decimal`, `float`, `double`,
 `boolean` and `dateTime`) are deterministic casts. A selective leading FILTER
 using one can drive a BGP before the other properties are hydrated, just as an
