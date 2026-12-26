@@ -155,6 +155,12 @@ available. A deleted record makes the head walk stop early. The result is
 lineage's startup until reconciled. A conditional create that loses returns a
 conflict; it never silently overwrites.
 
+Not every object store with this interface does so. Garage 2.2.0 and 2.6.0
+ignore `If-None-Match` on `PUT` and overwrite. Enrollment and every enrolled
+startup therefore
+[ask the real endpoint](../book/src/getting-started/configuration.md#what-the-witness-server-must-do)
+and refuse such a witness.
+
 ### Head walk and its anchor
 
 The walk starts at an **anchor generation chosen by the reader's journal

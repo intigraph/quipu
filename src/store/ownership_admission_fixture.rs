@@ -5,7 +5,7 @@ use std::path::Path;
 use super::Store;
 use super::ownership_admission::{EnrolledStartup, MARKER_SQL, WitnessSource};
 use super::ownership_inventory::{Binding, Database, Entry, Inventory};
-use crate::ownership_handoff_model::witness::{InMemoryWitness, Reply};
+use crate::ownership_handoff_model::witness::{InMemoryWitness, Reply, first_record::NotKept};
 use crate::ownership_handoff_model::{Authority, WitnessHead};
 
 const PROFILE: &str = "private-admission-fixture";
@@ -24,6 +24,9 @@ impl WitnessSource for Source {
             return Reply::Unknown;
         }
         self.0.head_evidence(store_id, anchor)
+    }
+    fn keeps_first_record(&self) -> std::result::Result<(), NotKept> {
+        self.0.keeps_first_record()
     }
 }
 

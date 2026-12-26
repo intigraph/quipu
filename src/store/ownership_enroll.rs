@@ -40,7 +40,9 @@ use super::ownership_journal::{self, JournalState};
 use crate::error::{Error, Result};
 use crate::ownership_handoff_model::witness::objects::{Created, Objects};
 use crate::ownership_handoff_model::witness::{
-    LINEAGE_LIST_LIMIT, ObjectWitness, Reply, genesis_record,
+    LINEAGE_LIST_LIMIT, ObjectWitness, Reply,
+    first_record::{self, NotKept},
+    genesis_record,
 };
 use crate::ownership_handoff_model::{Authority, AuthorityUnit, Journal, Placement, WitnessHead};
 
@@ -131,11 +133,11 @@ pub(crate) fn plan_enrollment<B: Objects>(req: &EnrollRequest<'_, B>) -> Result<
 }
 
 /// Perform (or resume) enrollment and prove it through S1 admission.
-pub(crate) fn enroll_owner<B: Objects>(req: &EnrollRequest<'_, B>) -> Result<EnrollReceipt> {
+pub(crate) fn enroll_owner<B: Objects + Sync>(req: &EnrollRequest<'_, B>) -> Result<EnrollReceipt> {
     run(req, &Hooks::default())
 }
 
-pub(super) fn run<B: Objects>(
+pub(super) fn run<B: Objects + Sync>(
     req: &EnrollRequest<'_, B>,
     hooks: &Hooks<'_>,
 ) -> Result<EnrollReceipt> {
@@ -145,6 +147,9 @@ pub(super) fn run<B: Objects>(
     };
     // 1. Preflight.
     let p = prepare(req)?;
+    // Ask the real witness for the one property that everything below needs,
+    // before anything is written here or a lineage record there.
+    first_record::before_enrollment(req.witness.objects).map_err(refused)?;
     // 2. Intent before any remote write.
     if !p.plan.resume {
         publish_new(&p.plan.intent, &p.intent_bytes, "intent")?;
@@ -423,6 +428,9 @@ impl<B: Objects> WitnessSource for VerifySource<'_, B> {
             return Reply::Unknown;
         }
         self.witness.head_evidence(store_id, anchor)
+    }
+    fn keeps_first_record(&self) -> std::result::Result<(), NotKept> {
+        self.witness.keeps_first_record()
     }
 }
 

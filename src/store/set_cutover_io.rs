@@ -3,7 +3,7 @@ use super::*;
 use crate::config::IngestPilotConfig;
 use crate::ownership_handoff_model::WitnessHead;
 use crate::ownership_handoff_model::witness::s3::S3Objects;
-use crate::ownership_handoff_model::witness::{ObjectWitness, Reply};
+use crate::ownership_handoff_model::witness::{ObjectWitness, Reply, first_record::NotKept};
 use crate::store::ownership_admission::{EnrolledStartup, WitnessSource};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
@@ -48,6 +48,9 @@ impl WitnessSource for Source {
             }
         }
         evidence
+    }
+    fn keeps_first_record(&self) -> std::result::Result<(), NotKept> {
+        self.witness.keeps_first_record()
     }
 }
 
