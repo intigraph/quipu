@@ -393,3 +393,6 @@ mod late_terms;
 
 #[path = "attach_scope_tests/expression_exists.rs"]
 mod expression_exists;
+
+#[path = "attach_scope_tests/iri_filters.rs"]
+mod iri_filters;
