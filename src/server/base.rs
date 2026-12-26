@@ -717,7 +717,7 @@ pub(crate) async fn workflow_capabilities(
 /// Read-only server status routes, kept with their handlers.
 pub(crate) fn status_routes() -> axum::Router<SharedStore> {
     axum::Router::new()
-        .route("/health", axum::routing::get(super::health::check))
+        .route("/health", axum::routing::get(super::health::health_check))
         .route("/version", axum::routing::get(version))
         .route("/stats", axum::routing::get(stats))
         .route(

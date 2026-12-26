@@ -13,7 +13,7 @@ pub(crate) fn report_startup(handle: &StoreHandle) {
     }
 }
 
-pub(crate) async fn check(State(store): State<SharedStore>) -> impl IntoResponse {
+pub(crate) async fn health_check(State(store): State<SharedStore>) -> impl IntoResponse {
     if store.ownership_read_only {
         return axum::Json(
             json!({"status":"ok", "read_only":true, "reason":"store_ownership_unverified"}),
@@ -38,7 +38,7 @@ mod tests {
         for (path, unbound) in [(owner, false), (copy, true)] {
             let store = quipu::Store::open(path.to_str().unwrap()).unwrap();
             let state = StoreHandle::writer_only(store).into_shared();
-            let response = check(State(state)).await.into_response();
+            let response = health_check(State(state)).await.into_response();
             assert_eq!(response.status(), 200);
             let body = axum::body::to_bytes(response.into_body(), 1024)
                 .await
