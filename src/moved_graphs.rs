@@ -1,0 +1,252 @@
+//! Graphs that moved to their own file, as the central store's searches see them.
+//!
+//! After a move the central file keeps a frozen copy of each graph. A search
+//! that reads the copy answers "nothing found" for everything written since.
+//! The server therefore lists the moved graphs in
+//! [`SearchConfig::moved_graphs`](crate::config::SearchConfig). Search leaves
+//! them out, names them in `search_scope`, and refuses a request that asks for
+//! one. An empty list is every store without graph sets: each function here
+//! then returns before it reads anything.
+use rusqlite::params;
+use serde_json::{Value as JsonValue, json};
+
+use crate::{Error, Result, Store, Value};
+
+const NAMED: &str = "this endpoint does not read a moved graph";
+const COMPLETE: &str = "require_complete cannot be met";
+const VARIABLE: &str = "GRAPH ?g would omit a moved graph; name its graphs with FROM NAMED";
+const EMPTY: &str = "every graph in the search scope has moved";
+
+fn names(store: &Store) -> &[String] {
+    &store.search_config().moved_graphs
+}
+
+fn refusal(graph: &str, reason: &'static str) -> Error {
+    Error::GraphMoved {
+        graph: graph.to_owned(),
+        reason,
+    }
+}
+
+/// Refuse a request that names `graph` when that graph has moved.
+pub(crate) fn refuse_named(store: &Store, graph: &str) -> Result<()> {
+    if names(store).iter().any(|moved| moved == graph) {
+        return Err(refusal(graph, NAMED));
+    }
+    Ok(())
+}
+
+/// An optional graph selector, refused when it names a moved graph.
+pub(crate) fn unmoved<'a>(store: &Store, graph: Option<&'a str>) -> Result<Option<&'a str>> {
+    if let Some(graph) = graph {
+        refuse_named(store, graph)?;
+    }
+    Ok(graph)
+}
+
+/// Refuse to hand out a frozen copy as the present state of `graphs`. A read
+/// pinned to an earlier transaction is still answered from this file's history.
+pub(crate) fn refuse_head(store: &Store, tx: Option<i64>, graphs: &[String]) -> Result<()> {
+    if tx.is_some() {
+        return Ok(());
+    }
+    graphs
+        .iter()
+        .try_for_each(|graph| refuse_named(store, graph))
+}
+
+/// [`refuse_named`], also looking through a registered dataset's members.
+fn refuse_named_or_dataset(store: &Store, name: &str) -> Result<()> {
+    refuse_named(store, name)?;
+    if store.is_dataset(name)? {
+        for member in store.dataset_members(name)? {
+            refuse_named(store, &member.graph_iri)?;
+        }
+    }
+    Ok(())
+}
+
+/// Refuse a query text that this store would answer from a frozen copy.
+pub(crate) fn refuse_query(store: &Store, text: &str) -> Result<()> {
+    let Some(first) = names(store).first() else {
+        return Ok(());
+    };
+    // A text that does not parse is the evaluator's error to report.
+    let Ok(query) = crate::sparql_structure::parse_query(crate::sparql::sparql_parser(), text)?
+    else {
+        return Ok(());
+    };
+    let selected = crate::sparql::dataset_plan::selection(&query);
+    if selected.unbounded {
+        return Err(refusal(first, VARIABLE));
+    }
+    selected
+        .graphs
+        .iter()
+        .try_for_each(|name| refuse_named_or_dataset(store, name))
+}
+
+/// Refuse a [`crate::tool_query`] request that would read a frozen copy.
+pub(crate) fn refuse_query_request(store: &Store, request: &JsonValue) -> Result<()> {
+    let moved = names(store);
+    if moved.is_empty() {
+        return Ok(());
+    }
+    if let Some(name) = request["graph"].as_str() {
+        refuse_named_or_dataset(store, name)?;
+    }
+    let kinds: Vec<String> = request["include_kinds"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|kind| kind.as_str().map(Into::into))
+        .collect();
+    for graph in store.graphs_of_kinds(&kinds)? {
+        refuse_named(store, &store.graph_display_name(graph))?;
+    }
+    refuse_query(store, request["query"].as_str().unwrap_or_default())
+}
+
+/// Refuse a composed overlay when it, or the parent it reads, has moved.
+pub(crate) fn refuse_overlay(store: &Store, overlay: i64) -> Result<()> {
+    if names(store).is_empty() {
+        return Ok(());
+    }
+    refuse_named(store, &store.graph_display_name(overlay))?;
+    let parent = store.overlay_parent(overlay)?;
+    refuse_named(store, &store.graph_display_name(parent))
+}
+
+/// Refuse `require_complete` on an endpoint that ranges over every graph.
+pub(crate) fn refuse_require_complete(store: &Store, input: &JsonValue) -> Result<()> {
+    match names(store).first() {
+        Some(graph) if input["require_complete"] == true => Err(refusal(graph, COMPLETE)),
+        _ => Ok(()),
+    }
+}
+
+/// Say that `moved` was not searched. Adds nothing when nothing moved.
+pub(crate) fn note_left_out(response: &mut JsonValue, moved: &[String]) {
+    if moved.is_empty() {
+        return;
+    }
+    response["complete"] = json!(false);
+    response["search_scope"]["complete"] = json!(false);
+    response["search_scope"]["moved_graphs"] = json!(moved);
+}
+
+/// [`note_left_out`] for an endpoint that ranges over every graph.
+pub(crate) fn note_all(store: &Store, response: &mut JsonValue) {
+    note_left_out(response, names(store));
+}
+
+/// The frozen copies in this file, for one request.
+pub(crate) struct Frozen {
+    ids: Vec<i64>,
+    list: String,
+}
+
+impl Frozen {
+    /// `None` when no graph has moved.
+    pub(crate) fn of(store: &Store) -> Result<Option<Self>> {
+        if names(store).is_empty() {
+            return Ok(None);
+        }
+        let mut ids = Vec::new();
+        for graph in names(store) {
+            ids.extend(store.lookup_all(graph)?);
+        }
+        let list = ids.iter().map(i64::to_string).collect::<Vec<_>>().join(",");
+        Ok(Some(Self { ids, list }))
+    }
+
+    pub(crate) fn contains(&self, graph: i64) -> bool {
+        self.ids.contains(&graph)
+    }
+
+    /// Whether everything this store can still say about `entity` is in a
+    /// frozen copy. An entity with a visible fact in any other graph stays, as
+    /// does one that never had a fact in a moved graph.
+    pub(crate) fn holds_only(&self, store: &Store, entity: i64, at: Option<&str>) -> Result<bool> {
+        let (facts, moved) = (store.facts_source(), &self.list);
+        let visible = if at.is_some() {
+            "valid_from<=?2 AND (valid_to IS NULL OR valid_to>?2)"
+        } else {
+            "valid_to IS NULL AND ?2 IS NULL"
+        };
+        let mut stmt = store.conn.prepare_cached(&format!(
+            "SELECT EXISTS(SELECT 1 FROM {facts} WHERE e=?1 AND g IN ({moved}) AND op=1) \
+             AND NOT EXISTS(SELECT 1 FROM {facts} \
+                            WHERE e=?1 AND g NOT IN ({moved}) AND op=1 AND {visible})"
+        ))?;
+        Ok(stmt.query_row(params![entity, at], |row| row.get(0))?)
+    }
+
+    /// Whether `entity` still has the lowercased label `lower` in a graph that
+    /// did not move.
+    pub(crate) fn has_other_label(&self, store: &Store, entity: i64, lower: &str) -> Result<bool> {
+        let labels = store.lookup_all(&format!("{}label", crate::namespace::RDFS))?;
+        let mut stmt = store.conn.prepare_cached(&format!(
+            "SELECT v FROM {} WHERE e=?1 AND g NOT IN ({}) AND op=1 AND valid_to IS NULL \
+             AND a IN (SELECT value FROM json_each(?2))",
+            store.facts_source(),
+            self.list,
+        ))?;
+        let mut rows = stmt.query(params![entity, json!(labels).to_string()])?;
+        while let Some(row) = rows.next()? {
+            if let Ok(Value::Str(label)) = Value::from_bytes(&row.get::<_, Vec<u8>>(0)?)
+                && label.to_lowercase() == lower
+            {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+}
+
+/// The part of a graph selection that has moved.
+#[derive(Default)]
+pub(crate) struct LeftOut(pub(crate) Vec<String>);
+
+impl LeftOut {
+    /// Take the moved graphs out of `ids`. `selected` says whether an omitted
+    /// scope would have searched a named graph; explicit names were refused
+    /// before this.
+    pub(crate) fn take(
+        store: &Store,
+        input: &JsonValue,
+        ids: &mut Vec<i64>,
+        selected: impl Fn(&str) -> bool,
+    ) -> Result<Self> {
+        let Some(frozen) = Frozen::of(store)? else {
+            return Ok(Self::default());
+        };
+        ids.retain(|id| !frozen.contains(*id));
+        let config = store.search_config();
+        let mut moved = Vec::new();
+        for graph in names(store).iter().filter(|graph| selected(graph)) {
+            if config.graph_exclusion(graph).is_none() {
+                moved.push(graph.clone());
+            }
+        }
+        if let Some(graph) = moved.first() {
+            if input["require_complete"] == true {
+                return Err(refusal(graph, COMPLETE));
+            }
+            if ids.is_empty() {
+                return Err(refusal(graph, EMPTY));
+            }
+        }
+        Ok(Self(moved))
+    }
+}
+
+impl Store {
+    /// List the graphs this store holds only as a frozen copy, because their
+    /// own file now owns them. Its searches leave them out and say so. The
+    /// server sets this from the graph-set catalog at startup; an empty list
+    /// is the ordinary store.
+    pub fn set_moved_graphs(&mut self, graphs: Vec<String>) {
+        self.search_config_mut().moved_graphs = graphs.into();
+    }
+}

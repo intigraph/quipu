@@ -613,6 +613,13 @@ impl AppError {
             )
                 .into_response();
         }
+        if let quipu::Error::GraphMoved { graph, reason } = &self.0 {
+            let body = json!({
+                "error": self.0.to_string(), "code": "graph_moved",
+                "graph": graph, "reason": reason,
+            });
+            return (status, axum::Json(body)).into_response();
+        }
         // Name the refused focuses (aegis-2i6): a bare count sent producers'
         // operators to a custom build to learn which node failed.
         if let quipu::Error::ValidationFailed { messages, .. } = &self.0 {

@@ -22,6 +22,7 @@ impl Reason {
                 "graph_not_registered"
             }
             quipu::Error::InvalidValue(_) => "invalid_value",
+            quipu::Error::GraphMoved { .. } => "graph_moved",
             quipu::Error::Serialization(_) => "serialization_failed",
             quipu::Error::ConditionalWriteConflict => "revision_conflict",
             quipu::Error::QueryTimeout { .. } => "query_timeout",

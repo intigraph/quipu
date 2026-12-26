@@ -81,6 +81,7 @@ pub fn tool_unified_search(store: &Store, input: &serde_json::Value) -> Result<s
         ppr_rerank,
     };
 
+    crate::moved_graphs::refuse_require_complete(store, input)?;
     let pipeline = ContextPipeline::new(store, config);
 
     // If embedding provided, use hybrid search (text + vector).
@@ -139,7 +140,7 @@ pub fn tool_unified_search(store: &Store, input: &serde_json::Value) -> Result<s
         })
         .collect();
 
-    Ok(serde_json::json!({
+    let mut response = serde_json::json!({
         "results": results,
         "count": results.len(),
         "summary": {
@@ -156,5 +157,10 @@ pub fn tool_unified_search(store: &Store, input: &serde_json::Value) -> Result<s
             // so, and the caller cannot see our logs.
             "truncated": ctx.summary.truncated
         }
-    }))
+    });
+    // Only the semantic half ranges over named graphs; text search reads ROOT.
+    if embedding.is_some() {
+        crate::moved_graphs::note_all(store, &mut response);
+    }
+    Ok(response)
 }

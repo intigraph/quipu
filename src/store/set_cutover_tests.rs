@@ -10,6 +10,8 @@ const LATER: &str = "2026-11-02T00:00:00Z";
 
 #[path = "set_cutover_auth_tests.rs"]
 mod auth;
+#[path = "set_cutover_search_tests.rs"]
+mod search;
 #[path = "set_cutover_timing_tests.rs"]
 mod timing;
 
