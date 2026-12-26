@@ -33,6 +33,9 @@ pub(crate) fn load_config(args: &[String]) -> quipu::QuipuConfig {
         })
         .with_db_override(flag("--db"))
         .with_bind_override(flag("--bind"));
+    if !args.iter().any(|arg| arg == "--mcp-stdio") {
+        check_config::validate_listener(&config.server);
+    }
     if args.iter().any(|arg| arg == "--read-only") {
         let primary_url = flag("--primary-url")
             .map(str::to_owned)

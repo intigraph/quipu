@@ -170,6 +170,7 @@
           "properties": {
             "operation": {
               "enum": [
+                "network-listener-auth/v1",
                 "replication-upgrade-order/v1",
                 "enforced-snapshot-restore-refusal/v1"
               ]
@@ -207,6 +208,7 @@
         "operation": {
           "enum": [
             "managed-reader-first-writer-upgrade/v1",
+            "configure-listener-auth/v1",
             "managed-source-first-relay-upgrade/v1",
             "explicit-independent-recovery/v1"
           ]
