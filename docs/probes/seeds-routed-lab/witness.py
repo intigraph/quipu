@@ -39,6 +39,7 @@ def signed(request, body):
 class Witness:
     def __init__(self, directory):
         self.objects = {}
+        self.overwrites = False
         self.interrupt_put = None
         self.lock = threading.Lock()
         cert, key, der = [directory / name for name in ("cert.pem", "key.pem", "cert.der")]
@@ -74,7 +75,7 @@ class Witness:
                     if self.command == "PUT":
                         if self.headers.get("If-None-Match") != "*":
                             return self.respond(400)
-                        if url.path in fixture.objects:
+                        if url.path in fixture.objects and not fixture.overwrites:
                             return self.respond(412)
                         version = len(fixture.objects) + 1
                         fixture.objects[url.path] = (body, version)

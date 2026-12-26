@@ -46,8 +46,12 @@ impl std::fmt::Display for NotKept {
 
 const ACCEPTED: NotKept = NotKept::Broken("it accepted a second create of the same key");
 const CHANGED: NotKept = NotKept::Broken("the first bytes are no longer there");
-const NO_READ: NotKept = NotKept::Unknown("the probe key could not be read");
-const NO_CREATE: NotKept = NotKept::Unknown("a probe create got no clear answer");
+const NO_READ: NotKept = NotKept::Unknown(
+    "the probe key could not be read; check read (s3:GetObject) and conditional create (s3:PutObject) permissions on <prefix>-probe/",
+);
+const NO_CREATE: NotKept = NotKept::Unknown(
+    "a probe create got no clear answer; check conditional create (s3:PutObject) permission on <prefix>-probe/",
+);
 
 /// A body that no other probe has: a loser must be told from the winner.
 fn body() -> Result<Vec<u8>, NotKept> {

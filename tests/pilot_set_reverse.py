@@ -193,6 +193,15 @@ def run(stack, graphs):
         reader.execute("select count(*) from facts").fetchone()
         cli(*activate, "--execute", error="in use")
     assert not successor.exists()
+    # Only the retired source witness loses conditional-create enforcement.
+    witnesses[1].overwrites = True
+    cli(*activate, "--execute", error="witness does not keep the first record")
+    witnesses[1].overwrites = False
+    assert not successor.exists()
+    assert snapshot()[0] == before[0] and witnesses[0].objects == before[1][0]
+    assert {k: v for k, v in witnesses[1].objects.items() if "-probe/" not in k} == {
+        k: v for k, v in remote.items() if "-probe/" not in k
+    }
     # Lose the response after the conditional create. A contender must
     # refuse while the first process holds the lock. Recovery uses PENDING.
     received, release = Event(), Event()
