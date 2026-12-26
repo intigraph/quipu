@@ -177,7 +177,7 @@ impl Access {
         match &self.0 {
             None => session.include_shapes(),
             Some(b) => {
-                session.include_scoped_shapes(&b.caller.profile.shape_scopes, &b.graphs, &b.named)
+                session.include_scoped_shapes(&b.caller.profile.shape_scopes, &b.graphs, &b.named);
             }
         }
     }
