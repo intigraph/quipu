@@ -12,8 +12,11 @@
 //!
 //! Seeding is substitution, and substitution only equals join semantics for
 //! operands that cannot observe a variable before it is joined: BGPs, `GRAPH`
-//! around them, and joins of those. The subject bind join also admits a
-//! `UNION` of them and `BIND(<constant> AS ?v)`, which reads no binding. `OPTIONAL` with a filter, `MINUS`, `FILTER`,
+//! around them, and joins of those. A join distributes over `UNION`, so a
+//! `UNION` of them is as safe, but one branch the row does not narrow would be
+//! scanned once per row: `UNION` is admitted only where every branch is a
+//! subject lookup ([`subject_bind_vars`]), together with
+//! `BIND(<constant> AS ?v)`, which reads no binding. `OPTIONAL` with a filter, `MINUS`, `FILTER`,
 //! subqueries and paths can — a filter that sees `?x` bound by substitution
 //! answers differently from one evaluated bottom-up — so they keep the hash join.
 
@@ -96,8 +99,9 @@ fn as_values(pattern: &GraphPattern) -> Option<ValuesTable<'_>> {
 }
 
 /// Evaluate `left JOIN right` as a bind join when one side is a small `VALUES`
-/// table and the other is [`seed_safe`]. `None` means "not applicable": the
-/// caller keeps its hash join, so this can only ever narrow evaluation.
+/// table and the other is [`seed_safe`], or is a `UNION` the table turns into
+/// subject lookups. `None` means "not applicable": the caller keeps its hash
+/// join, so this can only ever narrow evaluation.
 pub(crate) fn try_values_bind_join(
     store: &Store,
     left: &GraphPattern,
@@ -106,8 +110,8 @@ pub(crate) fn try_values_bind_join(
     seed: &Bindings,
 ) -> Result<Option<(Vec<Bindings>, Vec<String>)>> {
     let (values_left, (variables, bindings), other) = match (as_values(left), as_values(right)) {
-        (Some(v), None) if seed_safe(right) => (true, v, right),
-        (None, Some(v)) if seed_safe(left) => (false, v, left),
+        (Some(v), None) => (true, v, right),
+        (None, Some(v)) => (false, v, left),
         _ => return Ok(None),
     };
     if bindings.len() > BIND_JOIN_MAX_ROWS {
@@ -115,6 +119,14 @@ pub(crate) fn try_values_bind_join(
     }
 
     let (value_rows, value_vars) = eval_values(store, variables, bindings, seed)?;
+    let mut other_vars = None;
+    if !seed_safe(other) {
+        let max = SUBJECT_BIND_MAX_ROWS;
+        other_vars = subject_bind_vars(store, other, ctx, seed, &value_rows, &value_vars, max)?;
+        if other_vars.is_none() {
+            return Ok(None);
+        }
+    }
     // Join operands never carry a pushed-down row cap (limit_pushdown_safe
     // rejects joins), but a per-row cap would be wrong here, so clear it.
     let row_ctx = TemporalContext {
@@ -122,7 +134,6 @@ pub(crate) fn try_values_bind_join(
         ..ctx.clone()
     };
     let mut rows = Vec::new();
-    let mut other_vars = None;
     for (i, row) in value_rows.iter().enumerate() {
         check_eval_budget(ctx, i, rows.len())?;
         // The seed already carries the VALUES row, so every result row is the
@@ -150,13 +161,16 @@ pub(crate) fn try_values_bind_join(
 /// unrelated right relation. This is a finite work bound, not a result limit.
 pub(crate) const SUBJECT_BIND_MAX_ROWS: usize = 16_384;
 
-// These wrappers cannot observe substitution; variable GRAPH and expressions
-// deliberately decline. Keep this separate from the broader VALUES planner.
+// These wrappers cannot observe substitution; other expressions deliberately
+// decline. `graph_vars` counts the variable GRAPHs: each is one lookup per
+// named graph, which the caller bounds. One inside another would square that,
+// so it declines. Keep this separate from the broader VALUES planner.
 fn subject_lookup_patterns<'a>(
     pattern: &'a GraphPattern,
     triples: &mut Vec<&'a TriplePattern>,
     variables: &mut Vec<String>,
     constants: &mut Vec<&'a Variable>,
+    graph_vars: &mut usize,
 ) -> bool {
     match pattern {
         GraphPattern::Bgp { patterns } => {
@@ -171,10 +185,23 @@ fn subject_lookup_patterns<'a>(
         GraphPattern::Graph {
             name: NamedNodePattern::NamedNode(_),
             inner,
-        } => subject_lookup_patterns(inner, triples, variables, constants),
+        } => subject_lookup_patterns(inner, triples, variables, constants, graph_vars),
+        // The GRAPH arm ranges only the graph a seeded ?g names, and drops the
+        // row when it names none, exactly as joining on ?g afterwards does.
+        GraphPattern::Graph {
+            name: NamedNodePattern::Variable(graph),
+            inner,
+        } => {
+            let outside = *graph_vars;
+            let ok = subject_lookup_patterns(inner, triples, variables, constants, graph_vars)
+                && *graph_vars == outside;
+            push_unique(variables, graph.as_str().to_string());
+            *graph_vars += 1;
+            ok
+        }
         GraphPattern::Union { left, right } => {
-            subject_lookup_patterns(left, triples, variables, constants)
-                && subject_lookup_patterns(right, triples, variables, constants)
+            subject_lookup_patterns(left, triples, variables, constants, graph_vars)
+                && subject_lookup_patterns(right, triples, variables, constants, graph_vars)
         }
         // `{ ?item q:blockedOn ?t . BIND("blocks" AS ?relation) }` (aegis-xacr):
         // a constant reads no binding, so seeding cannot change its value.
@@ -185,7 +212,7 @@ fn subject_lookup_patterns<'a>(
             variable,
             expression: Expression::Literal(_) | Expression::NamedNode(_),
         } => {
-            let ok = subject_lookup_patterns(inner, triples, variables, constants);
+            let ok = subject_lookup_patterns(inner, triples, variables, constants, graph_vars);
             push_unique(variables, variable.as_str().to_string());
             constants.push(variable);
             ok
@@ -194,12 +221,13 @@ fn subject_lookup_patterns<'a>(
     }
 }
 
-/// Bind a plain BGP or constant GRAPH/UNION thereof to a left relation. Every right
+/// Bind a plain BGP or GRAPH/UNION thereof to a left relation. Every right
 /// subject must be constant or bound in every input row, and at least one must
 /// be newly supplied by the left operand. A row that binds one to a literal or
 /// an unknown IRI is a probe that ends at once (`binds_no_node`); declining for
 /// it evaluated the right side unbound, a scan of the whole graph. FILTER, OPTIONAL, MINUS,
-/// paths, variable GRAPH and subqueries keep bottom-up evaluation.
+/// paths and subqueries keep bottom-up evaluation, as does a variable GRAPH
+/// over more named graphs than the row bound leaves lookups for.
 ///
 /// Only expression-free BGP substitution is used: no expression gains visibility of bindings
 /// that it would not have in the ordinary join. The one expression admitted is
@@ -214,6 +242,7 @@ pub(crate) fn try_subject_bind_join(
     left_vars: &[String],
 ) -> Result<Option<(Vec<Bindings>, Vec<String>)>> {
     let Some(vars) = subject_bind_vars(
+        store,
         right,
         ctx,
         seed,
@@ -268,7 +297,15 @@ pub(crate) fn try_subject_bind_left_join(
     left_rows: &[Bindings],
     left_vars: &[String],
 ) -> Result<Option<(Vec<Bindings>, Vec<String>)>> {
-    let Some(vars) = subject_bind_vars(right, ctx, seed, left_rows, left_vars, LEFT_BIND_MAX_ROWS)?
+    let Some(vars) = subject_bind_vars(
+        store,
+        right,
+        ctx,
+        seed,
+        left_rows,
+        left_vars,
+        LEFT_BIND_MAX_ROWS,
+    )?
     else {
         return Ok(None);
     };
@@ -300,12 +337,15 @@ pub(crate) fn try_subject_bind_left_join(
     Ok(Some((rows, all)))
 }
 
-// Exclude root subclass expansion and multi-pattern BGP reordering.
-// The caller has already checked the graph names and constant extensions.
+// Exclude root subclass expansion, multi-pattern BGP reordering and variable
+// graphs. The caller has already checked the constant extensions.
 fn named_edges(pattern: &GraphPattern, named: bool) -> bool {
     match pattern {
         GraphPattern::Bgp { patterns } => named && patterns.len() == 1,
-        GraphPattern::Graph { inner, .. } => named_edges(inner, true),
+        GraphPattern::Graph {
+            name: NamedNodePattern::NamedNode(_),
+            inner,
+        } => named_edges(inner, true),
         GraphPattern::Union { left, right } => {
             named_edges(left, named) && named_edges(right, named)
         }
@@ -314,10 +354,11 @@ fn named_edges(pattern: &GraphPattern, named: bool) -> bool {
     }
 }
 
-/// The subject bind guard shared by Join and OPTIONAL: the right side's
-/// variables when it may be probed per left row, else `None`. An empty left
+/// The subject bind guard shared by `VALUES`, Join and OPTIONAL: the right
+/// side's variables when it may be probed per left row, else `None`. An empty left
 /// relation passes (the caller answers it without probing).
 fn subject_bind_vars(
+    store: &Store,
     right: &GraphPattern,
     ctx: &TemporalContext,
     seed: &Bindings,
@@ -328,7 +369,14 @@ fn subject_bind_vars(
     let mut patterns = Vec::new();
     let mut vars = Vec::new();
     let mut constants = Vec::new();
-    if !subject_lookup_patterns(right, &mut patterns, &mut vars, &mut constants) {
+    let mut graph_vars = 0;
+    if !subject_lookup_patterns(
+        right,
+        &mut patterns,
+        &mut vars,
+        &mut constants,
+        &mut graph_vars,
+    ) {
         return Ok(None);
     }
     if left_rows.len() > max_rows {
@@ -398,6 +446,14 @@ fn subject_bind_vars(
     }
     if !newly_bound_subject {
         return Ok(None);
+    }
+    if graph_vars > 0 {
+        let graphs = super::pattern::graph_var::candidates(store, ctx)?.len();
+        let lookups = left_rows.len().saturating_mul(graph_vars * graphs);
+        if lookups > max_rows {
+            super::profile::choice("subject_bind_graph_limit", lookups, None);
+            return Ok(None);
+        }
     }
     Ok(Some(vars))
 }

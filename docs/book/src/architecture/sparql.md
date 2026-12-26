@@ -159,7 +159,7 @@ and `ex:` stands for `http://example.org/`.
 | GROUP BY | Supported | `GROUP BY ?type` |
 | HAVING | Supported | `HAVING(COUNT(?s) > 2)` |
 | EXTEND (BIND) | Supported | Computed variables |
-| VALUES | Supported | `VALUES ?x { "a" "b" }`, multi-column, `UNDEF` (`src/sparql/values.rs`). Up to 1024 listed subjects are looked up one by one; an IRI the store does not know, or a literal, matches nothing without a scan |
+| VALUES | Supported | `VALUES ?x { "a" "b" }`, multi-column, `UNDEF` (`src/sparql/values.rs`). Up to 1024 listed subjects are looked up one by one; an IRI the store does not know, or a literal, matches nothing without a scan. This includes a `UNION` beside the list, with `GRAPH <iri>` or `GRAPH ?g` in its branches, when each pattern in each branch has a listed or constant subject; a branch with `FILTER`, `OPTIONAL`, `MINUS` or a path keeps the scan |
 | Property paths | Supported | Reverse `^`, Sequence `/`, Alternative `\|`, `*`, `+` (`src/sparql/property_path.rs`) |
 
 ### Correlated existence checks
