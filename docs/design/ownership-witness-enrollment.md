@@ -161,6 +161,11 @@ startup therefore
 [ask the real endpoint](../book/src/getting-started/configuration.md#what-the-witness-server-must-do)
 and refuse such a witness.
 
+For a board graph, also follow the [replacement service's enrollment
+checks](ownership-witness-service.md#before-enrolling-a-board-graph).
+The conditional create probe alone cannot establish that the witness enforces
+[recovery expiry](enrolled-store-recovery.md#expiry) when it stores a decision.
+
 ### Head walk and its anchor
 
 The walk starts at an **anchor generation chosen by the reader's journal

@@ -1,10 +1,10 @@
 # A small witness service
 
-Status: proposed design; nothing here is built. It serves the
+Status: the replacement has been selected. The service is still a design. It serves the
 [witness of an enrolled store](ownership-witness-enrollment.md) and the
 [recovery on another host](enrolled-store-recovery.md).
 
-## Recommendation
+## Decision
 
 Build `quipu-witness`: a separate program in this repository, behind its own feature, with
 one SQLite file. It keeps the first record of a key, enforces the expiry of a recovery
@@ -13,6 +13,23 @@ decision, and refuses to serve when it may have lost a record.
 The witness must keep the first record for each key and check an expiry in the same step. A
 common S3 server does not have to do the first (Garage 2.2.0 and 2.6.0 overwrite) and has no
 way to do the second. The server and the default build do not grow.
+
+### Before enrolling a board graph
+
+Keep the [endpoint check](../book/src/getting-started/configuration.md#what-the-witness-server-must-do)
+when switching to this service. It can detect an overwrite. Passing it says nothing
+about a decision that expires while the request is in flight.
+
+Board enrollment waits for **all four [steps](#steps)**. Test the deployed server
+software on an isolated fixture over HTTP. Race two different bodies for one key,
+restart after the success reply and read back the winner's exact bytes. Then pause
+a valid `Recover` inside the transaction until expiry. It must leave the key free
+for `Abandon`. A retry of a decision recorded in time must still return 412.
+
+Before enrollment, verify that neither ownership host shares power, storage,
+network or a machine with the witness. Check the pinned identity, separate host
+keys, daily backup and alert after five minutes without contact. If any of this
+is unknown, leave the board unenrolled.
 
 ## What it speaks
 
