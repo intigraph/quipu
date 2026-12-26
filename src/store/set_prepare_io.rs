@@ -6,6 +6,17 @@ use std::collections::BTreeMap;
 
 impl Store {
     pub(in crate::store) fn read_prepare(&self) -> Result<Option<Plan>> {
+        let Some(document) = self.prepare_document()? else {
+            return Ok(None);
+        };
+        let plan = self.decode_prepare(&document)?;
+        plan.verify()?;
+        self.prepare_pin_unchanged(&plan.status)?;
+        Ok(Some(plan))
+    }
+
+    /// The journal row: a whole legacy document or the manifest of its pages.
+    pub(super) fn prepare_document(&self) -> Result<Option<String>> {
         let exists: bool = self.conn.query_row(
             "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name=?1 COLLATE NOCASE)",
             [TABLE],
@@ -22,19 +33,21 @@ impl Store {
         if size > MAX_BYTES as i64 {
             return Err(refused("journal exceeds byte bound"));
         }
-        let document: String = self.conn.query_row(
+        let document = self.conn.query_row(
             "SELECT document FROM graph_set_prepare WHERE id=1",
             [],
             |r| r.get(0),
         )?;
-        let plan = self.decode_prepare(&document)?;
-        plan.verify()?;
-        if FilePin::read(self)? != plan.status.destination {
+        Ok(Some(document))
+    }
+
+    pub(super) fn prepare_pin_unchanged(&self, status: &Status) -> Result<()> {
+        if FilePin::read(self)? != status.destination {
             return Err(refused(
                 "destination file identity or ownership epoch changed",
             ));
         }
-        Ok(Some(plan))
+        Ok(())
     }
 
     fn put_prepare(&self, plan: &Plan) -> Result<()> {
@@ -132,6 +145,10 @@ impl Store {
                         plan.status.phase = Phase::AwaitingAdmission;
                     }
                 }
+                // Enrollment freezes the schema, so this is the last moment for
+                // the mirror that `[quipu.search] compact_vectors` needs.
+                // Repeating the recovery adds it to an older prepared file.
+                s.install_compact_vectors()?;
             }
             s.put_prepare(&plan)?;
             Ok(plan.status)

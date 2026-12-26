@@ -126,7 +126,8 @@ impl Session {
     ///
     /// # Errors
     /// [`CutError::Refused`] for a scope the source does not serve, a lineage
-    /// mismatch or a cursor ahead of the source.
+    /// mismatch, a cursor ahead of the source, or a cursor from before a
+    /// migration of a graph in the scope ([`Error::MemberMigrationBoundary`]).
     pub fn open(
         store: &Store,
         request: &StreamRequest,
@@ -171,8 +172,15 @@ impl Session {
         let boundary = Boundary::open(store, log_epoch.clone(), &scope, &context)?;
         let resolved = resolve_graphs(store, &scope, &context)?;
         refuse_frozen(store, &resolved)?;
+        let graphs: Vec<i64> = resolved.into_iter().map(|(_, id)| id).collect();
+        // The first poll would refuse such a cursor too, but only by closing a
+        // stream that has already opened. A captured owner cut (its caller's
+        // transaction) has its own cursor rules (`poll_owner`).
+        if read.is_some() {
+            let head = store.latest_tx_id()?;
+            store.check_member_migration_boundary(request.since, head, Some(&graphs))?;
+        }
         drop(read);
-        let graphs = resolved.into_iter().map(|(_, id)| id).collect();
         let session = Self {
             id,
             identity,

@@ -154,6 +154,12 @@ pub struct SearchConfig {
     /// naming the limit, usually within milliseconds of going quadratic.
     pub max_join_rows: usize,
 
+    /// Refuse, before it runs, a query that only tests text over every graph:
+    /// `GRAPH ?g { ?s ?p ?o FILTER(CONTAINS(STR(?s), "x")) }` and its variants
+    /// with nothing bound (default: false). On a large store it can only end at
+    /// `query_timeout_ms`; the refusal carries the same advice at once.
+    pub refuse_unbound_text_scans: bool,
+
     /// Graph-anchored search (`anchor` on `/search`, aegis-rcz5ib.8). OFF by
     /// default until its evaluation gate passes; an anchored request on a
     /// server with this off is refused, never silently answered unanchored.
@@ -264,6 +270,7 @@ impl<'de> serde::Deserialize<'de> for SearchConfig {
             request_timeout_ms,
             episode_request_timeout_ms,
             max_join_rows,
+            refuse_unbound_text_scans,
             anchored,
             neighborhood,
             keyword,

@@ -586,3 +586,6 @@ async fn legacy_http_stream_preserves_signed_session_and_page_bytes() {
         );
     }
 }
+
+#[path = "replicate_admission_tests.rs"]
+mod admission;

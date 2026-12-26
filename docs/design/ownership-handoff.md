@@ -5,8 +5,9 @@ not distributed lease failover. This document grants no implementation,
 installation, adoption, retirement or production activation authority.
 
 Current main: the model, protected journal, generation pin, enrolled startup,
-enrollment and retirement to legacy ROOT exist. Retirement that hands a store
-to another host, and destination activation, do not. The retained old-A
+enrollment and retirement to legacy ROOT exist. Destination-bound retirement and
+activation on an independent host are **designed, not implemented**. Local
+fixtures prove behavior on one host only. The retained old-A
 counterexample is historical for enforced copies. See
 [delivery evidence](multi-file-delivery-evidence.md).
 

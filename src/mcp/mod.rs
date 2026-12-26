@@ -139,6 +139,8 @@ pub fn query_result_with_federation(
     federation: Option<std::sync::Arc<crate::config::FederationConfig>>,
 ) -> Result<(QueryResult, bool)> {
     let (query_str, mut ctx) = query_context(store, input)?;
+    // Here and not in the evaluator: internal text fallbacks use that directly.
+    sparql::unbound_text_scan::check(store, query_str)?;
     ctx.service_remotes = federation;
     let max_rows = store.search_config().max_sparql_rows;
     // Stop a wholly prefix-safe SELECT after one row beyond the response
@@ -697,6 +699,10 @@ pub fn tool_export(store: &Store, input: &JsonValue) -> Result<JsonValue> {
         return Err(Error::InvalidValue(
             "export accepts only one of graph, group_id, or construct".into(),
         ));
+    }
+    crate::moved_graphs::unmoved(store, graph)?;
+    if let Some(query) = construct {
+        crate::moved_graphs::refuse_query(store, query)?;
     }
     let (bytes, triples) = match (group, construct) {
         (Some(group_id), None) => crate::export_rdf_group(store, format, group_id)?,

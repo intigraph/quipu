@@ -408,3 +408,16 @@ fn admitted_startup_grant_holds_the_lineage_scope_through_commit() {
         .unwrap();
     assert_eq!(before, after);
 }
+
+#[test]
+fn a_witness_that_overwrites_records_refuses_before_anything_is_written() {
+    let f = Fixture::new();
+    f.emulator.state.lock().unwrap().overwrites = true;
+    f.refuses(&f.request(), "overwriting witness");
+    assert!(!f.intent().exists(), "no intent either");
+    let err = enroll_owner(&f.request()).unwrap_err().to_string();
+    assert!(err.contains("does not keep the first record"), "{err}");
+    // The same file enrolls as soon as the witness keeps its records.
+    f.emulator.state.lock().unwrap().overwrites = false;
+    enroll_owner(&f.request()).expect("enrolled");
+}

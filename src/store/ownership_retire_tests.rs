@@ -465,3 +465,14 @@ fn cli_principals_are_identifiers_and_root_never_names_the_owner() {
     // Positive control: the same fixture still retires.
     f.assert_retired(&retire_owner(&f.ok()).expect("retired"));
 }
+
+/// Both verbs create records, so an overwriting witness must stop them first.
+#[test]
+fn a_witness_that_overwrites_records_refuses_the_retirement() {
+    let f = Fixture::new(3);
+    f.emulator.state.lock().unwrap().overwrites = true;
+    let before = (f.listing(), f.journal());
+    let err = refusal(&f.request(PROFILE, f.root()));
+    assert!(err.contains("does not keep the first record"), "{err}");
+    assert_eq!((f.listing(), f.journal()), before, "no record, no journal");
+}

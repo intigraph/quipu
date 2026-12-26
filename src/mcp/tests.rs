@@ -2144,6 +2144,25 @@ fn book_mcp_reference_matches_the_manifest() {
             "book page is missing a section for registered tool {name}"
         );
     }
+    // The reverse: every tool section names a registered tool, so a tool
+    // removed from the code cannot leave its section behind.
+    let mut registered: Vec<String> = tool_definitions()
+        .iter()
+        .map(|def| def["name"].as_str().unwrap().to_string())
+        .collect();
+    registered.extend(["quipu_load_ontology".into(), "quipu_explain".into()]);
+    for line in page.lines() {
+        let Some(rest) = line.strip_prefix("### `") else {
+            continue;
+        };
+        let name = rest.split('`').next().unwrap_or_default();
+        if name.starts_with("quipu_") {
+            assert!(
+                registered.iter().any(|r| r == name),
+                "book page has a section for {name}, which is not a registered tool"
+            );
+        }
+    }
 }
 
 /// Every integer that appears immediately before each occurrence of `marker`.

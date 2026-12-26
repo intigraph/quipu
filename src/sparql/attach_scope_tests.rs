@@ -388,5 +388,11 @@ fn an_error_inside_a_suspended_query_restores_the_composed_view() {
     assert_ne!(store.facts_source(), "facts");
 }
 
+#[path = "attach_scope_tests/late_terms.rs"]
+mod late_terms;
+
 #[path = "attach_scope_tests/expression_exists.rs"]
 mod expression_exists;
+
+#[path = "attach_scope_tests/iri_filters.rs"]
+mod iri_filters;

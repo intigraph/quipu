@@ -5,6 +5,15 @@
 //! --no-default-features --features ownership-witness-s3
 //! set_cutover::tests::timing -- --ignored --nocapture`
 //!
+//! `QUIPU_SET_TIMING_OPERATION=set-move` times the one-process stop instead of
+//! `set-admit` and `set-cutover`. Set `TMPDIR` to the disk under test.
+//!
+//! `QUIPU_SET_TIMING_PAIR=<new link>` splits the run, so that the peak
+//! memory of the stop is its own: the operation `prepare` builds the pair and
+//! links it there, and any other operation runs the stop on it. To repeat a
+//! stop, copy the saved contents back into the same files; the sealed plan
+//! names their inodes.
+//!
 //! The steps inside the stop run through their real enrolled entry points.
 //! The primitives are timed on the same files first, so a step's total can be
 //! explained by how often it repeats each of them.
@@ -12,6 +21,7 @@ use super::*;
 use crate::ownership_handoff_model::witness::s3_emulator::Emulator;
 use crate::ownership_handoff_model::witness::s3_tls_bridge::TlsBridge;
 use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 const BATCH: usize = 10_000;
@@ -37,6 +47,18 @@ fn datum(s: &Store, i: usize, revision: usize, op: Op) -> Datum {
         valid_to: None,
         op,
     }
+}
+
+/// Fixture only: build millions of rows in memory first and without waiting
+/// for the disk, and start every step with an empty write-ahead log. The timed
+/// steps open their own handles with the defaults.
+fn hurry(s: &Store) {
+    s.conn
+        .execute_batch(
+            "PRAGMA synchronous=OFF; PRAGMA temp_store=MEMORY; \
+             PRAGMA cache_size=-1048576; PRAGMA wal_checkpoint(TRUNCATE)",
+        )
+        .unwrap();
 }
 
 /// Fixture rows for `count` distinct facts, `BATCH` facts per transaction row.
@@ -97,6 +119,15 @@ fn timed<T>(label: &str, f: impl FnOnce() -> T) -> T {
     out
 }
 
+/// Peak resident memory since the last call, on kernels that can reset it.
+fn peak_memory(label: &str) {
+    let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
+    if let Some(peak) = status.lines().find(|l| l.starts_with("VmHWM")) {
+        eprintln!("memory {label}: {peak}");
+    }
+    let _ = std::fs::write("/proc/self/clear_refs", "5");
+}
+
 fn setting(name: &str, default: usize) -> usize {
     std::env::var(name)
         .ok()
@@ -127,13 +158,34 @@ fn primitives(l: &Lab) {
 #[test]
 #[ignore = "writes about a million facts; run explicitly for phase timings"]
 fn phase_timings_on_a_synthetic_pair() {
+    let operation = std::env::var("QUIPU_SET_TIMING_OPERATION").unwrap_or_default();
+    let Some(pair) = std::env::var_os("QUIPU_SET_TIMING_PAIR").map(PathBuf::from) else {
+        let l = build();
+        primitives(&l);
+        std::fs::write(l.dir.path().join("plan.json"), &l.catalog).unwrap();
+        let dir = l.dir;
+        drop((l.legacy, l.owner));
+        return stop(dir.path(), &operation);
+    };
+    if operation != "prepare" {
+        return stop(&pair, &operation);
+    }
+    let l = build();
+    peak_memory("preparation");
+    std::fs::write(l.dir.path().join("plan.json"), &l.catalog).unwrap();
+    drop((l.legacy, l.owner));
+    // A link: the files record the path that they were adopted under.
+    std::os::unix::fs::symlink(l.dir.keep(), pair).unwrap();
+}
+
+fn build() -> Lab {
     let total = setting("QUIPU_SET_TIMING_FACTS", 30_000);
     let unrelated = setting("QUIPU_SET_TIMING_UNRELATED", total);
     let later = setting("QUIPU_SET_TIMING_LATER", 5_000);
     let per = total / GRAPHS.len();
     eprintln!("timing setup: {total} set facts, {unrelated} unrelated, {later} later writes");
     let mut l = timed("setup: build and prepare the pair", || {
-        Lab::prepared_filled(false, None, &|s, g| {
+        Lab::prepared_with(false, None, &hurry, &|s, g| {
             let count = match g {
                 g if GRAPHS.contains(&g) => per,
                 OTHER => unrelated,
@@ -142,38 +194,31 @@ fn phase_timings_on_a_synthetic_pair() {
             bulk(s, g, 0, count);
         })
     });
-    // Fixture only: the timed steps open their own fully synchronous handles.
-    l.legacy
-        .conn
-        .execute_batch("PRAGMA synchronous=OFF")
-        .unwrap();
+    hurry(&l.legacy);
     timed("setup: later writes", || {
         for (k, graph) in GRAPHS.iter().enumerate() {
             let share = later / GRAPHS.len() + usize::from(k < later % GRAPHS.len());
             later_writes(&mut l.legacy, graph, per, share);
         }
     });
-    primitives(&l);
-    let Lab {
-        dir,
-        legacy,
-        owner,
-        catalog,
-        ..
-    } = l;
-    drop((legacy, owner));
+    for s in [&l.legacy, &l.owner] {
+        s.conn.execute_batch("PRAGMA cache_size=-2000").unwrap();
+    }
+    l
+}
 
+fn stop(dir: &Path, operation: &str) {
     let emulators = [Emulator::start(), Emulator::start()];
     let bridges = [0, 1].map(|i| TlsBridge::start(&emulators[i].endpoint));
     let config = |i: usize, name: &str| {
-        auth::witness::config(dir.path(), name, &bridges[i], GRAPHS[0], "test-policy")
+        auth::witness::config(dir, name, &bridges[i], GRAPHS[0], "test-policy")
     };
     let (lc, oc) = (config(0, "legacy"), config(1, "owner"));
-    let file = |name: &str| dir.path().join(name);
+    let file = |name: &str| dir.join(name);
     let (lp, op) = (file("legacy.db"), file("owner.db"));
     let (li, oi) = (file("legacy.inventory"), file("owner.inventory"));
     let (plan, journal) = (file("plan.json"), file("coordinator.json"));
-    std::fs::write(&plan, &catalog).unwrap();
+    let catalog = std::fs::read(&plan).unwrap();
     std::fs::set_permissions(&plan, std::fs::Permissions::from_mode(0o600)).unwrap();
 
     let stop = Instant::now();
@@ -192,48 +237,76 @@ fn phase_timings_on_a_synthetic_pair() {
             .unwrap()
         });
     }
+    peak_memory("enroll");
     let members = GRAPHS.map(String::from);
-    timed("stop: set-admit", || {
-        crate::store::set_lifecycle::admit(
-            &lc,
-            &oc,
-            &crate::store::set_lifecycle::Admit {
-                legacy: &lp,
-                owner: &op,
-                legacy_inventory: &li,
-                owner_inventory: &oi,
-                catalog: &plan,
-                journal: &journal,
-                graph: GRAPHS[0],
-                members: &members,
-                execute: true,
-            },
-        )
-        .unwrap()
-    });
-    let status = timed("stop: set-cutover", || {
-        cutover_pilot_set(
-            &CutoverFile {
-                db: &lp,
-                inventory: &li,
-                witness: &lc,
-            },
-            &CutoverFile {
-                db: &op,
-                inventory: &oi,
-                witness: &oc,
-            },
-            &Cutover {
-                catalog: &catalog,
-                journal: &journal,
-                publish_catalog: &file("published.json"),
-                execute: true,
-            },
-        )
-        .unwrap()
-    });
+    let published = file("published.json");
+    let files = [
+        CutoverFile {
+            db: &lp,
+            inventory: &li,
+            witness: &lc,
+        },
+        CutoverFile {
+            db: &op,
+            inventory: &oi,
+            witness: &oc,
+        },
+    ];
+    if operation == "set-move" {
+        let receipt = timed("stop: set-move", || {
+            move_pilot_set(
+                &files[0],
+                &files[1],
+                &Move {
+                    catalog: &plan,
+                    journal: &journal,
+                    publish_catalog: &published,
+                    graph: GRAPHS[0],
+                    members: &members,
+                    execute: true,
+                },
+            )
+            .unwrap()
+        });
+        peak_memory("set-move");
+        eprintln!("receipt {}", receipt["move"]);
+    } else {
+        timed("stop: set-admit", || {
+            crate::store::set_lifecycle::admit(
+                &lc,
+                &oc,
+                &crate::store::set_lifecycle::Admit {
+                    legacy: &lp,
+                    owner: &op,
+                    legacy_inventory: &li,
+                    owner_inventory: &oi,
+                    catalog: &plan,
+                    journal: &journal,
+                    graph: GRAPHS[0],
+                    members: &members,
+                    execute: true,
+                },
+            )
+            .unwrap()
+        });
+        peak_memory("set-admit");
+        timed("stop: set-cutover", || {
+            cutover_pilot_set(
+                &files[0],
+                &files[1],
+                &Cutover {
+                    catalog: &catalog,
+                    journal: &journal,
+                    publish_catalog: &published,
+                    execute: true,
+                },
+            )
+            .unwrap()
+        });
+        peak_memory("set-cutover");
+    }
     eprintln!("timing stop total: {:.3}s", stop.elapsed().as_secs_f64());
-    assert!(status.published);
+    assert_eq!(std::fs::read(&published).unwrap(), catalog);
     let [legacy, owner] = [&lp, &op].map(|p| Store::open_read_only(p.to_str().unwrap()).unwrap());
     for graph in GRAPHS {
         assert_eq!(

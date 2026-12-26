@@ -7,6 +7,7 @@
 use std::fs::{File, OpenOptions};
 use std::path::{Path, PathBuf};
 
+use super::held_lock::HeldLock;
 use crate::error::{Error, Result};
 
 fn denied(why: impl std::fmt::Display) -> Error {
@@ -64,19 +65,19 @@ fn open(path: &Path) -> Result<File> {
 }
 
 /// Held until physical SQL completion, not merely until its commit callback.
-pub(super) struct Shared(File);
+pub(super) struct Shared(HeldLock);
 
 pub(super) fn shared(path: &Path) -> Result<Shared> {
     let file = open(path)?;
     file.try_lock_shared().map_err(denied)?;
-    Ok(Shared(file))
+    Ok(Shared(HeldLock::new(file)))
 }
 
 /// A narrow internal transition token. Its path cannot be swapped after the
 /// exclusive latch has been acquired. There is no public token constructor.
 pub(super) struct Transition {
     path: PathBuf,
-    _file: File,
+    _file: HeldLock,
 }
 
 impl Transition {
@@ -90,7 +91,7 @@ pub(super) fn exclusive(path: &Path) -> Result<Transition> {
     file.try_lock().map_err(denied)?;
     Ok(Transition {
         path: path.to_path_buf(),
-        _file: file,
+        _file: HeldLock::new(file),
     })
 }
 
@@ -108,7 +109,7 @@ pub(super) fn exclusive_for_fixture(
             Ok(()) => {
                 return Ok(Transition {
                     path: path.to_path_buf(),
-                    _file: file,
+                    _file: HeldLock::new(file),
                 });
             }
             Err(std::fs::TryLockError::WouldBlock) if started.elapsed() < timeout => {
