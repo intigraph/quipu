@@ -259,7 +259,7 @@ impl Store {
     /// Says nothing about the backfill.
     pub fn lexical_index_installed(&self) -> Result<bool> {
         Ok(self.conn.query_row(
-            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('lexical_progress')
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('lexical_progress', 'main')
                 WHERE name='scope_version')",
             [],
             |r| r.get(0),
@@ -273,14 +273,7 @@ impl Store {
     /// # Errors
     /// Returns an error if SQLite cannot establish the index state.
     pub fn scoped_lexical_ready(&self) -> Result<bool> {
-        if !self.search_config().keyword
-            || !self.conn.query_row(
-                "SELECT EXISTS(SELECT 1 FROM pragma_table_info('lexical_progress')
-                WHERE name='scope_version')",
-                [],
-                |r| r.get::<_, bool>(0),
-            )?
-        {
+        if !self.search_config().keyword || !self.lexical_index_installed()? {
             return Ok(false);
         }
         Ok(self.conn.query_row(

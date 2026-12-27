@@ -84,7 +84,7 @@ impl Store {
 
     fn has_knot_owner_context(&self) -> Result<bool> {
         Ok(self.conn.query_row(
-            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('knot_attempts') WHERE name='owner_context')",
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('knot_attempts', 'main') WHERE name='owner_context')",
             [], |row| row.get(0),
         )?)
     }

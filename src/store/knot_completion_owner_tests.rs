@@ -159,3 +159,22 @@ fn scoped_seal_retains_the_consumed_id_and_blocks_a_late_effect() {
         assert!(store.admit_owner_knot_attempt(bound, CONTEXT).is_err());
     });
 }
+
+#[test]
+fn attached_attempts_cannot_supply_owner_context() {
+    let store = Store::open_in_memory().unwrap();
+    store
+        .conn
+        .execute_batch(
+            "ATTACH ':memory:' AS layer;
+             CREATE TABLE layer.knot_attempts(write_id TEXT, owner_context TEXT);
+             INSERT INTO layer.knot_attempts VALUES('attempt', 'foreign');",
+        )
+        .unwrap();
+
+    assert!(
+        !store
+            .knot_attempt_context_matches("attempt", Some("foreign"))
+            .unwrap()
+    );
+}
