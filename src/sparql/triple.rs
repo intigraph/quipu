@@ -140,7 +140,7 @@ pub(super) fn visit_triple_pattern(
 }
 
 /// Count a leaf without decoding terms. Caller must prove independent variable
-/// positions, no attachments, no inference and no seed compatibility checks.
+/// positions, no inference and no seed compatibility checks.
 pub(super) fn count_triple_pattern(
     store: &Store,
     tp: &TriplePattern,

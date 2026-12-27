@@ -7,6 +7,9 @@
 use super::*;
 use std::cell::Cell;
 
+#[path = "scalar_counts.rs"]
+mod scalar_counts;
+
 struct Layered {
     dir: tempfile::TempDir,
 }

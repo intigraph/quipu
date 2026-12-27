@@ -13,18 +13,21 @@ pub(super) fn projection(
         // so the two RDF term kinds cannot collide under SQLite GROUP BY.
         // Keep predicates on physical ids, as lookup_all already supplies every
         // dictionary id. The source retains each provider's contributed graphs.
+        // Probe by physical id inside this statement. The startup table can
+        // miss both late writes and terms shared only by attached files.
+        let aliases = crate::store::alias::current_aliases(store.attachments());
         return Ok(Some(format!(
-            "SELECT COALESCE(subject_alias.canonical_id, facts.e) AS canonical_e,
-                    COALESCE(predicate_alias.canonical_id, facts.a) AS canonical_a,
+            "WITH current_aliases AS NOT MATERIALIZED ({aliases})
+             SELECT COALESCE((SELECT canonical_id FROM current_aliases WHERE alias_id=facts.e),
+                             facts.e) AS canonical_e,
+                    COALESCE((SELECT canonical_id FROM current_aliases WHERE alias_id=facts.a),
+                             facts.a) AS canonical_a,
                     CASE WHEN quipu_lexical_ref(facts.v) IS NULL
                          THEN quipu_term_key(facts.v)
-                         ELSE COALESCE(object_alias.canonical_id,
+                         ELSE COALESCE((SELECT canonical_id FROM current_aliases
+                                        WHERE alias_id=quipu_lexical_ref(facts.v)),
                                        quipu_lexical_ref(facts.v)) END AS canonical_v
              FROM {}
-             LEFT JOIN term_alias AS subject_alias ON subject_alias.alias_id=facts.e
-             LEFT JOIN term_alias AS predicate_alias ON predicate_alias.alias_id=facts.a
-             LEFT JOIN term_alias AS object_alias
-                 ON object_alias.alias_id=quipu_lexical_ref(facts.v)
              WHERE {} GROUP BY canonical_e,canonical_a,canonical_v",
             store.facts_source(),
             conditions.join(" AND ")
