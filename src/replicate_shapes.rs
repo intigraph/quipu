@@ -17,12 +17,12 @@ struct Row {
 /// Bound allocation before loading any Turtle. Each serialized row also
 /// needs at least 64 bytes for keys and punctuation.
 #[cfg(any(test, not(target_arch = "wasm32")))]
-fn oversized(store: &Store) -> Result<bool> {
+fn oversized(store: &Store, names: Option<&str>) -> Result<bool> {
     let bytes: i64 = store.conn.query_row(
         "SELECT coalesce(sum(64 + length(CAST(name AS BLOB)) + length(CAST(turtle AS BLOB))
          + length(CAST(loaded_at AS BLOB)) + length(CAST(valid_from AS BLOB))
-         + coalesce(length(CAST(valid_to AS BLOB)),0)),0) FROM shapes",
-        [],
+         + coalesce(length(CAST(valid_to AS BLOB)),0)),0) FROM shapes WHERE ?1 IS NULL OR name IN (SELECT value FROM json_each(?1))",
+        [names],
         |row| row.get(0),
     )?;
     Ok(!usize::try_from(bytes).is_ok_and(crate::feed_parts::fits_frame_len))
@@ -82,7 +82,7 @@ pub(crate) fn changed(store: &Store, held: Option<&str>) -> Result<Change> {
     if held.is_some() && memoized(store)?.as_deref() == held {
         return Ok(Change::Same);
     }
-    if oversized(store)? {
+    if oversized(store, None)? {
         return Ok(Change::Oversized);
     }
     let snapshot = Snapshot::read(store)?;
@@ -93,7 +93,52 @@ pub(crate) fn changed(store: &Store, held: Option<&str>) -> Result<Change> {
     })
 }
 
+/// One signed bit of information, independent of the number, names, content
+/// and edit history of undisclosed store-wide shapes.
+fn presence() -> String {
+    hex::encode(Sha256::digest(b"quipu.shapes/store-wide/present"))
+}
+
+fn marked(revision: &str) -> String {
+    hex::encode(Sha256::digest(format!(
+        "quipu.shapes/v1/store-wide\0{revision}\0{}",
+        presence()
+    )))
+}
+
+pub(crate) fn matches(local: &str, signed: &str) -> bool {
+    local == signed || marked(local) == signed
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) struct View {
+    pub visible: String,
+    pub withheld: String,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl View {
+    pub fn changed(&self, store: &Store, held: Option<&str>) -> Result<Change> {
+        if oversized(store, Some(&self.visible))? {
+            return Ok(Change::Oversized);
+        }
+        let mut snapshot = Snapshot::select(store, Some(&self.visible))?;
+        let present: bool = store.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM shapes WHERE valid_to IS NULL AND name IN (SELECT value FROM json_each(?1)))",
+            [&self.withheld], |r|r.get(0))?;
+        if present {
+            snapshot.mark();
+        }
+        Ok(if held == Some(snapshot.revision.as_str()) {
+            Change::Same
+        } else {
+            Change::New(snapshot)
+        })
+    }
+}
+
 pub(crate) struct Snapshot {
+    store_wide: Option<String>,
     rows: Vec<Row>,
     pub revision: String,
 }
@@ -117,11 +162,21 @@ impl Snapshot {
     }
 
     fn load(store: &Store) -> Result<Self> {
+        Self::select(store, None)
+    }
+
+    fn mark(&mut self) {
+        self.revision = marked(&self.revision);
+        self.store_wide = Some(presence());
+    }
+
+    fn select(store: &Store, names: Option<&str>) -> Result<Self> {
         let mut statement = store.conn.prepare(
-            "SELECT name,turtle,loaded_at,valid_from,valid_to,tx FROM shapes ORDER BY rowid",
+            "SELECT name,turtle,loaded_at,valid_from,valid_to,tx FROM shapes
+             WHERE ?1 IS NULL OR name IN (SELECT value FROM json_each(?1)) ORDER BY rowid",
         )?;
         let rows = statement
-            .query_map([], |r| {
+            .query_map([names], |r| {
                 Ok(Row {
                     name: r.get(0)?,
                     turtle: r.get(1)?,
@@ -143,6 +198,7 @@ impl Snapshot {
         hash.update(serde_json::to_vec(&rows).expect("shape rows serialize"));
         Self {
             rows,
+            store_wide: None,
             revision: hex::encode(hash.finalize()),
         }
     }
@@ -155,6 +211,8 @@ fn message(coverage_signature: &str, revision: &str) -> Vec<u8> {
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Frame {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    store_wide: Option<String>,
     revision: String,
     signature: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -175,6 +233,7 @@ pub(crate) fn attach(
     data["shapes_v1"] = serde_json::json!(Frame {
         revision: revision.into(),
         signature,
+        store_wide: snapshot.as_ref().and_then(|s| s.store_wide.clone()),
         rows: snapshot.map(|s| s.rows),
     });
 }
@@ -222,7 +281,13 @@ pub(crate) fn install(
         return Ok(None);
     }
     if let Some(rows) = frame.rows {
-        let snapshot = Snapshot::new(rows);
+        let mut snapshot = Snapshot::new(rows);
+        if let Some(hash) = frame.store_wide {
+            if hash != presence() {
+                return Ok(None);
+            }
+            snapshot.mark();
+        }
         if snapshot.revision != frame.revision {
             return Ok(None);
         }
@@ -243,10 +308,10 @@ pub(crate) fn install(
             ])?;
         }
         store.shapes_revision.replace(None);
-    } else if held != Some(&frame.revision) {
+    } else if frame.store_wide.is_some() || held != Some(&frame.revision) {
         return Ok(None);
     }
-    Ok((Snapshot::load(store)?.revision == frame.revision).then_some(frame.revision))
+    Ok(matches(&Snapshot::load(store)?.revision, &frame.revision).then_some(frame.revision))
 }
 
 #[cfg(test)]

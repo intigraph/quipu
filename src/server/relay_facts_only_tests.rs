@@ -43,11 +43,17 @@ fn signing(store: &mut Store) -> String {
 
 impl Scoped {
     async fn new() -> Self {
+        Self::configured(false).await
+    }
+
+    async fn configured(enabled: bool) -> Self {
+        use quipu::read_authorization::profile::ShapeScope::{Graph, StoreWide};
         let dir = tempfile::tempdir().unwrap();
         let path = |name: &str| dir.path().join(name).display().to_string();
         let (policy, registry, bearer) = (path("policy.db"), path("registry.json"), path("bearer"));
         let mut authority = OwnerReadPolicy::open(&policy, OWNER).unwrap();
         let grant = ReadGrant {
+            store_wide_shapes: Default::default(),
             version: 1,
             id: "urn:grant".into(),
             principal: "urn:relay".into(),
@@ -91,6 +97,13 @@ impl Scoped {
         let config = quipu::config::ServerConfig {
             auth_token: Some("writer".into()),
             scoped_replication: Some(ScopedReplicationConfig {
+                shape_scopes: [
+                    ("rules".into(), Graph(BOARD.into())),
+                    ("foreign".into(), Graph(OTHER.into())),
+                    ("shared".into(), StoreWide),
+                    ("withheld".into(), StoreWide),
+                ]
+                .into(),
                 credentials_file: registry,
                 policy: ScopedReadConfig {
                     policy_path: policy,
@@ -99,10 +112,15 @@ impl Scoped {
             }),
             ..Default::default()
         };
+        let policy = crate::auth::bearer_policy(&config);
         let app = crate::auth_guard::layer(
             crate::publication::acquisition_routes().with_state(master.clone()),
             crate::auth_guard::Config {
-                auth_policy: crate::auth::bearer_policy(&config),
+                auth_policy: if enabled {
+                    policy.with_scoped_shapes()
+                } else {
+                    policy
+                },
                 session_keys: Default::default(),
                 attest_store: master.clone(),
                 replica_config: None,
@@ -125,8 +143,7 @@ impl Scoped {
         }
     }
 
-    /// A relay opened from configuration, exactly as the server opens one.
-    fn relay(&self, graph: &str, request_shapes: Option<bool>) -> (SharedStore, Arc<Relay>) {
+    fn config(&self, graph: &str, request_shapes: Option<bool>) -> quipu::config::RelayConfig {
         let mut value = json!({
             "upstream_url": self.url, "upstream_key": self.key, "graphs": [graph],
             "upstream_store_id": self.master.read().store_id().unwrap(),
@@ -136,9 +153,14 @@ impl Scoped {
         if let Some(shapes) = request_shapes {
             value["request_shapes"] = json!(shapes);
         }
+        serde_json::from_value(value).unwrap()
+    }
+
+    /// A relay opened from configuration, exactly as the server opens one.
+    fn relay(&self, graph: &str, request_shapes: Option<bool>) -> (SharedStore, Arc<Relay>) {
         let mut store = Store::open_in_memory().unwrap();
         signing(&mut store);
-        let relay = crate::relay::open(&store, &serde_json::from_value(value).unwrap()).unwrap();
+        let relay = crate::relay::open(&store, &self.config(graph, request_shapes)).unwrap();
         let mut handle = StoreHandle::writer_only(store);
         handle.relay = Some(relay.clone());
         (Arc::new(handle), relay)
@@ -288,4 +310,97 @@ async fn a_facts_only_relay_serves_reads_but_never_claims_shape_coverage() {
     assert_eq!(response.headers()["x-quipu-relay-staleness-ms"], "unknown");
     assert_eq!(body(response).await["count"], 1);
     follow.abort();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn scoped_shapes_obey_both_switches_and_revocation() {
+    let mut source = Scoped::configured(true).await;
+    for name in ["foreign", "shared", "withheld", "unclassified"] {
+        source
+            .master
+            .lock()
+            .load_shapes(name, &format!("<urn:{name}> <urn:p> <urn:b> ."), T)
+            .unwrap();
+    }
+    source.grant.store_wide_shapes = ["shared".into(), "foreign".into()].into();
+    source.grant.revision += 1;
+    source.authority.apply(&source.grant, "named").unwrap();
+    let (facts_only, relay) = source.relay(BOARD, Some(false));
+    let facts_task = crate::relay::start(facts_only.clone(), relay);
+    assert!(ready(&facts_only, None).await["shapes_revision"].is_null());
+    assert!(facts_only.read().list_shapes().unwrap().is_empty());
+    facts_task.abort();
+
+    let (store, relay) = source.relay(BOARD, Some(true));
+    let follow = crate::relay::start(store.clone(), relay.clone());
+    let answer = ready(&store, None).await;
+    let pin = answer["shapes_revision"].as_str().unwrap();
+    let names = || {
+        store
+            .read()
+            .list_shapes()
+            .unwrap()
+            .into_iter()
+            .map(|r| r.0)
+            .collect::<std::collections::BTreeSet<_>>()
+    };
+    assert_eq!(names(), ["rules".to_owned(), "shared".to_owned()].into());
+    assert_eq!(
+        read(&store, BOARD, Some(pin)).await.status(),
+        StatusCode::OK
+    );
+    assert_eq!(
+        read(&store, OTHER, None).await.status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        read(&store, BOARD, Some(&"ab".repeat(32))).await.status(),
+        StatusCode::CONFLICT
+    );
+    source
+        .master
+        .lock()
+        .load_shapes(
+            "foreign",
+            "<urn:q> <urn:p> <urn:new> .",
+            "2026-10-27T00:00:00Z",
+        )
+        .unwrap();
+    relay.fresh_proof(Duration::from_secs(5)).await.unwrap();
+    assert_eq!(ready(&store, None).await["shapes_revision"], pin);
+    source.grant.revoked = true;
+    source.grant.revision += 1;
+    source.authority.apply(&source.grant, "withdrawn").unwrap();
+    write(&mut source.master.lock(), "urn:next", "after withdrawal");
+    source.master.commit_wake.send_replace(());
+    ready(&store, Some("shapes_revision_unknown")).await;
+    for required in [None, Some(pin)] {
+        let response = read(&store, BOARD, required).await;
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        let data = body(response).await;
+        assert_eq!(data["reason"], "shapes_revision_unknown");
+        assert!(data.get("rows").is_none());
+    }
+    assert_eq!(facts(&store, BOARD), 1);
+    assert_eq!(names().len(), 2);
+    follow.abort();
+    let _ = follow.await;
+    // A new applier on the old copy cannot recover proof from the stored rows.
+    let restarted = crate::relay::open(&store.read(), &source.config(BOARD, Some(true))).unwrap();
+    assert_eq!(
+        restarted.ready(&store.read()).status(),
+        StatusCode::SERVICE_UNAVAILABLE
+    );
+    let mut headers = axum::http::HeaderMap::new();
+    headers.insert("x-quipu-require-shapes-revision", pin.parse().unwrap());
+    let response = restarted
+        .query(
+            &store.read(),
+            &json!({"query":"SELECT * FROM <urn:graph:board> WHERE { ?s ?p ?o }"}),
+            &headers,
+            |_| panic!("read from stale copy"),
+        )
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(body(response).await["reason"], "shapes_revision_unknown");
 }

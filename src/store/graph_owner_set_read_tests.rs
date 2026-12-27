@@ -158,6 +158,7 @@ fn authority(graphs: &[&str]) -> (OwnerReadPolicy, ReadIdentity) {
     policy
         .apply(
             &ReadGrant {
+                store_wide_shapes: Default::default(),
                 version: 1,
                 id: "urn:grant".into(),
                 principal: "urn:reader".into(),

@@ -244,6 +244,8 @@ async fn continuous_local_visibility() {
     let opens = Arc::new(AtomicUsize::new(0));
     let upstream = Transport(
         InProcess {
+            pause_coverage: Default::default(),
+            held: Default::default(),
             master: master.clone(),
             answering: Arc::new(AtomicBool::new(true)),
             opens: opens.clone(),

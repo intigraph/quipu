@@ -195,6 +195,7 @@ pub(super) fn scoped(f: &Fx) -> (Router, OwnerReadPolicy, ReadGrant) {
     let owner = "urn:authority";
     let mut authority = OwnerReadPolicy::open(path.to_str().unwrap(), owner).unwrap();
     let grant = ReadGrant {
+        store_wide_shapes: Default::default(),
         version: 1,
         id: "urn:grant".into(),
         principal: "urn:reader".into(),
@@ -212,6 +213,7 @@ pub(super) fn scoped(f: &Fx) -> (Router, OwnerReadPolicy, ReadGrant) {
         auth_token: Some("writer".into()),
         scoped_replication: Some(
             quipu::read_authorization::profile::ScopedReplicationConfig {
+                shape_scopes: Default::default(),
                 credentials_file: f.registry.display().to_string(),
                 policy: quipu::read_authorization::profile::ScopedReadConfig {
                     policy_path: path.display().to_string(),

@@ -103,6 +103,7 @@ fn central_and_policy_authority_never_substitute_for_each_other() {
         "central never passes a policy recheck"
     );
     let policy_read = AuthorizedRead {
+        store_wide_shapes: Default::default(),
         digest: policy.digest.clone(),
         ..AuthorizedRead::for_central_reader(&crew, graphs(), 10, 40).unwrap()
     };

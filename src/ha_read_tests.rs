@@ -174,6 +174,7 @@ fn policy() -> OwnerReadPolicy {
     let mut p = OwnerReadPolicy::open(":memory:", OWNER).unwrap();
     p.apply(
         &ReadGrant {
+            store_wide_shapes: Default::default(),
             version: 1,
             id: "urn:ha:grant".into(),
             principal: WHO.into(),
@@ -461,6 +462,7 @@ fn policy_revocation_and_expiry_are_not_overridden_by_replica_health() {
     assert!(query(&mut p, &auth, 0).is_ok());
     auth.apply(
         &ReadGrant {
+            store_wide_shapes: Default::default(),
             version: 1,
             id: "urn:ha:grant".into(),
             principal: WHO.into(),

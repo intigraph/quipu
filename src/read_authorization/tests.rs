@@ -57,6 +57,7 @@ fn identity(principal: &str) -> ReadIdentity {
 
 fn grant(principal: &str, graphs: &[&str], operation: ReadOperation) -> ReadGrant {
     ReadGrant {
+        store_wide_shapes: Default::default(),
         version: 1,
         id: format!("urn:grant:{principal}:{operation:?}"),
         principal: principal.into(),

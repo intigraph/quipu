@@ -350,11 +350,25 @@ The relay reads its bearer from `upstream_credential_file` before each stream
 connection and each freshness challenge. It never falls back to an anonymous
 request or a previously loaded token.
 
+The source defaults to denying scoped shape requests. When enabled, it
+filters bootstrap and tail by the owner’s per-name bindings before sizing,
+hashing and signing history. The [replication reference](../book/src/reference/rest-api.md)
+describes the graph and store-wide grants and rollback order. Revoking a
+grant cannot recall history that a follower has already stored.
+
+After bootstrap, the shape-aware relay holds up to 256 consecutive whole
+transaction frames totaling at most 1 MiB until their signed coverage
+arrives. Readers can still use the previous verified snapshot. The relay
+applies the group under the writer and applier locks, so reads cannot see
+the gap between the final fact and its coverage. Larger or interrupted
+groups retain the normal refusal checks. A stream ending discards any
+pending frames and invalidates the session proof.
+
 ### 11.2 Status codes: reads compared with readiness
 
 Reads and readiness answer different questions. A read is served from the
 covered snapshot whenever it can be. Readiness says whether a router should
-send reads to this relay. So a relay that has lost its upstream, or is past
+send reads to this relay. So a facts-only relay that has lost its upstream, or is past
 `max_staleness_ms`, still answers covered reads with `unknown` or numeric
 staleness headers, while `GET /replica/ready` answers `503`.
 
@@ -368,6 +382,7 @@ staleness headers, while `GET /replica/ready` answers `503`.
 | `403` | `outside_replica_scope` | The dataset is not provably inside the slice, or the route is not served by a relay. The error names the primary. |
 | `409` | `min_source_tx_not_covered` | The coverage cursor is below the requested minimum. The body carries the held `source_tx`. |
 | `503` | `bootstrap_incomplete` | No signed coverage has been applied yet (`/query`). |
+| `503` | `shapes_revision_unknown` | A shape-aware relay lacks current signed coverage of the facts and local history, including after disconnect or restart. |
 | `503` | `coverage_unknown` | A relay with `request_shapes = false` holds an applied fact that signed coverage does not reach yet. |
 | `503` | `rebuild` | The applier stopped, the covered lineage is another source or has ended, or the stored coverage disagrees with the applier. |
 | `503` | `index_unknown` | Keyword search before bootstrap, or without a complete scoped keyword index. |

@@ -44,6 +44,7 @@ fn query_only_principal_cannot_probe_replication_metadata_with_min_tx() {
     let mut auth = policy();
     auth.apply(
         &ReadGrant {
+            store_wide_shapes: Default::default(),
             version: 1,
             id: "urn:ha:grant".into(),
             principal: WHO.into(),

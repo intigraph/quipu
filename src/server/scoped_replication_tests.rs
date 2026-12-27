@@ -27,6 +27,7 @@ async fn live_grants_cover_bootstrap_tail_context_and_challenge() {
     let owner = "urn:owner";
     let mut authority = OwnerReadPolicy::open(policy.to_str().unwrap(), owner).unwrap();
     let mut grant = ReadGrant {
+        store_wide_shapes: Default::default(),
         version: 1,
         id: "urn:grant".into(),
         principal: "urn:follower".into(),
@@ -53,6 +54,7 @@ async fn live_grants_cover_bootstrap_tail_context_and_challenge() {
         auth_token: Some("writer".into()),
         scoped_replication: Some(
             quipu::read_authorization::profile::ScopedReplicationConfig {
+                shape_scopes: Default::default(),
                 credentials_file: registry.display().to_string(),
                 policy: quipu::read_authorization::profile::ScopedReadConfig {
                     policy_path: policy.display().to_string(),

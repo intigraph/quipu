@@ -74,6 +74,7 @@ async fn enrolled_http_query_rechecks_credentials_grants_and_retains_response_bu
     let mut policy = OwnerReadPolicy::open(path.to_str().unwrap(), "urn:owner").unwrap();
     let now = quipu::time::epoch_secs();
     let grant = ReadGrant {
+        store_wide_shapes: Default::default(),
         version: 1,
         id: "urn:grant:http".into(),
         principal: "urn:test:startup".into(),
