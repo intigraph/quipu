@@ -25,6 +25,32 @@ fn enabled() -> Store {
 }
 
 #[test]
+fn missing_keyword_index_on_enrolled_file_explains_preparation() {
+    let mut s = Store::open_in_memory().unwrap();
+    s.search_config_mut().keyword = true;
+    s.conn
+        .execute_batch("CREATE TABLE ownership_handoff_enrollment(payload TEXT)")
+        .unwrap();
+    let error = s.keyword_search("term", 1, None, None).unwrap_err();
+    let message = error.to_string();
+    assert!(message.contains("primary file"), "{message}");
+    assert!(message.contains("built before enrollment"), "{message}");
+    assert!(!message.contains("backfill"), "{message}");
+}
+
+#[test]
+fn missing_keyword_index_on_unenrolled_file_recommends_backfill() {
+    let mut s = Store::open_in_memory().unwrap();
+    s.search_config_mut().keyword = true;
+    let error = s.keyword_search("term", 1, None, None).unwrap_err();
+    assert!(matches!(
+        error,
+        Error::InvalidValue(ref message)
+            if message == "keyword index is not ready; run bounded lexical backfill batches"
+    ));
+}
+
+#[test]
 fn legacy_root_index_upgrade_preserves_documents_and_requires_bounded_completion() {
     let mut s = Store::open_in_memory().unwrap();
     s.search_config_mut().keyword = true;

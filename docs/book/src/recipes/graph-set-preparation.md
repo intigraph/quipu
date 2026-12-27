@@ -131,7 +131,8 @@ twice.
 
 A candidate that an earlier release prepared has no mirror. As long as it is
 not enrolled, repeat `set-recover` with `--execute`, as shown below: that
-installs the mirror and changes nothing else in a finished preparation.
+installs the mirror and completes any partial substring index. It does not
+create a missing substring index.
 
 The source is opened read-only. Its graphs, fences, ownership, transaction
 history and accepted writes remain unchanged. Writes accepted after the sealed
@@ -150,7 +151,10 @@ the stop, for later writes to the enrolled owner, and in the legacy file during
 a reverse. A new copy after a reverse gets its own index in the same way.
 
 Every receipt has a `substring_index` object. `owner_complete` describes the
-candidate. `set-prepare` also reports `source_complete`, in the dry run as well.
+candidate. While the journal is in `intent`, `owner_complete` is `false` even
+if the index covers the empty file. Finish the import with `set-recover`
+before checking whether the candidate needs a backfill.
+`set-prepare` also reports `source_complete`, in the dry run as well.
 If the source has no index, or an incomplete one, the candidate gets none, and
 `note` says so. A resumed preparation follows the source as it was at the sealed
 cut.
@@ -180,9 +184,10 @@ these reads grow with the file. Run
 `cargo test --release --no-default-features --lib substring_index_cost -- --ignored --nocapture`
 to repeat the measurement.
 
-The keyword index (`lexical_fts`) is not built. Keyword search runs only on the
-primary file. A routed owner file is read through SPARQL, which does not use
-that index.
+Preparation skips the keyword index (`lexical_fts`). Keyword search runs on
+the primary file. The SPARQL function `urn:quipu:textMatch` uses that index,
+but attached reads refuse the function and `/graph-sets/query` runs against
+a scratch copy. Neither path uses the owner's keyword index.
 
 ## Inspect and recover
 

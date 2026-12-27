@@ -171,9 +171,13 @@ impl Store {
             None
         };
         if state != Some(true) {
-            return Err(Error::InvalidValue(
-                "keyword index is not ready; run bounded lexical backfill batches".into(),
-            ));
+            let message = if self.is_enrolled()? {
+                "keyword index is not ready; this search runs on the primary file, \
+                 where the index must be built before enrollment"
+            } else {
+                "keyword index is not ready; run bounded lexical backfill batches"
+            };
+            return Err(Error::InvalidValue(message.into()));
         }
         if graphs.iter().any(|g| *g != 0) && !self.conn.query_row(
             "SELECT EXISTS(SELECT 1 FROM pragma_table_info('lexical_progress') WHERE name='scope_version')", [], |r| r.get::<_, bool>(0))? {

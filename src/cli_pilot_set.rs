@@ -69,17 +69,23 @@ fn details(status: &Status, owner: &str, catalog: Option<&str>) -> Json {
 
 /// What the receipt says about the substring index. `source` is known only to
 /// `set-prepare`; the other verbs never open the source file.
-fn substring_index(owner: &str, source: Option<bool>, planned: bool) -> Result<Json, String> {
-    let complete = open_ro(owner)?
-        .substring_index_ready()
-        .map_err(|e| e.to_string())?;
+fn substring_index(owner: &str, source: Option<bool>, phase: Phase) -> Result<Json, String> {
+    // Intent may already have an index covering zero facts. Only a finished
+    // import can establish coverage of the sealed cut.
+    let complete = phase == Phase::AwaitingAdmission
+        && open_ro(owner)?
+            .substring_index_ready()
+            .map_err(|e| e.to_string())?;
     let mut out = json!({"owner_complete":complete});
     if let Some(source) = source {
         out["source_complete"] = json!(source);
     }
-    out["note"] = json!(match (complete, source, planned) {
+    out["note"] = json!(match (complete, source, phase) {
         (true, ..) => "the owner file has a complete substring index",
-        (false, Some(true), true) => "--execute builds it in the owner file",
+        (_, _, Phase::Abandoned) => "preparation abandoned; do not enroll this owner file",
+        (false, None, Phase::Intent) =>
+            "the import is unfinished; complete it with set-recover --execute before checking the index",
+        (false, Some(true), Phase::Intent) => "--execute builds it in the owner file",
         (false, Some(false), _) =>
             "the source file has no complete substring index, so the owner file gets none; \
              a composed query that requires it will refuse this file. Before enrollment, \
@@ -127,7 +133,7 @@ fn prepare(rest: &[String]) -> Out {
     };
     let mut body = details(&state, owner, Some(cat));
     body["substring_index"] =
-        substring_index(owner, Some(plan.source_has_substring_index()), !execute)?;
+        substring_index(owner, Some(plan.source_has_substring_index()), state.phase)?;
     if !execute {
         body["next_command"] = json!([
             "quipu",
@@ -169,7 +175,7 @@ fn status(rest: &[String]) -> Out {
     }
     drop(candidate);
     let mut body = details(&state, owner, f.opt("--graph-set"));
-    body["substring_index"] = substring_index(owner, None, false)?;
+    body["substring_index"] = substring_index(owner, None, state.phase)?;
     Ok(receipt(
         "set-status",
         false,
@@ -202,7 +208,7 @@ fn recover(rest: &[String]) -> Out {
         state
     };
     let mut body = details(&state, owner, Some(cat));
-    body["substring_index"] = substring_index(owner, None, false)?;
+    body["substring_index"] = substring_index(owner, None, state.phase)?;
     Ok(receipt(
         "set-recover",
         execute,

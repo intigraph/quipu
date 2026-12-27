@@ -429,3 +429,44 @@ fn resume_reverse_publishes_only_the_missing_successor() {
     }
     assert_eq!(fs::read(&live).unwrap(), successor);
 }
+
+#[test]
+fn interrupted_import_does_not_report_a_complete_owner_index() {
+    let l = fixture_with(
+        |_, legacy| {
+            while !legacy.backfill_substring_batch(100).unwrap().complete {}
+        },
+    );
+    let owner = l.s("owner.db");
+    let catalog = l.s("plan.json");
+    {
+        let legacy = Store::open_read_only(&l.s("legacy.db")).unwrap();
+        let mut candidate = Store::open(&owner).unwrap();
+        let bytes = std::fs::read(&catalog).unwrap();
+        let plan = candidate
+            .plan_graph_set_prepare(&legacy, &bytes, GRAPHS[0])
+            .unwrap();
+        candidate.begin_graph_set_prepare(&plan).unwrap();
+        // The index covers the empty file, before any member was imported.
+        assert!(candidate.substring_index_ready().unwrap());
+    }
+    let status = || l.ok(&["set-status", "--owner-file", &owner]);
+    let mut recover = vec![
+        "set-recover",
+        "--owner-file",
+        &owner,
+        "--graph-set",
+        &catalog,
+    ];
+    for receipt in [status(), l.ok(&recover)] {
+        assert_eq!(receipt["journal"]["phase"], "intent");
+        let index = &receipt["substring_index"];
+        assert_eq!(index["owner_complete"], false);
+        assert!(index["note"].as_str().unwrap().contains("import"));
+    }
+    recover.push("--execute");
+    for receipt in [l.ok(&recover), status()] {
+        assert_eq!(receipt["journal"]["phase"], "awaiting-admission");
+        assert_eq!(receipt["substring_index"]["owner_complete"], true);
+    }
+}
