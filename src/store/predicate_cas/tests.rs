@@ -149,3 +149,65 @@ fn current_preserves_callers_snapshot() {
         Some(("first".into(), tx))
     );
 }
+
+#[test]
+fn moved_permissions_recheck_fence_under_reservation() {
+    let (_dir, mut reader, mut writer, mut grant) = fixture();
+    let graph = writer.graph_create("urn:classes").unwrap();
+    let class = eligibility(&writer, Op::Assert);
+    writer
+        .transact_to_graph(&[class], NOW, None, None, graph)
+        .unwrap();
+    grant.class_graph = Some("urn:classes".into());
+    let mut pending = Some(writer);
+    reader
+        .conn
+        .authorizer(Some(move |ctx: AuthContext<'_>| {
+            if matches!(
+                ctx.action,
+                AuthAction::Savepoint {
+                    savepoint_name: "quipu_transact",
+                    ..
+                }
+            ) && let Some(writer) = pending.take()
+            {
+                writer.fence_routed_graph("urn:classes", 1, 1).unwrap();
+            }
+            Authorization::Allow
+        }))
+        .unwrap();
+    let result = grant.compare_and_set(
+        &mut reader,
+        SUBJECT,
+        PREDICATE,
+        None,
+        Some("second"),
+        "urn:actor",
+    );
+    assert!(
+        matches!(&result, Err(Error::GraphMoved { graph, .. }) if graph == "urn:classes"),
+        "{result:?}"
+    );
+    let entity = reader.lookup(SUBJECT).unwrap().unwrap();
+    assert!(reader.entity_facts_in_graph(entity, 0).unwrap().is_empty());
+}
+
+#[test]
+fn moved_permissions_unreadable_fence_only_blocks_named_grants() {
+    let (_dir, mut reader, _, mut grant) = fixture();
+    let tx = initialize(&mut reader);
+    reader
+        .conn
+        .execute_batch("CREATE TABLE routed_graph_fence (broken TEXT)")
+        .unwrap();
+    assert_eq!(
+        grant.current(&reader, SUBJECT, PREDICATE).unwrap(),
+        Some(("first".into(), tx))
+    );
+    grant.class_graph = Some("urn:classes".into());
+    let err = grant.current(&reader, SUBJECT, PREDICATE).unwrap_err();
+    assert!(
+        err.to_string().contains("cannot read routed graph fence"),
+        "{err}"
+    );
+}

@@ -380,6 +380,7 @@ fn effect_escalates(effect: &str) -> bool {
 /// transaction N, and that transaction's own time. ONE evaluator serves both,
 /// so the shadow cannot drift from the gate it models (aegis-xfuch4.2).
 pub(crate) struct EvalCtx<'a> {
+    graphs: crate::moved_graphs::WriteGraphs,
     pub(crate) store: &'a Store,
     pub(crate) at: TemporalContext,
     /// `None` = the wall clock, read at the moment the router needs it.
@@ -391,6 +392,7 @@ impl<'a> EvalCtx<'a> {
     pub(crate) fn live(store: &'a Store) -> Self {
         Self {
             store,
+            graphs: Default::default(),
             at: TemporalContext::default(),
             now: store.gate_clock,
         }
@@ -400,6 +402,7 @@ impl<'a> EvalCtx<'a> {
     pub(crate) fn as_of(store: &'a Store, tx: i64, now: i64) -> Self {
         Self {
             store,
+            graphs: Default::default(),
             at: TemporalContext {
                 as_of_tx: Some(tx),
                 ..TemporalContext::default()
@@ -412,7 +415,18 @@ impl<'a> EvalCtx<'a> {
         self.now.unwrap_or_else(now_secs)
     }
 
-    fn ask(&self, ask: &str) -> Result<bool> {
+    fn ask(&self, ask: &str, policy: &str) -> Result<bool> {
+        if self.at.as_of_tx.is_none() {
+            self.graphs
+                .check_query(self.store, ask)
+                .map_err(|err| match err {
+                    Error::GraphMoved { graph, reason } => Error::GraphMoved {
+                        graph,
+                        reason: format!("policy {policy}: {reason}"),
+                    },
+                    other => other,
+                })?;
+        }
         match sparql::query_temporal(self.store, ask, &self.at)? {
             QueryResult::Ask(b) => Ok(b),
             _ => Err(Error::InvalidValue(
@@ -498,7 +512,7 @@ pub(crate) fn judge_claim_as_enforced(
     // `unknown` (distinct from unsatisfied) and the write is NOT blocked.
     if let Some(probe) = &policy.evidence_probe {
         let bound_probe = probe.replace("$target", &target);
-        if !ctx.ask(&bound_probe)? {
+        if !ctx.ask(&bound_probe, &policy.policy_iri)? {
             // Recorded as `unknown`, not skipped. "No evidence yet" and "never
             // evaluated" are different facts, and an absent verdict makes the
             // gate look as though the policy did not apply.
@@ -507,7 +521,7 @@ pub(crate) fn judge_claim_as_enforced(
     }
 
     let bound_claim = policy.claim.replace("$target", &target);
-    let held = ctx.ask(&bound_claim)?;
+    let held = ctx.ask(&bound_claim, &policy.policy_iri)?;
     // Test-only evaluator mutation: the shadow gate's sabotage arm proves a
     // wrong evaluator SURFACES against recorded verdicts (aegis-xfuch4.2).
     #[cfg(test)]

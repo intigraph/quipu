@@ -16,6 +16,7 @@ pub(super) struct Guard {
 
 impl Guard {
     pub(super) fn verify(&self, store: &Store, entity: i64, attribute: i64) -> Result<()> {
+        self.grant.check_class_graph(store)?;
         let head = self.grant.head(store, entity, Some(attribute))?;
         if head.map(|f| f.tx) != self.expected {
             return Err(Error::ConditionalWriteConflict);
@@ -36,6 +37,13 @@ impl PredicateGrant {
             }
             Datatype::DateTime => Err(Error::InvalidValue("expected xsd:dateTime".into())),
         }
+    }
+
+    fn check_class_graph(&self, store: &Store) -> Result<()> {
+        if let Some(graph) = &self.class_graph {
+            crate::moved_graphs::WriteGraphs::default().check_named(store, graph)?;
+        }
+        Ok(())
     }
 
     fn head(&self, store: &Store, entity: i64, attribute: Option<i64>) -> Result<Option<Fact>> {
@@ -98,6 +106,8 @@ impl PredicateGrant {
         } else {
             None
         };
+        // A subject added only in the owner may have no local id.
+        self.check_class_graph(store)?;
         let entity = store.lookup(subject)?.ok_or_else(denied)?;
         Ok((entity, self.head(store, entity, store.lookup(predicate)?)?))
     }

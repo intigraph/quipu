@@ -26,13 +26,47 @@ fn names(store: &Store) -> &[String] {
 fn refusal(graph: &str, reason: &'static str) -> Error {
     Error::GraphMoved {
         graph: graph.to_owned(),
-        reason,
+        reason: reason.into(),
     }
 }
 
 /// Refuse a request that names `graph` when that graph has moved.
 pub(crate) fn refuse_named(store: &Store, graph: &str) -> Result<()> {
-    if names(store).iter().any(|moved| moved == graph) {
+    check_named(names(store), graph)
+}
+
+/// One live write evaluation. A handle may predate publication or have no
+/// server configuration. Never reuse this snapshot across reservations.
+#[derive(Default)]
+pub(crate) struct WriteGraphs {
+    moved: std::cell::OnceCell<std::result::Result<Vec<String>, String>>,
+}
+
+impl WriteGraphs {
+    fn load(&self, store: &Store) -> Result<&[String]> {
+        self.moved
+            .get_or_init(|| {
+                let mut moved = store
+                    .routed_graphs_fenced()
+                    .map_err(|err| format!("cannot read routed graph fence: {err}"))?;
+                moved.extend_from_slice(names(store));
+                Ok(moved)
+            })
+            .as_deref()
+            .map_err(|reason| Error::PolicyDenied(reason.clone()))
+    }
+
+    pub(crate) fn check_named(&self, store: &Store, graph: &str) -> Result<()> {
+        check_named(self.load(store)?, graph)
+    }
+
+    pub(crate) fn check_query(&self, store: &Store, text: &str) -> Result<()> {
+        check_query(store, self.load(store)?, text)
+    }
+}
+
+fn check_named(moved: &[String], graph: &str) -> Result<()> {
+    if moved.iter().any(|name| name == graph) {
         return Err(refusal(graph, NAMED));
     }
     Ok(())
@@ -58,11 +92,11 @@ pub(crate) fn refuse_head(store: &Store, tx: Option<i64>, graphs: &[String]) -> 
 }
 
 /// [`refuse_named`], also looking through a registered dataset's members.
-fn refuse_named_or_dataset(store: &Store, name: &str) -> Result<()> {
-    refuse_named(store, name)?;
+fn refuse_named_or_dataset(store: &Store, moved: &[String], name: &str) -> Result<()> {
+    check_named(moved, name)?;
     if store.is_dataset(name)? {
         for member in store.dataset_members(name)? {
-            refuse_named(store, &member.graph_iri)?;
+            check_named(moved, &member.graph_iri)?;
         }
     }
     Ok(())
@@ -70,7 +104,11 @@ fn refuse_named_or_dataset(store: &Store, name: &str) -> Result<()> {
 
 /// Refuse a query text that this store would answer from a frozen copy.
 pub(crate) fn refuse_query(store: &Store, text: &str) -> Result<()> {
-    let Some(first) = names(store).first() else {
+    check_query(store, names(store), text)
+}
+
+fn check_query(store: &Store, moved: &[String], text: &str) -> Result<()> {
+    let Some(first) = moved.first() else {
         return Ok(());
     };
     // A text that does not parse is the evaluator's error to report.
@@ -85,7 +123,7 @@ pub(crate) fn refuse_query(store: &Store, text: &str) -> Result<()> {
     selected
         .graphs
         .iter()
-        .try_for_each(|name| refuse_named_or_dataset(store, name))
+        .try_for_each(|name| refuse_named_or_dataset(store, moved, name))
 }
 
 /// Refuse a [`crate::tool_query`] request that would read a frozen copy.
@@ -95,7 +133,7 @@ pub(crate) fn refuse_query_request(store: &Store, request: &JsonValue) -> Result
         return Ok(());
     }
     if let Some(name) = request["graph"].as_str() {
-        refuse_named_or_dataset(store, name)?;
+        refuse_named_or_dataset(store, moved, name)?;
     }
     let kinds: Vec<String> = request["include_kinds"]
         .as_array()

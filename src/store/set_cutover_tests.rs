@@ -562,3 +562,70 @@ fn empty_members_publish_and_late_facts_are_caught_up() {
         assert!(l.run(true, |_| Ok(())).unwrap().published);
     }
 }
+
+#[test]
+fn moved_permissions_ignore_frozen_classes() {
+    const CLASS: &str = "urn:Allowed";
+    const P: &str = "urn:slot";
+    let grant: crate::crew_credentials::PredicateGrant = serde_json::from_value(json!({
+        "kind":"predicate-cas","predicate":P,"subject_classes":[CLASS],
+        "class_graph":GRAPHS[0],"datatype":"http://www.w3.org/2001/XMLSchema#string"
+    }))
+    .unwrap();
+    let change = |s: &mut Store, subject: &str, op| {
+        let graph = s.graph_create(GRAPHS[0]).unwrap();
+        let d = Datum {
+            entity: s.intern(subject).unwrap(),
+            attribute: s.intern(crate::namespace::RDF_TYPE).unwrap(),
+            value: Value::Ref(s.intern(CLASS).unwrap()),
+            valid_from: AT.into(),
+            valid_to: None,
+            op,
+        };
+        s.transact_to_graph(&[d], LATER, None, None, graph).unwrap();
+    };
+    let mut lab = Lab::prepared_filled(false, None, &|s, g| {
+        write(s, g, Value::Str("seed".into()));
+        if g == GRAPHS[0] {
+            change(s, "urn:old", Op::Assert);
+        }
+    });
+    assert_eq!(grant.current(&lab.legacy, "urn:old", P).unwrap(), None);
+    assert_eq!(
+        grant
+            .current(&lab.legacy, "urn:new", P)
+            .unwrap_err()
+            .to_string(),
+        "policy denied: predicate access denied"
+    );
+    lab.seal();
+    assert!(lab.run(true, |_| Ok(())).unwrap().published);
+    change(&mut lab.owner, "urn:old", Op::Retract);
+    change(&mut lab.owner, "urn:new", Op::Assert);
+    assert!(grant.current(&lab.owner, "urn:old", P).is_err());
+    assert_eq!(grant.current(&lab.owner, "urn:new", P).unwrap(), None);
+    let s = &mut lab.legacy;
+    for configured in [false, true] {
+        if configured {
+            s.set_moved_graphs(GRAPHS.map(String::from).to_vec());
+        }
+        for subject in ["urn:old", "urn:new"] {
+            let read = grant.current(s, subject, P);
+            let write = grant.compare_and_set(s, subject, P, None, Some("changed"), "urn:writer");
+            assert!(
+                matches!(&read,Err(Error::GraphMoved{graph,..}) if graph == GRAPHS[0])
+                    && matches!(&write,Err(Error::GraphMoved{graph,..}) if graph == GRAPHS[0]),
+                "{read:?} {write:?}"
+            );
+        }
+        let changed: bool = s
+            .conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM facts WHERE g=0 AND a=?1)",
+                [s.lookup(P).unwrap()],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert!(!changed);
+    }
+}

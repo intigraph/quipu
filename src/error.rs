@@ -25,7 +25,7 @@ pub enum Error {
         /// The moved graph's exact IRI.
         graph: String,
         /// Why the request cannot be answered without it, in one line.
-        reason: &'static str,
+        reason: String,
     },
     /// A complete-set declaration or retained-state seal failed admission.
     #[cfg(all(unix, feature = "ownership-witness-s3", not(target_arch = "wasm32")))]

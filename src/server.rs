@@ -437,6 +437,16 @@ async fn main() {
     }
 
     let attest_store = state.clone();
+    if let Some(catalog) = &set_catalog {
+        for graph in catalog
+            .routed_members()
+            .filter(|g| auth_policy.uses_class_graph(g))
+        {
+            eprintln!(
+                "warning: predicate grant class_graph {graph} has moved, /current and /predicate/cas will refuse affected grants"
+            );
+        }
+    }
     let graph_set_reads = graph_sets_startup::start(&config, &state, set_catalog);
     let routes = update::cas::configure(api_routes(), &config.server);
     let app = knot_durable::mount_pilot(routes, &config, &state);
