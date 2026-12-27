@@ -590,6 +590,14 @@ fn moved_permissions_ignore_frozen_classes() {
             change(s, "urn:old", Op::Assert);
         }
     });
+    assert_eq!(grant.current(&lab.legacy, "urn:old", P).unwrap(), None);
+    assert_eq!(
+        grant
+            .current(&lab.legacy, "urn:new", P)
+            .unwrap_err()
+            .to_string(),
+        "policy denied: predicate access denied"
+    );
     lab.seal();
     assert!(lab.run(true, |_| Ok(())).unwrap().published);
     change(&mut lab.owner, "urn:old", Op::Retract);
@@ -597,19 +605,27 @@ fn moved_permissions_ignore_frozen_classes() {
     assert!(grant.current(&lab.owner, "urn:old", P).is_err());
     assert_eq!(grant.current(&lab.owner, "urn:new", P).unwrap(), None);
     let s = &mut lab.legacy;
-    assert_eq!(grant.current(s, "urn:old", P).unwrap(), None);
-    assert!(matches!(
-        grant.current(s, "urn:new", P),
-        Err(Error::PolicyDenied(_))
-    ));
-    s.set_moved_graphs(GRAPHS.map(String::from).to_vec());
-    for subject in ["urn:old", "urn:new"] {
-        let read = grant.current(s, subject, P);
-        let write = grant.compare_and_set(s, subject, P, None, Some("changed"), "urn:writer");
-        assert!(
-            matches!(&read,Err(Error::GraphMoved{graph,..}) if graph == GRAPHS[0])
-                && matches!(&write,Err(Error::GraphMoved{graph,..}) if graph == GRAPHS[0]),
-            "{read:?} {write:?}"
-        );
+    for configured in [false, true] {
+        if configured {
+            s.set_moved_graphs(GRAPHS.map(String::from).to_vec());
+        }
+        for subject in ["urn:old", "urn:new"] {
+            let read = grant.current(s, subject, P);
+            let write = grant.compare_and_set(s, subject, P, None, Some("changed"), "urn:writer");
+            assert!(
+                matches!(&read,Err(Error::GraphMoved{graph,..}) if graph == GRAPHS[0])
+                    && matches!(&write,Err(Error::GraphMoved{graph,..}) if graph == GRAPHS[0]),
+                "{read:?} {write:?}"
+            );
+        }
+        let changed: bool = s
+            .conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM facts WHERE g=0 AND a=?1)",
+                [s.lookup(P).unwrap()],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert!(!changed);
     }
 }

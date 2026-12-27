@@ -412,7 +412,15 @@ fn moved_permissions_refuse_stale_policy_evidence() {
     define_policy(&mut store, "urn:local", NOTE_TYPE, REQUIRE_LABEL);
     store.governance_config_mut().enforce_on_write = true;
     assert!(ask(&store, &claim.replace("$target", "<urn:doc>")));
-    store.set_moved_graphs(vec!["urn:evidence".into()]);
+    let note = assert_datum(&store, "urn:note", RDF_TYPE, type_ref(&store, NOTE_TYPE));
+    let denied = store
+        .transact(std::slice::from_ref(&note), TS, None, None)
+        .unwrap_err();
+    assert_eq!(
+        denied.to_string(),
+        "policy denied: 'urn:note' blocked by policy 'urn:local' (effect 'deny', target type 'http://ex/Note'): claim unsatisfied."
+    );
+    store.fence_routed_graph("urn:evidence", 1, 1).unwrap();
     let doc = assert_datum(&store, "urn:doc", RDF_TYPE, type_ref(&store, DOC_TYPE));
     let err = store.transact(&[doc], TS, None, None).unwrap_err();
     assert!(
@@ -421,11 +429,13 @@ fn moved_permissions_refuse_stale_policy_evidence() {
     );
     assert!(err.to_string().contains("urn:gate"));
     assert!(!has_any_fact(&store, "urn:doc"));
-    let note = assert_datum(&store, "urn:note", RDF_TYPE, type_ref(&store, NOTE_TYPE));
-    assert!(matches!(
-        store.transact(std::slice::from_ref(&note), TS, None, None),
-        Err(Error::PolicyDenied(_))
-    ));
+    assert_eq!(
+        store
+            .transact(std::slice::from_ref(&note), TS, None, None)
+            .unwrap_err()
+            .to_string(),
+        denied.to_string()
+    );
     let label = assert_datum(&store, "urn:note", RDFS_LABEL, Value::Str("ok".into()));
     store.transact(&[note, label], TS, None, None).unwrap();
 }

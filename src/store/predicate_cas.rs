@@ -40,7 +40,10 @@ impl PredicateGrant {
     }
 
     fn check_class_graph(&self, store: &Store) -> Result<()> {
-        crate::moved_graphs::unmoved(store, self.class_graph.as_deref()).map(|_| ())
+        if let Some(graph) = &self.class_graph {
+            crate::moved_graphs::WriteGraphs::default().check_named(store, graph)?;
+        }
+        Ok(())
     }
 
     fn head(&self, store: &Store, entity: i64, attribute: Option<i64>) -> Result<Option<Fact>> {

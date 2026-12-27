@@ -380,6 +380,7 @@ fn effect_escalates(effect: &str) -> bool {
 /// transaction N, and that transaction's own time. ONE evaluator serves both,
 /// so the shadow cannot drift from the gate it models (aegis-xfuch4.2).
 pub(crate) struct EvalCtx<'a> {
+    graphs: crate::moved_graphs::WriteGraphs,
     pub(crate) store: &'a Store,
     pub(crate) at: TemporalContext,
     /// `None` = the wall clock, read at the moment the router needs it.
@@ -391,6 +392,7 @@ impl<'a> EvalCtx<'a> {
     pub(crate) fn live(store: &'a Store) -> Self {
         Self {
             store,
+            graphs: Default::default(),
             at: TemporalContext::default(),
             now: store.gate_clock,
         }
@@ -400,6 +402,7 @@ impl<'a> EvalCtx<'a> {
     pub(crate) fn as_of(store: &'a Store, tx: i64, now: i64) -> Self {
         Self {
             store,
+            graphs: Default::default(),
             at: TemporalContext {
                 as_of_tx: Some(tx),
                 ..TemporalContext::default()
@@ -414,13 +417,15 @@ impl<'a> EvalCtx<'a> {
 
     fn ask(&self, ask: &str, policy: &str) -> Result<bool> {
         if self.at.as_of_tx.is_none() {
-            crate::moved_graphs::refuse_query(self.store, ask).map_err(|err| match err {
-                Error::GraphMoved { graph, reason } => Error::GraphMoved {
-                    graph,
-                    reason: format!("policy {policy}: {reason}"),
-                },
-                other => other,
-            })?;
+            self.graphs
+                .check_query(self.store, ask)
+                .map_err(|err| match err {
+                    Error::GraphMoved { graph, reason } => Error::GraphMoved {
+                        graph,
+                        reason: format!("policy {policy}: {reason}"),
+                    },
+                    other => other,
+                })?;
         }
         match sparql::query_temporal(self.store, ask, &self.at)? {
             QueryResult::Ask(b) => Ok(b),
