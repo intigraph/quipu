@@ -13,6 +13,8 @@ use std::fs::File;
 pub(crate) struct HeldLock {
     file: File,
     owner: u32,
+    #[cfg(target_os = "linux")]
+    marker: Option<memmap2::MmapMut>,
     unlock: fn(&File) -> std::io::Result<()>,
 }
 
@@ -25,9 +27,49 @@ impl HeldLock {
         Self {
             file,
             owner: std::process::id(),
+            #[cfg(target_os = "linux")]
+            marker: owner_marker(),
             unlock,
         }
     }
+
+    fn is_owner(&self) -> bool {
+        if self.owner != std::process::id() {
+            return false;
+        }
+        #[cfg(target_os = "linux")]
+        {
+            self.marker.as_ref().is_some_and(|page| {
+                // SAFETY: the mapping owns one initialized byte. Reload it
+                // because the kernel can clear it without a Rust write.
+                #[allow(unsafe_code)]
+                unsafe {
+                    page.as_ptr().read_volatile() == 1
+                }
+            })
+        }
+        #[cfg(not(target_os = "linux"))]
+        true
+    }
+}
+
+// A child in a new PID namespace can have the very same PID as its parent.
+// Linux clears this private byte in every forked copy, even for a raw fork.
+// Never reset an inherited marker when the child acquires a lock of its own.
+// If mapping or advice fails, rely on last close: that can delay reacquisition
+// until exec, but cannot let a child explicitly unlock a live parent's file.
+#[cfg(target_os = "linux")]
+fn owner_marker() -> Option<memmap2::MmapMut> {
+    let mut page = memmap2::MmapMut::map_anon(1).ok()?;
+    // SAFETY: map_anon owns a page-aligned private anonymous mapping. The
+    // advice covers its single byte and changes only future child mappings.
+    #[allow(unsafe_code)]
+    let status = unsafe { libc::madvise(page.as_mut_ptr().cast(), 1, libc::MADV_WIPEONFORK) };
+    if status != 0 {
+        return None;
+    }
+    page[0] = 1;
+    Some(page)
 }
 
 impl std::ops::Deref for HeldLock {
@@ -47,7 +89,7 @@ impl Drop for HeldLock {
     fn drop(&mut self) {
         // On failure the close that follows still releases the lock, as soon
         // as the last copy is gone. No holder can be admitted wrongly.
-        if self.owner == std::process::id() {
+        if self.is_owner() {
             let _ = (self.unlock)(&self.file);
         }
     }

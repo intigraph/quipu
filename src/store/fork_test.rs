@@ -71,6 +71,16 @@ impl Drop for Forked {
 
 #[test]
 fn forked_child_dropping_its_copy_preserves_parent_lock() {
+    check_child_drop(false);
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn forked_child_with_matching_pid_preserves_parent_lock() {
+    check_child_drop(true);
+}
+
+fn check_child_drop(matching_pid: bool) {
     alone(|| {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("lock");
@@ -79,10 +89,15 @@ fn forked_child_dropping_its_copy_preserves_parent_lock() {
         let mut held = Some(super::HeldLock::new(file));
         let mut command = Command::new("true");
         // SAFETY: drop only the file guard, never SQLite or other Store state.
-        // The child only checks the pid and closes its descriptor.
+        // The child only reads process identity and closes its descriptor.
         #[allow(unsafe_code)]
         unsafe {
             command.pre_exec(move || {
+                // Model PID 1 in a nested PID namespace without requiring
+                // namespace privileges. Only the child's copy is changed.
+                if matching_pid && let Some(lock) = &mut held {
+                    lock.owner = std::process::id();
+                }
                 drop(held.take());
                 Ok(())
             });
@@ -93,6 +108,8 @@ fn forked_child_dropping_its_copy_preserves_parent_lock() {
             other.try_lock(),
             Err(std::fs::TryLockError::WouldBlock)
         ));
+        // Another inherited descriptor must not delay the real owner.
+        let _child = Forked::now();
         drop(command);
         other.try_lock().unwrap();
     });
