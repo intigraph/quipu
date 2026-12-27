@@ -290,6 +290,8 @@ fn acquire_from(
     #[cfg(unix)]
     rustix::fs::flock(&lock, rustix::fs::FlockOperation::NonBlockingLockExclusive)
         .map_err(|_| error("GPU acquisition already active; no competing download"))?;
+    #[cfg(unix)]
+    let _lock = crate::store::held_lock::HeldLock::new(lock);
     let destination = cache.join(VERSION);
     if present(&destination)? {
         return verify(&destination, expected);

@@ -342,6 +342,10 @@ fn one_operation_leaves_exactly_what_the_two_commands_leave_and_reads_once() {
 
 #[test]
 fn interruption_at_every_step_is_finished_by_either_way_with_the_same_result() {
+    check_interruption_at_every_step(|| ());
+}
+
+fn check_interruption_at_every_step<T>(on_interrupt: impl Fn() -> T) {
     let e = Enrolled::new(Lab::changed(false, false));
     let mut steps = Vec::new();
     e.stop(|step| {
@@ -357,9 +361,11 @@ fn interruption_at_every_step_is_finished_by_either_way_with_the_same_result() {
         for two_commands in [false, true] {
             e.restore();
             let mut n = 0;
+            let mut held = None;
             let crash = e.stop(|_| {
                 n += 1;
                 if n == stop + 1 {
+                    held = Some(on_interrupt());
                     return Err(refused("injected crash"));
                 }
                 Ok(())
@@ -377,6 +383,7 @@ fn interruption_at_every_step_is_finished_by_either_way_with_the_same_result() {
             assert!(status.published);
             assert_eq!(e.outcome(), expected, "{step}, two: {two_commands}");
             e.reverse(&expected);
+            drop(held);
         }
     }
 }

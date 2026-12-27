@@ -4774,6 +4774,7 @@ dependencies = [
  "lancedb",
  "libc",
  "md-5",
+ "memmap2",
  "minijinja",
  "ndarray 0.16.1",
  "ort",

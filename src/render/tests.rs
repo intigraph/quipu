@@ -516,3 +516,30 @@ mod post_swap {
         assert!(stages(dir.path()).is_empty());
     }
 }
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn forked_child_does_not_extend_publication_lock() {
+    use crate::store::held_lock::fork_test::{Forked, alone};
+    use std::{cell::RefCell, rc::Rc};
+    alone(|| {
+        let dir = tempfile::tempdir().unwrap();
+        let dest = dir.path().join("owned");
+        let store = Store::open_in_memory().unwrap();
+        let plan = prepare(
+            &store,
+            &request("SELECT ?content WHERE { VALUES ?content { 'hello' } }"),
+        )
+        .unwrap();
+        let child = Rc::new(RefCell::new(None));
+        let slot = child.clone();
+        publish::post_swap_faults::AFTER_SWAP.with(|hook| {
+            hook.replace(Some(Box::new(move |_, _| {
+                slot.replace(Some(Forked::now()));
+            })));
+        });
+        publish::publish(&plan, &dest, false).unwrap();
+        assert!(child.borrow().is_some());
+        assert!(publish::publish(&plan, &dest, true).unwrap().noop);
+    });
+}
