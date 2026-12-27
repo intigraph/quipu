@@ -179,9 +179,10 @@ impl Store {
             };
             return Err(Error::InvalidValue(message.into()));
         }
-        if graphs.iter().any(|g| *g != 0) && !self.conn.query_row(
-            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('lexical_progress') WHERE name='scope_version')", [], |r| r.get::<_, bool>(0))? {
-            return Err(Error::InvalidValue("named-graph keyword index needs an explicit bounded backfill upgrade".into()));
+        if graphs.iter().any(|g| *g != 0) && !self.lexical_index_installed()? {
+            return Err(Error::InvalidValue(
+                "named-graph keyword index needs an explicit bounded backfill upgrade".into(),
+            ));
         }
         let expr = match_expression(query.0)?;
         let mut predicates = Vec::new();
