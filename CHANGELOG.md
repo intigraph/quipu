@@ -231,6 +231,7 @@ Removed files
 - *(set-reverse)* Invalidate the legacy digest after a failed step (#1986)([717d3bd](https://github.com/scbrown/quipu/commit/717d3bd3fd3a461657c59d4aff868c2d695deda3))
 - *(replication)* Scope signed shape history and keep verified relay reads available (#1985)([d80cc06](https://github.com/scbrown/quipu/commit/d80cc0610f9c83439c614ad2d9f1fb1464380c8e))
 - *(pilot)* Report incomplete owner indexes until graph-set import finishes (#1989)([a5554d6](https://github.com/scbrown/quipu/commit/a5554d6a97909e0abb0b85acb3cd5e617b95418c))
+- *(store)* Check columns only in SQLite’s main schema for lexical index readiness, named-graph keyword search and knot ownership (#1992)([cf13d3d](https://github.com/scbrown/quipu/commit/cf13d3d0662152738b276aba8f06efa69f350f2a))
 - *(governance)* Refuse write decisions based on moved graphs (#1987)([abf4252](https://github.com/scbrown/quipu/commit/abf42527d2cfa71aa36ca517802a9d52999374fb))
 - *(locks)* Preserve process ownership across fork (#1988)([fe4952f](https://github.com/scbrown/quipu/commit/fe4952fcfe2699eedee475ada58ddca2aab38e86))
 

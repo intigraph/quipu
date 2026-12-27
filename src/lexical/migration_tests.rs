@@ -209,3 +209,47 @@ fn failed_first_batch_rolls_back_entity_schema_and_progress() {
     assert!(s.conn.is_autocommit());
     assert!(s.backfill_lexical_batch(1).unwrap().complete);
 }
+
+#[test]
+fn attached_progress_does_not_skip_local_index_setup() {
+    let mut s = Store::open_in_memory().unwrap();
+    s.search_config_mut().keyword = true;
+    s.conn
+        .execute_batch(
+            "ATTACH ':memory:' AS layer;
+             CREATE TABLE layer.lexical_progress(scope_version INTEGER);",
+        )
+        .unwrap();
+
+    assert!(!s.scoped_lexical_ready().unwrap());
+    assert!(!s.lexical_index_installed().unwrap());
+    s.initialize_lexical_index().unwrap();
+    assert!(s.lexical_progress().unwrap().is_some());
+    assert!(s.lexical_index_installed().unwrap());
+}
+
+#[test]
+fn named_search_checks_the_primary_index_version() {
+    let mut s = Store::open_in_memory().unwrap();
+    s.search_config_mut().keyword = true;
+    // Search requires a complete local row before probing the version.
+    // A temporary view exposes the layer first in SQLite's lookup order.
+    s.conn
+        .execute_batch(
+            "CREATE TABLE main.lexical_progress(id, complete);
+             INSERT INTO main.lexical_progress VALUES(1, 1);
+             ATTACH ':memory:' AS layer;
+             CREATE TABLE layer.lexical_progress(id, complete, scope_version);
+             INSERT INTO layer.lexical_progress VALUES(1, 1, 2);
+             CREATE TEMP VIEW lexical_progress AS SELECT * FROM layer.lexical_progress;",
+        )
+        .unwrap();
+
+    let err = s
+        .keyword_search_hits_in_graphs("word", 1, None, None, &[1])
+        .unwrap_err();
+    assert!(
+        err.to_string().contains("bounded backfill upgrade"),
+        "{err}"
+    );
+}
