@@ -22,7 +22,9 @@ Stores and replication
 - A graph-set reverse can require temporary disk space beside each database (#1964). Reserve space for the largest member in each directory before starting.
 - With `[quipu.graph_sets]` enabled, feeds and projections answer 503 for a graph that another owner file holds (#1876, #1882). Read such a graph with `/query` and an explicit `FROM` or `GRAPH`, with central reads enabled.
 - An `identity` graph can no longer be frozen (#1737). Remove such graphs from freeze jobs.
-- You can go back from 0.20.0 to the version you ran before without losing data (tested with 0.19.27 and with a later development build): it opens, reads and writes the same store once its own settings are back in place, but 0.19.27 refuses all scoped writers until every stored `cas` grant is replaced, and a relay store made by 0.19.27 must be rebuilt when you upgrade.
+- In Linux x86-64 tests, 0.19.27 and development build a32a9c5d reopened, read and wrote stores used by 0.20.0 after we restored their original settings. We observed no loss of acknowledged writes after clean or forced stops.
+  Both older builds issued new signing prompts for grant revisions already used on 0.20.0. If you see a repeated prompt, check the original receipt before taking any action. In separate tests, repeat commits failed. We verified signing records only for the cases tested. We did not test signed mini promotion.
+  On 0.19.27, a stored `cas` grant blocks all scoped writers until you replace every such grant. Revocation alone is insufficient. Rebuild relay stores created by 0.19.27 when upgrading to 0.20.0. After restoring a backup, renew scoped writer grants.
 
 Command line: these calls now stop with exit code 2 and do nothing
 
