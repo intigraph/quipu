@@ -31,8 +31,18 @@ pub(super) struct SortedRows {
     runs: Vec<File>,
 }
 
+#[cfg(test)]
+thread_local! {
+    // Force the next sort on this test thread to spill its first row.
+    pub(super) static NEXT_SPILL_DIR: std::cell::Cell<Option<PathBuf>> = const { std::cell::Cell::new(None) };
+}
+
 impl SortedRows {
     pub(super) fn new(store: &Store) -> Self {
+        #[cfg(test)]
+        if let Some(dir) = NEXT_SPILL_DIR.take() {
+            return Self::with_budget(dir, 0);
+        }
         let dir = store
             .conn
             .path()
