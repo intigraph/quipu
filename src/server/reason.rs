@@ -204,9 +204,12 @@ fn evaluate(s: &SharedStore, i: &JsonValue) -> Result<JsonValue, AppError> {
         .and_then(JsonValue::as_str)
         .map_or_else(quipu::time::now_iso, str::to_string);
     let graph = match i.get("graph").and_then(JsonValue::as_str) {
-        Some(graph_iri) => st
-            .lookup(graph_iri)?
-            .ok_or_else(|| quipu::Error::InvalidValue(format!("unknown graph <{graph_iri}>")))?,
+        Some(graph_iri) => {
+            // Derivations go to a companion graph, which the fence does not cover.
+            st.refuse_moved_graph(graph_iri)?;
+            st.lookup(graph_iri)?
+                .ok_or_else(|| quipu::Error::InvalidValue(format!("unknown graph <{graph_iri}>")))?
+        }
         None => quipu::schema::ROOT_GRAPH,
     };
     st.intern_rule_heads(&ruleset)?;

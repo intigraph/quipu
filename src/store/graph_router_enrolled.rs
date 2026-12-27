@@ -3,7 +3,7 @@ use super::*;
 use crate::memory_budget::MemoryAllocation;
 use crate::ownership_handoff_model::WitnessHead;
 use crate::ownership_handoff_model::witness::s3::{Credentials, Location, S3Objects};
-use crate::ownership_handoff_model::witness::{ObjectWitness, Reply};
+use crate::ownership_handoff_model::witness::{ObjectWitness, Reply, first_record::NotKept};
 use crate::store::ownership_admission::{EnrolledStartup, WitnessSource};
 use std::path::PathBuf;
 use std::time::Duration;
@@ -58,6 +58,9 @@ impl WitnessSource for ProfileSource {
         // No cached head, assumed genesis or write to the witness. S1 owns the
         // fresh nonce and compares this live evidence with inventory/journal.
         self.witness.head_evidence(store_id, anchor)
+    }
+    fn keeps_first_record(&self) -> std::result::Result<(), NotKept> {
+        self.witness.keeps_first_record()
     }
 }
 

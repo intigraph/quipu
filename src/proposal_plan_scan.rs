@@ -257,6 +257,13 @@ pub fn render_text(plan: &ProposalPlan) -> String {
     }
     list(&mut s, "stored queries", &mut plan.stored_queries.iter());
     list(&mut s, "named graphs", &mut plan.named_graphs.iter());
+    if !plan.moved_graphs.is_empty() {
+        list(
+            &mut s,
+            "not scanned (moved to their own files)",
+            &mut plan.moved_graphs.iter(),
+        );
+    }
     list(&mut s, "snapshots", &mut plan.snapshots.iter());
     s.push_str("risk inputs:\n");
     for i in &plan.risk.inputs {

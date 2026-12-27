@@ -1,6 +1,6 @@
 use super::*;
 
-fn second_request(
+pub(super) fn second_request(
     store: &mut Store,
     grant: &Grant,
     proposals: &[Proposal],

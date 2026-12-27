@@ -70,6 +70,9 @@ impl WitnessSource for Source {
         }
         self.witness.head_evidence(store_id, anchor)
     }
+    fn keeps_first_record(&self) -> std::result::Result<(), NotKept> {
+        self.witness.keeps_first_record()
+    }
 }
 
 struct Fixture {
@@ -486,6 +489,9 @@ fn unknown_profile_refuses() {
             self.0
                 .head_evidence("not-the-inventory-profile", store_id, anchor, nonce)
         }
+        fn keeps_first_record(&self) -> std::result::Result<(), NotKept> {
+            self.0.keeps_first_record()
+        }
     }
     let config = EnrolledStartup {
         inventory: &f.inventory,
@@ -530,6 +536,9 @@ fn admission_through_the_s3_witness_backend_and_emulator() {
                 return Reply::Unknown;
             }
             self.0.head_evidence(store_id, anchor)
+        }
+        fn keeps_first_record(&self) -> std::result::Result<(), NotKept> {
+            self.0.keeps_first_record()
         }
     }
 

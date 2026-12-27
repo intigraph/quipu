@@ -131,6 +131,46 @@ fn candidate_and_admission_counts_are_separate_stages() {
 }
 
 #[test]
+fn a_zero_is_empty_only_when_the_search_coverage_was_complete() {
+    let with = |candidates, admitted, key: &str, value: Value| {
+        let mut body = response(candidates, admitted);
+        body[key] = value;
+        classify(Operation::Search, &body)
+    };
+    let scope = |partial: Value| json!({"partial":partial,"searched":1,"skipped":1});
+    // Partial coverage, or a coverage flag that proves nothing.
+    for (key, value) in [
+        ("search_scope", scope(json!(true))),
+        ("search_scope", scope(Value::Null)),
+        ("search_scope", scope(json!("false"))),
+        ("neighborhood", json!({"status":"partial"})),
+    ] {
+        let got = with(0, 0, key, value.clone());
+        assert_eq!(got.outcome, Outcome::Unknown, "{value}");
+        assert_eq!(got.zero_kind, None, "{value}");
+        // The observed counts still separate this from missing evidence.
+        assert_eq!(got.candidate_count, Some(0), "{value}");
+        assert_eq!(got.admitted_count, Some(0), "{value}");
+    }
+    // Complete coverage, including a serial search that reports no flag.
+    for (key, value) in [
+        ("search_scope", scope(json!(false))),
+        ("search_scope", json!({"searched":1})),
+        ("neighborhood", json!({"status":"no_seeds"})),
+    ] {
+        let got = with(0, 0, key, value.clone());
+        assert_eq!(got.outcome, Outcome::Empty, "{value}");
+        assert_eq!(got.zero_kind, Some(ZeroKind::NoCandidates), "{value}");
+    }
+    // Candidates that were seen keep their own outcome under partial coverage.
+    let hits = with(3, 1, "search_scope", scope(json!(true)));
+    assert_eq!(hits.outcome, Outcome::Hits);
+    let rejected = with(3, 0, "search_scope", scope(json!(true)));
+    assert_eq!(rejected.outcome, Outcome::NoContext);
+    assert_eq!(rejected.zero_kind, Some(ZeroKind::AllRejected));
+}
+
+#[test]
 fn damaged_contracts_cannot_manufacture_a_zero_or_a_hit() {
     for (candidates, admitted) in [(0, 0), (3, 0), (3, 1)] {
         let valid = response(candidates, admitted);

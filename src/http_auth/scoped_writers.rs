@@ -1,6 +1,11 @@
 use super::BearerPolicy;
 
 impl BearerPolicy {
+    /// Whether any predicate grant depends on this graph for subject types.
+    pub fn uses_class_graph(&self, graph: &str) -> bool {
+        self.scoped_writers.uses_class_graph(graph)
+    }
+
     /// Install a separate, fail-closed writer registry after all privileged
     /// registries are installed. Credential ids AND verifiers must be disjoint.
     pub fn with_scoped_writers(

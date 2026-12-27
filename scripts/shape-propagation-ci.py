@@ -2,14 +2,19 @@
 """Existing pre-commit CI entrypoint. Public source reads; no service writes."""
 from __future__ import annotations
 import hashlib
+from http.client import IncompleteRead
 import importlib.util
 import json
 import os
 from pathlib import Path, PurePosixPath
+import random
 import re
+import signal
 import subprocess
 import sys
 import tempfile
+import time
+import urllib.error
 import urllib.request
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -47,6 +52,65 @@ def revision_range(repo, env):
     return base, head
 
 
+MAX_SOURCE_BYTES = 2*1024*1024
+MAX_ATTEMPTS = 4
+DOWNLOAD_SECONDS = 60
+
+
+class DownloadDeadline(Exception):
+    """Terminal per-file deadline, distinct from retryable socket timeouts."""
+
+
+def read_source(url, timeout):
+    with urllib.request.urlopen(url, timeout=timeout) as response:
+        expected = response.length  # HTTPResponse tracks the remaining Content-Length.
+        data = response.read(MAX_SOURCE_BYTES + 1)
+        if len(data) > MAX_SOURCE_BYTES:
+            raise ValueError('public source exceeds read budget')
+        if expected is not None and len(data) < expected:
+            raise IncompleteRead(data, expected - len(data))
+        return data
+
+
+def download(url):
+    # This CLI runs on the main thread. Socket timeouts alone allow a slow
+    # stream to keep the connection alive indefinitely, even during headers.
+    def expired(*args):
+        raise DownloadDeadline('download deadline exceeded')
+
+    attempt = 0
+    previous = signal.signal(signal.SIGALRM, expired)
+    try:
+        deadline = time.monotonic() + DOWNLOAD_SECONDS
+        signal.setitimer(signal.ITIMER_REAL, DOWNLOAD_SECONDS)
+        remaining = DOWNLOAD_SECONDS
+        for attempt in range(1, MAX_ATTEMPTS + 1):
+            try:
+                data = read_source(url, min(15, remaining))
+                if time.monotonic() >= deadline:
+                    expired()
+                return data
+            except (urllib.error.URLError, TimeoutError, ConnectionResetError) as exc:
+                # HTTPError is a URLError, including for permanent client errors.
+                if isinstance(exc, urllib.error.HTTPError):
+                    exc.close()
+                    if exc.code != 429 and not 500 <= exc.code < 600:
+                        raise
+                if attempt < MAX_ATTEMPTS:
+                    delay = 0.5 * 2**(attempt - 1) + random.uniform(0, 0.25)
+                    if time.monotonic() + delay < deadline:
+                        time.sleep(delay)
+                        remaining = deadline - time.monotonic()
+                        if remaining > 0:
+                            continue
+                raise OSError(f'{url} failed after {attempt} attempt(s): {exc}') from exc
+    except (DownloadDeadline, IncompleteRead) as exc:
+        raise OSError(f'{url} failed after {attempt} attempt(s): {exc}') from exc
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, previous)
+
+
 def source_file(repository, path, *, fetch=None):
     if repository not in PINS:
         raise ValueError('unknown public source owner')
@@ -61,11 +125,10 @@ def source_file(repository, path, *, fetch=None):
         # dirty working files. No fetch, credential lookup or fallback on error.
         data = audit.git(Path(local_source), 'show', PINS[repository]+':'+path)
     elif fetch is None:
-        with urllib.request.urlopen(url, timeout=15) as response:
-            data = response.read(2*1024*1024+1)
+        data = download(url)
     else:
         data = fetch(url)
-    if len(data) > 2*1024*1024:
+    if len(data) > MAX_SOURCE_BYTES:
         raise ValueError('public source exceeds read budget')
     return data
 

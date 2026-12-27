@@ -38,6 +38,11 @@ pub(crate) trait Objects {
     /// Every key of this lineage. More than `limit` keys, a truncated listing
     /// or any doubt is `Unknown`.
     fn list(&self, limit: usize) -> Reply<Vec<String>>;
+    /// [`Objects::get`] in the probe space of this lineage. Its keys are never
+    /// records: `list` does not return them and no walk reads them.
+    fn probe_get(&self, key: &str) -> Reply<Option<Object>>;
+    /// [`Objects::create`] in the probe space, by the same request.
+    fn probe_create(&self, key: &str, bytes: &[u8]) -> Reply<Created>;
     /// Deterministic per-operation fault for private fixtures. Real
     /// transports never inject faults; their failures arrive as `Unknown`.
     fn fault(&self) -> Option<super::Fault> {
@@ -89,6 +94,12 @@ impl<B: Objects + ?Sized> Objects for &B {
     }
     fn list(&self, limit: usize) -> Reply<Vec<String>> {
         (**self).list(limit)
+    }
+    fn probe_get(&self, key: &str) -> Reply<Option<Object>> {
+        (**self).probe_get(key)
+    }
+    fn probe_create(&self, key: &str, bytes: &[u8]) -> Reply<Created> {
+        (**self).probe_create(key, bytes)
     }
     fn fault(&self) -> Option<super::Fault> {
         (**self).fault()

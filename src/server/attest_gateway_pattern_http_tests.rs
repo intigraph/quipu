@@ -106,7 +106,15 @@ async fn gateway_http_concurrent_scopes_and_contextless_reuse_are_isolated() {
 
 #[tokio::test]
 async fn gateway_http_query_string_refuses_before_reserving_authority() {
-    let (app, _, _, proposal, _) = fixture();
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("store.db");
+    let (app, _store, _, proposal, _) =
+        fixture_in(Store::open(path.to_str().unwrap()).unwrap(), false, false);
+    // A later challenge succeeds either way, so the rows themselves are read.
+    let rows = || {
+        ["attest_challenges", "attest_gateway_uses"]
+            .map(|table| count_in(&path, &format!("SELECT COUNT(*) FROM {table}")))
+    };
     let body = serde_json::to_value(proposal).unwrap();
     assert!(
         !send(&app, "/attest/challenge?unexpected=1", body.clone())
@@ -114,8 +122,10 @@ async fn gateway_http_query_string_refuses_before_reserving_authority() {
             .0
             .is_success()
     );
+    assert_eq!(rows(), [0, 0]);
     assert_eq!(
         send(&app, "/attest/challenge", body).await.0,
         StatusCode::OK
     );
+    assert_eq!(rows(), [1, 1]);
 }

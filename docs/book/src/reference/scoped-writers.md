@@ -36,6 +36,11 @@ instead, set `class_graph` to its absolute IRI as shown above. JSON `null` and
 the reserved ROOT IRI are invalid. Choose a graph whose type assertions you
 trust, since its writers can determine which subjects qualify.
 
+If the class graph moves to its own file, the server warns once per affected
+graph at startup without naming principals. Both `/current` and
+`/predicate/cas` return `graph_moved`, even with `central_reads` enabled.
+The writer checks the graph again under its write reservation.
+
 Neither endpoint falls back to ROOT if the named graph lacks a matching
 type, is unreadable or the check times out. Both endpoints read the
 predicate value in ROOT and only change that ROOT value. The credential

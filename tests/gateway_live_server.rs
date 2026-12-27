@@ -182,6 +182,7 @@ fn gateway_live_cli_apply_revoke_enable_disable_without_restart() {
     server.challenge(&proposal, false);
     apply(&root, &grant, &proposal);
     server.challenge(&proposal, true);
+    server.challenge(&proposal, true); // The first one was never signed.
     grant.revision += 1;
     apply(&root, &grant, &proposal);
     cli(&root, &["disable"]);
@@ -189,7 +190,7 @@ fn gateway_live_cli_apply_revoke_enable_disable_without_restart() {
     cli(&root, &["enable"]);
     server.challenge(&proposal, true);
     grant.revision += 1;
-    apply(&root, &grant, &proposal); // Fresh, unreserved revision isolates revocation.
+    apply(&root, &grant, &proposal); // Fresh revision isolates revocation.
     grant.revision += 1;
     grant.revoked = true;
     apply(&root, &grant, &proposal);

@@ -83,6 +83,11 @@ impl Store {
         self.prepare_transaction(|s| {
             s.prepare_empty()?;
             s.put_prepare(plan)?;
+            if plan.substring_index {
+                // Recovery never opens the source again. The index, complete
+                // over no facts, is the durable record that the owner needs it.
+                s.initialize_substring_index()?;
+            }
             Ok(plan.status.clone())
         })
     }
@@ -126,6 +131,7 @@ impl Store {
             if abort {
                 plan.status.phase = Phase::Abandoned;
             } else {
+                let substring = s.substring_progress()?.is_some();
                 match plan.status.phase {
                     Phase::Abandoned => return Err(refused("abandoned intent cannot be resumed")),
                     Phase::AwaitingAdmission => s.prove_prepare(&plan)?,
@@ -138,6 +144,9 @@ impl Store {
                         if any {
                             return Err(refused("unrecorded writes after intent; refusing import"));
                         }
+                        if substring {
+                            s.drop_substring_index()?; // Built in bulk below.
+                        }
                         for (member, rows) in plan.status.members.iter().zip(&plan.facts) {
                             s.import_prepared_member(member, rows, &plan.status.prepared_at)?;
                         }
@@ -149,6 +158,11 @@ impl Store {
                 // the mirror that `[quipu.search] compact_vectors` needs.
                 // Repeating the recovery adds it to an older prepared file.
                 s.install_compact_vectors()?;
+                // The same holds for the index that composed reads can require
+                // in every mounted file.
+                if substring && !s.substring_index_ready()? {
+                    s.rebuild_substring_index()?;
+                }
             }
             s.put_prepare(&plan)?;
             Ok(plan.status)

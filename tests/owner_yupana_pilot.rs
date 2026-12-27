@@ -259,7 +259,11 @@ witness_ca_file = "{r}/ca.der"
             enrolled["enrollment"]["receipt"]["witness_key"],
             "active/00"
         );
-        assert_eq!(emulator.state.lock().unwrap().objects.len(), 1);
+        let keys: Vec<String> = (emulator.state.lock().unwrap().objects.keys())
+            .cloned()
+            .collect();
+        let records = keys.iter().filter(|key| !key.contains("-probe/"));
+        assert_eq!(records.count(), 1, "{keys:?}");
         let reservation = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = reservation.local_addr().unwrap();
         drop(reservation);

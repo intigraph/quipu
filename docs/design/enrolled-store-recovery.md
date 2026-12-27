@@ -165,7 +165,8 @@ identical and the server is not disturbed, otherwise the first.
 Garage 2.2.0 and 2.6.0 both answer 200 to a second create and store the second record. A signed
 URL with an end time does not close the gap either. Garage 2.2.0 refused a late request, but stored one
 whose headers came in time and whose body came three seconds after the end. So recovery needs a
-small witness service with one database transaction per record, without update or delete.
+[small witness service](ownership-witness-service.md) with one database transaction per record,
+without update or delete.
 Quipu must test its witness and refuse one that overwrites.
 
 The witness holds create-only records in one chain per store. Recovery adds three

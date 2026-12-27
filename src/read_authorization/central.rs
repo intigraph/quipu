@@ -55,6 +55,7 @@ impl AuthorizedRead {
             return Err(denied());
         }
         Ok(Self {
+            store_wide_shapes: Default::default(),
             principal: principal.to_owned(),
             credential: credential.to_owned(),
             operation: ReadOperation::Query,

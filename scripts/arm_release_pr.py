@@ -5,33 +5,26 @@ Usage: arm_release_pr.py <branch> <expected-head-sha>
 
 A push to the PR branch is not visible on the pull request at once. Arming
 with --match-head-commit in that window fails with "expected head oid does
-not match the current head oid". So read the PR's head until GitHub reports
+not match the current head oid". So read the PR's head until the forge reports
 the commit this run produced, and only then arm with that oid. If the head
 never converges, refuse rather than arm an older or foreign head.
 """
-import json
 import re
-import subprocess
 import sys
 import time
+
+from artifact_provider import UnknownForge, select_forge
 
 ATTEMPTS = 30
 DELAY_SECONDS = 2.0
 
 
-def gh(*args):
-    result = subprocess.run(["gh", *args], text=True, capture_output=True)
-    if result.returncode:
-        raise RuntimeError(f"gh {' '.join(args)} failed: {result.stderr.strip()}")
-    return result.stdout
-
-
-def wait_for_head(branch, expected, run=gh, sleep=time.sleep,
+def wait_for_head(branch, expected, forge, sleep=time.sleep,
                   attempts=ATTEMPTS, delay=DELAY_SECONDS):
     """Return the PR head oid once it equals expected; raise if it never does."""
     observed = None
     for attempt in range(attempts):
-        observed = json.loads(run("pr", "view", branch, "--json", "headRefOid"))["headRefOid"]
+        observed = forge.head(branch)
         if observed == expected:
             return observed
         if attempt + 1 < attempts:
@@ -40,9 +33,9 @@ def wait_for_head(branch, expected, run=gh, sleep=time.sleep,
                        "refusing to arm a head this run did not produce")
 
 
-def arm(branch, expected, run=gh, sleep=time.sleep, attempts=ATTEMPTS, delay=DELAY_SECONDS):
-    head = wait_for_head(branch, expected, run, sleep, attempts, delay)
-    run("pr", "merge", branch, "--auto", "--squash", "--match-head-commit", head)
+def arm(branch, expected, forge, sleep=time.sleep, attempts=ATTEMPTS, delay=DELAY_SECONDS):
+    head = wait_for_head(branch, expected, forge, sleep, attempts, delay)
+    forge.arm(branch, head)
     return head
 
 
@@ -51,7 +44,12 @@ def main(argv):
         print("usage: arm_release_pr.py <branch> <expected-head-sha>", file=sys.stderr)
         return 2
     try:
-        head = arm(argv[1], argv[2])
+        forge = select_forge()
+    except UnknownForge as error:
+        print(f"::error::{error}", file=sys.stderr)
+        return 2
+    try:
+        head = arm(argv[1], argv[2], forge)
     except RuntimeError as error:
         print(f"::error::{error}", file=sys.stderr)
         return 1

@@ -13,6 +13,7 @@
 use super::super::set_lifecycle::{
     admission::{self, Admit},
     proof::{Proven, Watch},
+    read_ahead,
 };
 use super::super::set_prepare::Status;
 use super::journal::{Binding, Journal, Step};
@@ -111,15 +112,6 @@ pub fn move_pilot_set(
         |_| Ok(()),
     )?;
     Ok(json!({"mode":"execute","authenticated":true,"move":moved}))
-}
-
-/// A member scan follows an index, so on a busy disk it waits for one page at
-/// a time. A mapped file lets the kernel read the surroundings of each miss.
-/// `SQLite` maps at most the first two gigabytes; the rest is read as before.
-fn read_ahead(store: &Store) -> Result<()> {
-    store.conn.pragma_update(None, "mmap_size", i64::MAX)?;
-    store.conn.pragma_update(None, "cache_size", -262_144)?;
-    Ok(())
 }
 
 /// Every member already has its `Fenced` record, so admission is complete.

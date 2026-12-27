@@ -70,7 +70,10 @@ pub fn tool_graph_list(store: &Store, input: &JsonValue) -> Result<JsonValue> {
         let graph = graph
             .as_str()
             .ok_or_else(|| Error::InvalidValue("graph must be an absolute IRI string".into()))?;
-        let rows: Vec<JsonValue> = store.graph_metadata(graph)?.into_iter().collect();
+        let mut rows: Vec<JsonValue> = store.graph_metadata(graph)?.into_iter().collect();
+        for row in &mut rows {
+            crate::moved_graphs::mark_row(store, row);
+        }
         return Ok(serde_json::json!({"count": rows.len(), "graphs": rows}));
     }
     let kind = match input.get("kind").and_then(JsonValue::as_str) {
@@ -117,6 +120,7 @@ pub fn tool_graph_list(store: &Store, input: &JsonValue) -> Result<JsonValue> {
         if let Some(m) = store.mapped_provenance(gi.g)? {
             row["materialization"] = m.to_json();
         }
+        crate::moved_graphs::mark_row(store, &mut row);
         rows.push(row);
     }
     Ok(serde_json::json!({ "count": rows.len(), "graphs": rows }))

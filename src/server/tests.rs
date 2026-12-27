@@ -1140,6 +1140,7 @@ pub(super) fn pooled_handle_with_provider(
         conns.push(parking_lot::FairMutex::new(r));
     }
     let handle = super::StoreHandle {
+        ownership_read_only: store.ownership_state().is_err(),
         commit_wake: super::StoreHandle::commit_wake_for(&store),
         changes_hub: std::sync::OnceLock::new(),
         scanner: None,
@@ -2078,3 +2079,6 @@ async fn substring_contract_refuses_before_query_and_echoes_ready_snapshot() {
 
 #[path = "query_agent_tests.rs"]
 mod query_agent_tests;
+
+#[path = "native_mcp_scan_tests.rs"]
+mod native_mcp_scan_tests;

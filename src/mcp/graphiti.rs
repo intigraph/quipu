@@ -42,17 +42,23 @@ fn search_nodes(store: &Store, input: &JsonValue) -> Result<JsonValue> {
             .map(|arr| arr.iter().filter_map(|g| g.as_str()).collect())
     });
 
+    crate::moved_graphs::refuse_require_complete(store, input)?;
+    let frozen = crate::moved_graphs::Frozen::of(store)?;
     // Try vector search first (semantic), fall back to SPARQL text filter.
-    let vector_results = store
-        .embed_query(query_text)
+    let embedded = store.embed_query(query_text);
+    // A failed attempt still owes the note: its fallback reads ROOT only.
+    let semantic = !matches!(embedded, Ok(None));
+    let vector_results = embedded.ok().flatten().and_then(|emb| {
+        // Oversample to leave room for post-filtering.
+        let limit = store.search_config().oversample(max_results);
+        match &frozen {
+            None => store.vector_search(&emb, limit, None),
+            Some(frozen) => store.vector_search_where(&emb, limit, None, &mut |id| {
+                Ok(!frozen.holds_only(store, id, None)?)
+            }),
+        }
         .ok()
-        .flatten()
-        .and_then(|emb| {
-            // Oversample to leave room for post-filtering.
-            store
-                .vector_search(&emb, store.search_config().oversample(max_results), None)
-                .ok()
-        });
+    });
 
     let mut seen_entities = std::collections::HashSet::new();
     let mut nodes = Vec::new();
@@ -134,10 +140,15 @@ fn search_nodes(store: &Store, input: &JsonValue) -> Result<JsonValue> {
         }
     }
 
-    Ok(serde_json::json!({
+    let mut response = serde_json::json!({
         "nodes": nodes,
         "count": nodes.len()
-    }))
+    });
+    // Only the semantic half ranges over named graphs; labels come from ROOT.
+    if semantic {
+        crate::moved_graphs::note_all(store, &mut response);
+    }
+    Ok(response)
 }
 
 /// Graphiti-compatible endpoint: `episodes_complete` — flat episode ingestion.

@@ -102,6 +102,12 @@ fn a_subject_list_over_an_owner_file_costs_lookups() {
         format!("GRAPH <{APP}> {{ {list} ?s ?p ?o }}"),
         format!("{list} GRAPH ?g {{ ?s ?p ?o }}"),
         format!("{list} GRAPH <{APP}> {{ ?s <urn:p> ?o }}"),
+        format!("{list} {{ ?s ?p ?o }} UNION {{ GRAPH ?g {{ ?s ?p ?o }} }}"),
+        format!("{{ {{ ?s ?p ?o }} UNION {{ GRAPH ?g {{ ?s ?p ?o }} }} }} {list}"),
+        format!("{{ SELECT ?s WHERE {{ {list} }} }} GRAPH ?g {{ ?s ?p ?o }}"),
+        format!(
+            "VALUES ?g {{ <{APP}> }} {list} {{ ?s ?p ?o }} UNION {{ GRAPH ?g {{ ?s ?p ?o }} }}"
+        ),
     ] {
         let (names, steps) = run(&body);
         assert_eq!(

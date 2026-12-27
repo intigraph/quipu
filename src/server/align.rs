@@ -5,10 +5,10 @@
 //! their arguments, which is why each surface still guards its own inputs — see
 //! the module docs on `src/mcp/align.rs`.
 //!
-//! `propose` and `decide` are READS and take `&Store`, so they run on the WAL
-//! read pool; `apply` is the ONLY writer and takes the lock. That split is the
-//! engine's rather than a preference: `apply`'s signature is `&mut Store` and
-//! the other two are `&Store`.
+//! `propose` and `decide` are READS; `apply` is the only one that writes, and its
+//! signature is `&mut Store`. `decide` touches no store. `propose` takes `&Store`
+//! but does NOT run on the WAL read pool: its handler holds the writer
+//! connection (see `align_propose`).
 
 use axum::{Json, Router, extract::State, routing::post};
 use serde_json::Value as JsonValue;
@@ -25,7 +25,12 @@ pub(crate) fn routes() -> Router<SharedStore> {
         .route("/align/apply", post(align_apply))
 }
 
-/// READ — runs on the read pool.
+/// READ — but on the WRITER connection, not the read pool. It writes nothing. It
+/// enumerates two graphs in several statements with no transaction around them,
+/// and holding the writer keeps this process from committing between them, so the
+/// candidates and their `expected_version` describe one state. A pooled reader
+/// would need its own read transaction to give the same guarantee. The cost is
+/// that a proposal waits for, and delays, writes.
 async fn align_propose(
     State(store): State<SharedStore>,
     Json(input): Json<JsonValue>,
@@ -53,7 +58,7 @@ async fn align_decide(Json(input): Json<JsonValue>) -> Result<Json<JsonValue>, A
     .await
 }
 
-/// WRITE — the only alignment route that takes the writer.
+/// WRITE — the only alignment route that mutates the store.
 async fn align_apply(
     State(store): State<SharedStore>,
     Json(input): Json<JsonValue>,

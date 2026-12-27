@@ -144,6 +144,10 @@ fn gateway_foreign_proposal_and_operator_enrollment_refused_before_nonce() {
 }
 
 fn pattern_fixture(auth: &Authenticator) -> (Store, Grant, Vec<Proposal>) {
+    pattern_fixture_in(Store::open_in_memory_test_ns().unwrap(), auth)
+}
+
+fn pattern_fixture_in(mut store: Store, auth: &Authenticator) -> (Store, Grant, Vec<Proposal>) {
     let vector: serde_json::Value = serde_json::from_str(include_str!(
         "../../../tests/vectors/attest-gateway-pattern-v1.json"
     ))
@@ -151,7 +155,6 @@ fn pattern_fixture(auth: &Authenticator) -> (Store, Grant, Vec<Proposal>) {
     let pattern: crate::attest_gateway::pattern::Pattern =
         serde_json::from_value(vector["pattern"].clone()).unwrap();
     let proposals: Vec<Proposal> = serde_json::from_value(vector["cases"].clone()).unwrap();
-    let mut store = Store::open_in_memory_test_ns().unwrap();
     let mut signer = signer(auth);
     signer.graphs = vec![proposals[0].graph.clone()];
     for e in proposals[0]
@@ -205,26 +208,13 @@ fn pattern_fixture(auth: &Authenticator) -> (Store, Grant, Vec<Proposal>) {
 }
 
 #[test]
-fn gateway_pattern_reserves_once_and_preserves_full_receipt() {
+fn gateway_pattern_commits_once_and_preserves_full_receipt() {
     let auth = Authenticator::es256();
     let wrong = Authenticator::es256();
     let (mut store, _, proposals) = pattern_fixture(&auth);
     let challenge =
         with_identity(Some(identity()), || store.attest_challenge(&proposals[0])).unwrap();
     assert_eq!(challenge.proposal, proposals[0]);
-    let count: i64 = store
-        .conn
-        .query_row("SELECT COUNT(*) FROM attest_challenges", [], |r| r.get(0))
-        .unwrap();
-    assert!(with_identity(Some(identity()), || store.attest_challenge(&proposals[1])).is_err());
-    assert_eq!(
-        count,
-        store
-            .conn
-            .query_row("SELECT COUNT(*) FROM attest_challenges", [], |r| r
-                .get::<_, i64>(0))
-            .unwrap()
-    );
     assert!(
         with_identity(Some(identity()), || store.attest_commit(
             &challenge.nonce,
@@ -316,3 +306,9 @@ mod races;
 
 #[path = "gateway_requests.rs"]
 mod requests;
+
+#[path = "gateway_reopen.rs"]
+mod reopen;
+
+#[path = "gateway_limits.rs"]
+mod limits;

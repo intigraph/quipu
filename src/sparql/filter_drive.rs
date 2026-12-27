@@ -446,7 +446,10 @@ fn budget(error: &crate::error::Error) -> bool {
     use crate::error::Error;
     matches!(
         error,
-        Error::QueryTimeout { .. } | Error::RequestTimeout { .. } | Error::QueryComplexity { .. }
+        Error::QueryTimeout { .. }
+            | Error::RequestTimeout { .. }
+            | Error::QueryComplexity { .. }
+            | Error::GroupByOverBudget { .. }
     ) || matches!(error, Error::InvalidValue(message) if message.starts_with("property path ") && message.contains("cap exceeded"))
 }
 

@@ -119,15 +119,16 @@ pub fn plan_owner_history(
     plan_inner(query, catalog, limit, true)
 }
 
-fn plan_inner(
-    query: &Query,
-    catalog: &GraphSetCatalog,
-    limit: usize,
-    history: bool,
-) -> std::result::Result<DatasetPlan, PlanRefusal> {
-    if !history && !catalog.has_routed_members() {
-        return Ok(DatasetPlan::Legacy);
-    }
+/// The graphs a query text reads, before any catalog is consulted.
+pub(crate) struct Selection {
+    /// Every graph the text names, plus ROOT for an implicit default graph.
+    pub(crate) graphs: BTreeSet<String>,
+    /// A `GRAPH ?g` ranges every named graph; `graphs` cannot list them.
+    pub(crate) unbounded: bool,
+    service: bool,
+}
+
+pub(crate) fn selection(query: &Query) -> Selection {
     let dataset = match query {
         Query::Select { dataset, .. }
         | Query::Ask { dataset, .. }
@@ -136,6 +137,7 @@ fn plan_inner(
     };
     let mut named = BTreeSet::new();
     let mut variable_graph = false;
+    let mut unbounded = false;
     let mut service = false;
     let _ = visit_scopes(query, |scope| {
         match scope {
@@ -162,9 +164,7 @@ fn plan_inner(
     graphs.extend(named);
     if variable_graph && from_named.is_none() {
         let range = super::graph_range::graph_range(query);
-        if range.unbounded {
-            return Err(PlanRefusal::VariableGraphNeedsFromNamed);
-        }
+        unbounded = range.unbounded;
         // ROOT is the default graph; a graph variable never binds it.
         graphs.extend(
             range
@@ -172,6 +172,30 @@ fn plan_inner(
                 .into_iter()
                 .filter(|g| g != crate::schema::ROOT_GRAPH_IRI),
         );
+    }
+    Selection {
+        graphs,
+        unbounded,
+        service,
+    }
+}
+
+fn plan_inner(
+    query: &Query,
+    catalog: &GraphSetCatalog,
+    limit: usize,
+    history: bool,
+) -> std::result::Result<DatasetPlan, PlanRefusal> {
+    if !history && !catalog.has_routed_members() {
+        return Ok(DatasetPlan::Legacy);
+    }
+    let Selection {
+        graphs,
+        unbounded,
+        service,
+    } = selection(query);
+    if unbounded {
+        return Err(PlanRefusal::VariableGraphNeedsFromNamed);
     }
     let routed = graphs
         .iter()

@@ -336,6 +336,21 @@ fn dry_run_predicts_the_move_and_writes_nothing() {
 }
 
 #[test]
+fn a_dry_run_does_not_count_a_moved_target_or_source_from_its_copy() {
+    for moved in [INBOX, BOARD] {
+        let (mut store, mut request, _) = move_setup();
+        request.dry_run = true;
+        promote_import(&mut store, &request, TS, None).unwrap();
+        store.set_moved_graphs(vec![moved.into()]);
+        let refused = promote_import(&mut store, &request, TS, None);
+        assert!(
+            matches!(&refused, Err(crate::Error::GraphMoved { graph, .. }) if graph == moved),
+            "{moved}: {refused:?}"
+        );
+    }
+}
+
+#[test]
 fn dry_run_warns_when_the_move_would_retract_target_facts() {
     // The partial-attribute hazard: the target holds a fact of a moved subject
     // that the share does not carry, so the move would retract it.

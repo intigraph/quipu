@@ -165,6 +165,14 @@ pub fn read(store: &Store, request: &Request) -> Result<JsonValue> {
             "history observation is not a transaction range or pin",
         ));
     }
+    // Observing the bounds returns no history, and a pinned range needs it.
+    if !request.observation_only {
+        crate::moved_graphs::refuse_head(
+            store,
+            request.until_tx,
+            std::slice::from_ref(&request.graph),
+        )?;
+    }
     let budget = Budget::install(store)?;
     budget.check()?;
     let snapshot = store.conn.unchecked_transaction()?;

@@ -333,11 +333,14 @@ fn ingest_episode_outcome_prepared(
     // The episode's own graph, as an IRI: its activity facts live there, so the
     // hash, the presence check and the stale-fact retraction must all read it
     // (aegis-z1i5on). None is ROOT.
-    let graph_iri = episode
-        .graph
-        .as_deref()
-        .map(str::trim)
-        .filter(|g| !g.is_empty());
+    let graph_iri = crate::moved_graphs::unmoved(
+        store,
+        episode
+            .graph
+            .as_deref()
+            .map(str::trim)
+            .filter(|g| !g.is_empty()),
+    )?;
     let existing_hash = descriptions::current_content_hash(store, &ep_iri, base_ns, graph_iri)?;
 
     // Idempotency fast path: same content already recorded → skip the write.

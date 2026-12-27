@@ -22,11 +22,14 @@ impl Reason {
                 "graph_not_registered"
             }
             quipu::Error::InvalidValue(_) => "invalid_value",
+            quipu::Error::GraphMoved { .. } => "graph_moved",
             quipu::Error::Serialization(_) => "serialization_failed",
             quipu::Error::ConditionalWriteConflict => "revision_conflict",
             quipu::Error::QueryTimeout { .. } => "query_timeout",
             quipu::Error::RequestTimeout { .. } => "request_timeout",
             quipu::Error::QueryComplexity { .. } => "query_complexity",
+            quipu::Error::UnanchoredScan { .. } => "unanchored_scan",
+            quipu::Error::GroupByOverBudget { .. } => "query_over_budget",
             quipu::Error::ReadAdmissionShed { .. } => "read_not_started",
             _ => "request_failed",
         })

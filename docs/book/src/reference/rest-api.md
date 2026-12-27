@@ -758,9 +758,45 @@ differs from the configured source, key or graphs before restarting it.
 By default a relay requests `X-Quipu-Shapes: v1` on the stream, and one that
 cannot verify shapes never answers as current. For graph-scoped
 credentials the source refuses this request unless
-the server starts with `QUIPU_SCOPED_REPLICATION_ALLOW_SHAPES=true`. Enable this
-only if **every** admitted follower may read the entire store's shape history,
-including closed versions. Graph grants still apply to all fact data.
+the server starts with `QUIPU_SCOPED_REPLICATION_ALLOW_SHAPES=true`. The
+default is off. With the switch on, classify each history by its exact
+registry name on the source. For example, add this table to an existing
+scoped replication profile.
+
+```toml
+[quipu.server.scoped_replication.shape_scopes]
+board_rules = { graph = "urn:graph:board" }
+project_rules = { graph = "urn:graph:project" }
+common_rules = "store_wide"
+```
+
+The classification covers **all versions**, including closed rows. Use a
+new name if ownership changes. Never assign a mixed history to one graph.
+The source omits unclassified names and histories outside the requested,
+authorized graphs. A board subscription in this example receives only
+`board_rules` in full. To include `common_rules` in full, the owner must add
+`"store_wide_shapes": ["common_rules"]` to an active `replicate` grant for a
+graph in this subscription. This optional array cannot override graph
+ownership. Existing grants default to an empty array.
+
+If any unnamed store-wide rule is current, the full `shapes_v1` object has
+a `store_wide` field containing the SHA-256 of the ASCII string
+`quipu.shapes/store-wide/present`. This single marker reveals existence
+without names, counts, contents or edit history. The signed revision binds
+the visible history and marker. Compare pins only within the same view.
+An edit outside the view sends no shape notification. Requested freshness
+proofs still use the global transaction watermark.
+
+**Compatibility and rollback.** Leave the source switch off while upgrading
+both ends. Older scoped sources can disclose the entire registry. Older
+relays reject the new marker. Review all name bindings and reconnect with a
+fresh bootstrap before accepting pins. Existing Rust struct literals need
+empty defaults for `ReadGrant.store_wide_shapes` and
+`ScopedReplicationConfig.shape_scopes`. To roll back, disable the switch
+and restart the source before downgrading either end. A disconnected
+shape-aware relay refuses reads with 503 until it verifies fresh coverage.
+Revocation stops delivery but cannot recall previously copied history.
+Retire old copies according to the owner's retention policy.
 
 To follow a graph-scoped source without that grant, set `request_shapes = false`
 under `[quipu.server.relay]`. The relay then omits the header and copies facts
@@ -2075,13 +2111,39 @@ pair. Exact-proposal grants retain one active grant per identity and cannot
 coexist with an active pattern grant for that identity. Challenge and commit
 select by the request revision precondition in the proposal, using an additive
 expression index over retained payloads; migration does not rewrite grant rows.
-Each grant revision reserves exactly one
-challenge across all admitted alternatives. Concurrent or duplicate challenges
-refuse without inserting another nonce. A failed or expired commit retains the
-reservation; it does not release authority for a second send. An operator must
-explicitly replace the grant revision to admit a new attempt. Lost responses
-recover through the exact nonce receipt, without resending. Successful commit
-consumes the grant reservation atomically with the nonce and receipt.
+
+A question stays signable until it is signed, withdrawn or expired, and it is
+signed exactly once. Issuing a challenge spends nothing: after a dismissed
+passkey prompt, a reopened page or an expired challenge, ask for a new one. A
+new challenge leaves the open ones valid for their own five minutes, also in
+another tab or on another device. The first commit across all admitted
+alternatives uses the grant revision up, atomically with the nonce and receipt.
+Every other challenge and commit of that revision is then refused with HTTP 403
+and `this grant was already signed`. A failed commit uses nothing up. Lost
+responses recover through the exact nonce receipt, without resending.
+
+One grant revision can have 16 open challenges. The next request is refused
+with HTTP 403 and `too many open challenges for this grant; retry in N seconds`.
+Expired challenges do not count, and the next gateway challenge removes them, so
+the limit clears by itself. A removed challenge is refused as
+`unknown challenge`. A challenge issued through a gateway grant cannot be
+committed with the operator credential.
+
+The limit is shared by everybody who can reach the gateway. Somebody who keeps
+asking can hold all 16 places, one request about every 19 seconds, and so delay
+the signature for as long as they continue. They cannot sign, change or use up
+the question, and a challenge that is already on a screen stays valid. When they
+stop, a place is free within 300 seconds. Quipu does not tell senders apart, so
+limit challenge requests per sender in the gateway deployment, below 16 in 300
+seconds.
+
+Stores from versions that spent the grant on its first challenge are changed
+once, when a writer opens them. `attest_gateway_uses` is then keyed by nonce,
+with a unique index that admits one committed row per grant revision. Names,
+columns and rows stay the same: a committed grant stays used up, and one that
+was only reserved can be signed again. The version before can still open the
+changed store. There a grant also gets more than one challenge, without the
+limit of 16, but the index still refuses a second commit.
 
 The native transaction checks scope before challenge insertion and again
 against the stored proposal before consuming its nonce. Validity, revocation
@@ -4079,6 +4141,43 @@ histogram_quantile(0.99,
 sum by (shards) (increase(quipu_search_request_duration_seconds_count[1h]))
 ```
 
+Three process-wide counters show whether a multi-graph search was complete and
+whether its graphs shared one lexical ranking scan. A search can return HTTP
+200 with graphs missing.
+
+- `quipu_search_graph_outcomes_total{outcome}`: each planned graph's final
+  status, `complete`, `timeout`, `capacity`, `busy`, `unavailable` or `error`.
+  Searches planned for one graph, or refused for invalid input, are not counted.
+- `quipu_search_rank_attachments_total{result}`: graph workers that `attached`
+  to the request's shared scan or were `refused`. A refused worker ranks
+  independently. A worker can be refused if a commit lands between its
+  version check and snapshot attachment, or if it cannot verify its snapshot.
+  Later workers can share a new scan for the new version.
+- `quipu_search_rank_scans_total{kind}`: `shared` and `independent` ranking
+  scans started by those workers. One shared scan serves many graphs, while
+  each independent scan serves one.
+
+The last two count only searches that can share a scan: current keyword
+ranking, alone or in a hybrid search, over several graphs of one database.
+Historical searches (`valid_at`) and searches filtered by `entity_type`,
+`group_ids` or `fields` rank
+each graph separately, so they are not counted. Searches without keyword
+ranking, such as semantic searches or a hybrid search with `alpha` 1, are not
+counted either.
+
+Independent scans alone do not show that a commit interrupted sharing. An
+attached worker also ranks independently when the shared scan fails. Use
+`refused` for workers that could not share, and remember that it includes
+workers that could not verify the database version. With read processes
+enabled, these counters stay in the worker process that ran the search. No
+graph, caller or query text becomes a label.
+
+```promql
+sum by (outcome) (increase(quipu_search_graph_outcomes_total[1h]))
+
+sum by (kind) (increase(quipu_search_rank_scans_total[1h]))
+```
+
 Resolution label-cache counters distinguish full scans from snapshot reuse:
 
 - `quipu_resolution_label_index_total{outcome}`: `hit`, `catch_up`,
@@ -4588,6 +4687,10 @@ curl -i "$url" -H "Authorization: Bearer $QUIPU_TOKEN" \
 For compact transport, append `&transport=compact-v1` to a named graph
 `GET` or `HEAD`. Any other transport value or compact transport with
 `?default` returns 400.
+
+A graph that [moved to its own file](central-composed-reads.md#other-reads-of-a-moved-graph)
+is refused on `GET` and `HEAD` with 400 and `"code": "graph_moved"`, in both
+transports. Writes to it are refused as well.
 
 ### `POST /export`
 
@@ -5998,8 +6101,9 @@ and logical result count; failed responses retain the shape with an unknown
 result size. Member capture failures, changed publication bindings and exhausted
 composition admission return HTTP 503 with `outcome: "incomplete-read"`.
 Evaluation, response-size and view refusals retain the ordinary query error
-status (400, or 403 for policy denial); expired deadlines return 408 and query
-complexity limits return 422.
+status (400, or 403 for policy denial); expired deadlines return 408. Query
+complexity limits and a `GROUP BY` that stops early because it cannot finish in
+time return 422.
 
 When configured, `POST /graph-sets/query` checks the query's `GRAPH`, dataset
 and `SERVICE` scopes against the authorized selection before physical owner

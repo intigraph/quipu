@@ -65,6 +65,9 @@ pub struct ReadGrant {
     pub id: String,
     pub principal: String,
     pub graphs: BTreeSet<String>,
+    /// Exact store-wide histories allowed alongside a replication graph.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub store_wide_shapes: BTreeSet<String>,
     pub operations: BTreeSet<ReadOperation>,
     pub valid_from: u64,
     pub valid_until: u64,
@@ -97,6 +100,13 @@ impl ReadGrant {
             || self.graphs.is_empty()
             || self.graphs.len() > 64
             || self.graphs.iter().any(|g| !valid_iri(g) || g == CONTROL)
+            || self.store_wide_shapes.len() > 64
+            || self
+                .store_wide_shapes
+                .iter()
+                .any(|s| s.is_empty() || s.len() > 2048)
+            || (!self.store_wide_shapes.is_empty()
+                && !self.operations.contains(&ReadOperation::Replicate))
             || self.operations.is_empty()
         {
             return Err(denied());
@@ -375,6 +385,7 @@ impl ReadPolicy {
         }
         let mut graphs = BTreeSet::new();
         let mut expiry = identity.valid_until;
+        let mut store_wide_shapes = BTreeSet::new();
         use mutants::{Mutant, active};
         for grant in self.grants.values().filter(|g| {
             let scope = g.scope();
@@ -383,6 +394,11 @@ impl ReadPolicy {
                 && (g.operations.contains(&operation) || active(Mutant::OperationMatch))
                 && (scope.valid_at(now) || active(Mutant::GrantValidity))
         }) {
+            if operation == ReadOperation::Replicate
+                && dataset.is_some_and(|d| !grant.graphs.is_disjoint(d))
+            {
+                store_wide_shapes.extend(grant.store_wide_shapes.iter().cloned());
+            }
             graphs.extend(grant.graphs.iter().cloned());
             expiry = expiry.min(grant.valid_until);
         }
@@ -401,6 +417,7 @@ impl ReadPolicy {
             graphs = selected.clone();
         }
         Ok(AuthorizedRead {
+            store_wide_shapes,
             principal: identity.principal.clone(),
             credential: identity.credential.clone(),
             operation,
@@ -416,6 +433,7 @@ impl ReadPolicy {
 /// Immutable authorization; source store/epoch are added when a view is opened.
 /// No raw store or connection is obtainable from this capability.
 pub struct AuthorizedRead {
+    store_wide_shapes: BTreeSet<String>,
     principal: String,
     credential: String,
     operation: ReadOperation,
@@ -427,6 +445,11 @@ pub struct AuthorizedRead {
 }
 
 impl AuthorizedRead {
+    /// Store-wide histories authorized for this exact replication request.
+    pub fn store_wide_shapes(&self) -> &BTreeSet<String> {
+        &self.store_wide_shapes
+    }
+
     /// Recheck before buffered publication. Streaming/lease publication is R3.
     pub fn recheck(&self, policy: &ReadPolicy, identity: &ReadIdentity, now: u64) -> Result<()> {
         if self.generation != policy.generation

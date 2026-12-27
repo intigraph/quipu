@@ -163,11 +163,21 @@ pub struct Plan {
     status: Status,
     catalog: Vec<u8>,
     facts: Vec<Vec<Fact>>,
+    /// Never sealed: an older release refuses an unknown journal field. The
+    /// intent transaction leaves the index itself in the owner instead.
+    #[serde(skip)]
+    substring_index: bool,
 }
 
 impl Plan {
     pub fn status(&self) -> &Status {
         &self.status
+    }
+
+    /// Whether the source had a complete substring index at the captured cut.
+    /// The owner then gets one too, because enrollment freezes its schema.
+    pub fn source_has_substring_index(&self) -> bool {
+        self.substring_index
     }
 
     fn verify(&self) -> Result<()> {
@@ -325,6 +335,7 @@ impl Store {
                     members,
                 },
                 facts: payload,
+                substring_index: source.substring_index_ready()?,
             };
             plan.journal_size(chunks::TOTAL_BYTES)?;
             plan.verify()?;

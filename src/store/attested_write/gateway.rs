@@ -6,6 +6,7 @@ use crate::crew_credentials::CrewPrincipal;
 
 use super::*;
 
+pub(super) mod reservation;
 mod selection;
 
 impl Store {
@@ -188,49 +189,6 @@ impl Store {
                 pattern.request.head.clone(),
                 pattern.request.manifest.clone(),
             ])?;
-        }
-        Ok(())
-    }
-
-    /// Reservation is committed with challenge insertion. It is intentionally
-    /// never released by a failed/expired commit: the operator must explicitly
-    /// replace the grant revision. Lost responses recover by nonce receipt.
-    pub(super) fn attest_gateway_reserve(&self, grant: Option<&Grant>, nonce: &str) -> Result<()> {
-        if let Some(grant) = grant {
-            self.conn.execute("INSERT INTO attest_gateway_uses(grant_id,revision,nonce,consumed) VALUES(?1,?2,?3,0)",
-                params![grant.id,grant.revision as i64,nonce])?;
-        }
-        Ok(())
-    }
-
-    pub(super) fn attest_gateway_bind(&self, grant: Option<&Grant>, nonce: &str) -> Result<()> {
-        if let Some(grant) = grant {
-            let valid: bool = self.conn.query_row("SELECT EXISTS(SELECT 1 FROM attest_gateway_uses WHERE grant_id=?1 AND revision=?2 AND nonce=?3 AND consumed=0)",
-                params![grant.id,grant.revision as i64,nonce], |r| r.get(0))?;
-            if !valid {
-                return Err(crate::writer_scope::denied());
-            }
-        } else {
-            // An operator cannot bypass the stored gateway grant's revocation
-            // or replacement by committing its challenge on the ordinary path.
-            let gateway: bool = self.conn.query_row(
-                "SELECT EXISTS(SELECT 1 FROM attest_gateway_uses WHERE nonce=?1)",
-                [nonce],
-                |r| r.get(0),
-            )?;
-            if gateway {
-                return Err(crate::writer_scope::denied());
-            }
-        }
-        Ok(())
-    }
-
-    pub(super) fn attest_gateway_consume(&self, grant: Option<&Grant>, nonce: &str) -> Result<()> {
-        if let Some(grant) = grant
-            && self.conn.execute("UPDATE attest_gateway_uses SET consumed=1 WHERE grant_id=?1 AND revision=?2 AND nonce=?3 AND consumed=0",
-                params![grant.id,grant.revision as i64,nonce])? != 1
-        {
-            return Err(crate::writer_scope::denied());
         }
         Ok(())
     }

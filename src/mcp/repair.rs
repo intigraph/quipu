@@ -87,6 +87,8 @@ fn resolve_committed_graph(store: &Store, graph: Option<&str>) -> Result<i64> {
     let Some(iri) = graph.map(str::trim).filter(|s| !s.is_empty()) else {
         return Ok(0);
     };
+    // The plan is a read, and a plan of nothing is reported as applied.
+    crate::moved_graphs::refuse_named(store, iri)?;
     let Some(g) = store.lookup(iri)? else {
         return Err(Error::InvalidValue(format!(
             "unknown graph: {iri} — create and register it first via graph_create"

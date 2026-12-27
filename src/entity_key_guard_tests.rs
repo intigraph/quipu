@@ -231,6 +231,38 @@ fn rdf_type_itself_may_be_a_key_field_and_cannot_be_replaced() {
 }
 
 #[test]
+fn a_moved_graph_neither_verifies_nor_converges_a_key() {
+    let mut store = store_with(&[ENDPOINT], &shapes("", "1"));
+    let graph = "urn:example:moved";
+    store.graph_create(graph).unwrap();
+    let mint = json!({"action":"mint","namespace":"ep","type":ENDPOINT,
+        "graph":graph,"keys":{HOST:"db.example",PORT:5432}});
+    let iri = tool_entity_ref(&mut store, &mint).unwrap()["iri"].clone();
+    let verify = json!({"action":"verify","iri":iri,"graph":graph});
+    // The copy answers both, and neither one writes.
+    let tx = store.latest_tx_id().unwrap();
+    assert_eq!(
+        tool_entity_ref(&mut store, &verify).unwrap()["verified"],
+        true
+    );
+    assert_eq!(
+        tool_entity_ref(&mut store, &mint).unwrap()["converged"],
+        true
+    );
+    assert_eq!(store.latest_tx_id().unwrap(), tx);
+    store.set_moved_graphs(vec![graph.into()]);
+    for request in [&verify, &mint] {
+        assert!(
+            matches!(
+                tool_entity_ref(&mut store, request),
+                Err(crate::Error::GraphMoved { .. })
+            ),
+            "{request}"
+        );
+    }
+}
+
+#[test]
 fn named_graph_keys_are_guarded_and_verification_does_not_fall_back_to_root() {
     let mut store = store_with(&[ENDPOINT], &shapes("", "1"));
     let graph_iri = "urn:example:received";

@@ -33,20 +33,22 @@ fn b64(bytes: &[u8]) -> String {
     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)
 }
 
-fn fixture_with_pattern(
-    pattern_enabled: bool,
-    foreign: bool,
-) -> (
+type Fixture = (
     Router,
     crate::SharedStore,
     Ed25519KeyPair,
     Proposal,
     Arc<AtomicUsize>,
-) {
+);
+
+fn fixture_with_pattern(pattern_enabled: bool, foreign: bool) -> Fixture {
+    fixture_in(Store::open_in_memory().unwrap(), pattern_enabled, foreign)
+}
+
+fn fixture_in(mut store: Store, pattern_enabled: bool, foreign: bool) -> Fixture {
     let key = Ed25519KeyPair::from_seed_unchecked(&[63; 32]).unwrap();
     let mut cose = vec![0xa4, 0x01, 0x01, 0x03, 0x27, 0x20, 0x06, 0x21, 0x58, 0x20];
     cose.extend_from_slice(key.public_key().as_ref());
-    let mut store = Store::open_in_memory().unwrap();
     store.set_base_ns("https://example.org/ontology/");
     store.attest_protect_graph(ANSWER).unwrap();
     store.graph_create(CONTEXT).unwrap();
@@ -193,6 +195,14 @@ fn fixture_with_pattern(
     (app, shared, key, proposal, reached)
 }
 
+/// Read the store's own rows on a separate connection.
+fn count_in(path: &std::path::Path, sql: &str) -> i64 {
+    rusqlite::Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+        .unwrap()
+        .query_row(sql, [], |r| r.get(0))
+        .unwrap()
+}
+
 async fn send(app: &Router, path: &str, body: Value) -> (StatusCode, Value) {
     let response = app
         .clone()
@@ -216,12 +226,16 @@ async fn send(app: &Router, path: &str, body: Value) -> (StatusCode, Value) {
 }
 
 fn assertion(key: &Ed25519KeyPair, challenge: &Challenge) -> Value {
+    assertion_counted(key, challenge, 1)
+}
+
+fn assertion_counted(key: &Ed25519KeyPair, challenge: &Challenge, count: u32) -> Value {
     let client = serde_json::to_vec(&json!({"type":"webauthn.get","origin":ORIGIN,
         "challenge":b64(&challenge.webauthn_challenge().unwrap())}))
     .unwrap();
     let mut auth = Sha256::digest(RP.as_bytes()).to_vec();
     auth.push(0x05);
-    auth.extend_from_slice(&1u32.to_be_bytes());
+    auth.extend_from_slice(&count.to_be_bytes());
     let mut signed = auth.clone();
     signed.extend_from_slice(&Sha256::digest(&client));
     json!({"nonce":challenge.nonce,"client_data_json":b64(&client),"authenticator_data":b64(&auth),
@@ -283,40 +297,81 @@ async fn gateway_http_scope_and_native_signature_are_both_required() {
     );
 }
 
+/// Two screens ask, both are validly signed and both commits are sent at once:
+/// each gets a challenge, exactly one commit lands and the other is refused.
 #[tokio::test]
-async fn gateway_http_concurrent_challenges_share_one_reservation() {
-    let (app, store, _, proposal, _) = fixture();
-    let body = serde_json::to_value(proposal).unwrap();
-    let (first, second) = tokio::join!(
-        send(&app, "/attest/challenge", body.clone()),
-        send(&app, "/attest/challenge", body)
-    );
-    assert_eq!(
-        usize::from(first.0.is_success()) + usize::from(second.0.is_success()),
-        1
-    );
-    let accepted = if first.0.is_success() {
-        first.1
-    } else {
-        second.1
-    };
-    let challenge: Challenge = serde_json::from_value(accepted["challenge"].clone()).unwrap();
-    assert!(
-        store
-            .read()
-            .attest_receipt(&challenge.nonce)
-            .unwrap()
-            .is_none()
-    );
+async fn gateway_http_concurrent_challenges_admit_one_commit() {
+    const SIGNED: &str = "this grant was already signed";
+    for _ in 0..8 {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("store.db");
+        let (app, store, key, proposal, _) =
+            fixture_in(Store::open(path.to_str().unwrap()).unwrap(), false, false);
+        let count = |sql: &str| count_in(&path, sql);
+        let ask = serde_json::to_value(proposal).unwrap();
+        let (first, second) = tokio::join!(
+            send(&app, "/attest/challenge", ask.clone()),
+            send(&app, "/attest/challenge", ask.clone())
+        );
+        let open = [first, second].map(|(status, body)| {
+            assert_eq!(status, StatusCode::OK, "{body}");
+            serde_json::from_value::<Challenge>(body["challenge"].clone()).unwrap()
+        });
+        assert_ne!(open[0].nonce, open[1].nonce);
+        // Issuing spends nothing: two open rows, none committed.
+        assert_eq!(
+            count("SELECT COUNT(*) FROM attest_gateway_uses WHERE consumed=0"),
+            2
+        );
+        assert_eq!(count("SELECT COUNT(*) FROM attest_receipts"), 0);
+
+        // Different counters, so the loser is not merely a stale counter.
+        let signed = [
+            assertion_counted(&key, &open[0], 1),
+            assertion_counted(&key, &open[1], 2),
+        ];
+        let (first, second) = tokio::join!(
+            send(&app, "/attest/commit", signed[0].clone()),
+            send(&app, "/attest/commit", signed[1].clone())
+        );
+        let results = [first, second];
+        assert_eq!(
+            results.iter().filter(|r| r.0 == StatusCode::OK).count(),
+            1,
+            "{results:?}"
+        );
+        let won = usize::from(results[1].0 == StatusCode::OK);
+        let refused = |(status, body): &(StatusCode, Value)| {
+            assert_eq!(*status, StatusCode::FORBIDDEN, "{body}");
+            assert!(body["error"].as_str().unwrap().contains(SIGNED), "{body}");
+        };
+        refused(&results[1 - won]);
+
+        // Neither the refused commit sent again nor a third challenge gets in.
+        refused(&send(&app, "/attest/commit", signed[1 - won].clone()).await);
+        refused(&send(&app, "/attest/challenge", ask).await);
+
+        assert_eq!(count("SELECT COUNT(*) FROM attest_receipts"), 1);
+        assert_eq!(
+            count("SELECT COUNT(*) FROM attest_gateway_uses WHERE consumed=1"),
+            1
+        );
+        assert_eq!(count("SELECT COUNT(*) FROM attest_gateway_uses"), 2);
+        let store = store.read();
+        assert!(store.attest_verify_receipt(&open[won].nonce).unwrap());
+        assert!(
+            store
+                .attest_receipt(&open[1 - won].nonce)
+                .unwrap()
+                .is_none()
+        );
+        // The winner's transaction is the last one: the loser wrote nothing.
+        let (_, tx) = store.attest_receipt(&open[won].nonce).unwrap().unwrap();
+        assert_eq!(tx, Some(store.latest_tx_id().unwrap()));
+    }
 }
 
-fn fixture() -> (
-    Router,
-    crate::SharedStore,
-    Ed25519KeyPair,
-    Proposal,
-    Arc<AtomicUsize>,
-) {
+fn fixture() -> Fixture {
     fixture_with_pattern(false, false)
 }
 #[path = "attest_gateway_pattern_http_tests.rs"]

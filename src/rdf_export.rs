@@ -80,12 +80,14 @@ pub fn export_rdf_group(
     Ok((serialize_facts(store, &facts, format)?, count))
 }
 
-/// Export the graph produced by a SPARQL CONSTRUCT query.
+/// Export the graph produced by a SPARQL CONSTRUCT query. Refuses a query that
+/// reads a graph this store holds only as a frozen copy.
 pub fn export_rdf_construct(
     store: &Store,
     format: RdfFormat,
     query: &str,
 ) -> Result<(Vec<u8>, usize)> {
+    crate::moved_graphs::refuse_query(store, query)?;
     match crate::sparql::query(store, query)? {
         crate::sparql::QueryResult::Graph(triples) => {
             let count = triples.len();

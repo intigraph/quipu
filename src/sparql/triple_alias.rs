@@ -51,11 +51,30 @@ pub(crate) mod probes {
 
 const MAX_TERMS: usize = 16_384;
 
+/// The aliases known when the store opened, for one scan. The table is a fast
+/// path and never proof of absence: main may have learned a layer's IRI since,
+/// and the bound values this scan is compared with already use that new id.
+struct Snapshot {
+    aliases: HashMap<i64, i64>,
+    /// Main's own term space. Its ids are canonical and need no lookup.
+    local_space: i64,
+}
+
+impl Snapshot {
+    /// `Some` when the answer needs no dictionary.
+    fn known(&self, id: i64) -> Option<i64> {
+        if let Some(&canonical) = self.aliases.get(&id) {
+            return Some(canonical);
+        }
+        (id < 0 || id >> crate::schema::SPACE_BITS == self.local_space).then_some(id)
+    }
+}
+
 /// One grouped scan under the composed read pin. A canonical ID alone is
 /// not proof that a variable can bind it. Keep those two lookups separate.
 #[derive(Default)]
 pub(super) struct Dictionary {
-    snapshot: Option<HashMap<i64, i64>>,
+    snapshot: Option<Snapshot>,
     canonical: HashMap<i64, i64>,
     validated: HashMap<i64, i64>,
     cap: usize,
@@ -74,7 +93,17 @@ impl Dictionary {
             }
             _ => None,
         };
+        let snapshot = match snapshot {
+            Some(aliases) => Some(Snapshot {
+                aliases,
+                local_space: store.local_term_space()?,
+            }),
+            None => None,
+        };
         let mut scan = Self {
+            // The scan's statement pins one read snapshot, so an answer holds
+            // for all of its rows.
+            cap: if snapshot.is_some() { MAX_TERMS } else { 0 },
             snapshot,
             ..Self::default()
         };
@@ -89,12 +118,25 @@ impl Dictionary {
     }
 
     pub(super) fn canonical(&mut self, store: &Store, id: i64) -> Result<i64> {
-        if let Some(aliases) = &self.snapshot {
-            return Ok(aliases.get(&id).copied().unwrap_or(id));
+        if let Some(known) = self.snapshot.as_ref().and_then(|s| s.known(id)) {
+            return Ok(known);
         }
         if self.cap > 0
             && let Some(&canonical) = self.canonical.get(&id)
         {
+            return Ok(canonical);
+        }
+        if self.snapshot.is_some() {
+            let current = store.current_canonical(id)?;
+            let canonical = current.unwrap_or(id);
+            if self.canonical.len() < self.cap {
+                self.canonical.insert(id, canonical);
+                // A dictionary row proved this id, so binding it needs no
+                // second lookup. An id no file holds still fails there.
+                if current.is_some() && self.validated.len() < self.cap {
+                    self.validated.insert(canonical, canonical);
+                }
+            }
             return Ok(canonical);
         }
         #[cfg(test)]

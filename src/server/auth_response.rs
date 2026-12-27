@@ -4,6 +4,17 @@ use axum::{
     response::{IntoResponse, Response},
 };
 
+/// Where the server accepts a signed request, for the bearer refusal below.
+/// The write routes come from the list the verifier enforces, so the text cannot
+/// name a different set. Reads need the same write-scoped binding as writes.
+fn signed_authentication() -> String {
+    format!(
+        "Signed authentication is accepted on read endpoints and, for writes, only on {}. For \
+         reads and writes it requires a registered, unexpired identity with write scope.",
+        quipu::verified_write::ATTESTED_PATHS.join(", ")
+    )
+}
+
 pub(super) fn unauthorized(path: &str, why: &str) -> Response {
     (
                                 StatusCode::UNAUTHORIZED,
@@ -17,7 +28,10 @@ pub(super) fn unauthorized(path: &str, why: &str) -> Response {
                                     "endpoint": path,
                                     "reason": "missing_or_invalid_bearer_token",
                                     "credential_type": "bearer",
-                                    "provisioning": "Obtain an accepted token from this server's administrator. Shantytown and TAMBO clients read ~/.config/quipu/token (mode 0400), overridden by QUIPU_AUTH_TOKEN_FILE or QUIPU_AUTH_TOKEN. Configure a matching token; installing an arbitrary token cannot grant access. Signed authentication is supported only on signed-write routes and requires a registered, unexpired identity with write scope. See the REST API reference Authentication section for provisioning.",
+                                    "provisioning": format!(
+                                        "Obtain an accepted token from this server's administrator. Clients that follow the Quipu token convention read ~/.config/quipu/token (mode 0400), overridden by QUIPU_AUTH_TOKEN_FILE or QUIPU_AUTH_TOKEN. Configure a matching token; installing an arbitrary token cannot grant access. {} See the REST API reference Authentication section for provisioning.",
+                                        signed_authentication(),
+                                    ),
                                 })),
                             )
                                 .into_response()

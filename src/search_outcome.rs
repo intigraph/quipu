@@ -43,7 +43,8 @@ pub enum Outcome {
     Timeout,
     /// Execution was refused.
     Refused,
-    /// Evidence is missing, contradictory, or malformed.
+    /// Evidence is missing, contradictory, or malformed, or a search with
+    /// incomplete coverage found no candidates.
     Unknown,
 }
 
@@ -138,6 +139,15 @@ fn relation(value: &Value, key: &str) -> Option<usize> {
     Some(size)
 }
 
+/// True unless every selected graph, and any strict walk, was fully searched.
+/// Serial searches report no `partial` field. A malformed one is not proof.
+fn incomplete_coverage(value: &Value) -> bool {
+    value["search_scope"]
+        .get("partial")
+        .is_some_and(|partial| *partial != Value::Bool(false))
+        || value["neighborhood"]["status"] == "partial"
+}
+
 fn search(value: &Value) -> Summary {
     let mut out = Summary::unavailable(Outcome::Unknown);
     let Some(candidates) = relation(value, "results") else {
@@ -189,6 +199,10 @@ fn search(value: &Value) -> Summary {
     out.admitted_count = Some(admitted);
     if positive {
         out.outcome = Outcome::Hits;
+    } else if candidates == 0 && incomplete_coverage(value) {
+        // The part that did not answer may hold candidates. Keep the observed
+        // counts, but do not claim an empty result.
+        return out;
     } else if candidates == 0 {
         out.outcome = Outcome::Empty;
         out.zero_kind = Some(ZeroKind::NoCandidates);

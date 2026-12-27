@@ -131,12 +131,63 @@ twice.
 
 A candidate that an earlier release prepared has no mirror. As long as it is
 not enrolled, repeat `set-recover` with `--execute`, as shown below: that
-installs the mirror and changes nothing else in a finished preparation.
+installs the mirror and completes any partial substring index. It does not
+create a missing substring index.
 
 The source is opened read-only. Its graphs, fences, ownership, transaction
 history and accepted writes remain unchanged. Writes accepted after the sealed
 cut are deliberately absent from the candidate until phase 3 catches them up.
 The preparation receipt must never be used as a final cutover receipt.
+
+### Substring index
+
+The same transaction also builds the complete
+[substring index](../reference/substring-search.md) in the candidate, **if the
+source file has a complete one** at the sealed cut. After the move, a composed
+query that requires the index needs it in every file, the owner file included,
+and an enrolled file cannot get it any more. The index is built in bulk after
+the import. From then on its triggers keep it complete: during the catch-up of
+the stop, for later writes to the enrolled owner, and in the legacy file during
+a reverse. A new copy after a reverse gets its own index in the same way.
+
+Every receipt has a `substring_index` object. `owner_complete` describes the
+candidate. While the journal is in `intent`, `owner_complete` is `false` even
+if the index covers the empty file. Finish the import with `set-recover`
+before checking whether the candidate needs a backfill.
+`set-prepare` also reports `source_complete`, in the dry run as well.
+If the source has no index, or an incomplete one, the candidate gets none, and
+`note` says so. A resumed preparation follows the source as it was at the sealed
+cut.
+
+Check `owner_complete` with `set-status` **before** you enroll the candidate. If
+it is `false` and clients need the index, build it now. This is also the way for
+a candidate that an earlier release prepared, because `set-recover` does not
+open the source and cannot know what it had:
+
+```sh
+quipu search-index backfill --kind substring --batch-size 10000 --db candidate.db
+quipu pilot set-status --owner-file candidate.db --graph-set plan.json
+```
+
+One call handles one batch; repeat it until `complete` is `true`. To remove the
+index from a candidate that is not enrolled, use
+`quipu search-index drop --kind substring --db candidate.db`.
+
+The step belongs to `set-prepare`, which runs before the stop, while the server
+still serves from the legacy file. On synthetic data with 200,000 facts and
+13.5 MB of text it added 2.5 seconds of processor time and 64 MB to the owner
+file: about 320 bytes for each fact, or 4.7 bytes for each byte of text. The
+write-ahead log needs the same space again until its checkpoint. A slow disk
+adds to the time. The stop itself does not build anything, but the receipts of
+`enroll` and `set-move` read and hash the whole owner file before and after, so
+these reads grow with the file. Run
+`cargo test --release --no-default-features --lib substring_index_cost -- --ignored --nocapture`
+to repeat the measurement.
+
+Preparation skips the keyword index (`lexical_fts`). Keyword search runs on
+the primary file. The SPARQL function `urn:quipu:textMatch` uses that index,
+but attached reads refuse the function and `/graph-sets/query` runs against
+a scratch copy. Neither path uses the owner's keyword index.
 
 ## Inspect and recover
 
@@ -487,7 +538,9 @@ a failure there still ends the process.
 | `search.keyword = true`, set explicitly | `lexical_fts` | A keyword search of this file refuses; automatic search answers without keywords. |
 | `search.keyword` not set | none is created | No warning; keyword search is off for this file. |
 
-`set-prepare` installs only the first of these indexes in the owner file. For
+`set-prepare` installs only the first of these indexes in the owner file. The
+[substring index](#substring-index) has no server setting: the server neither
+creates it nor warns, and a query that requires it refuses with HTTP 400. For
 the legacy file, start the service once with the settings, and finish
 `quipu search-index backfill`, before you enroll it.
 
@@ -504,9 +557,11 @@ admission is revoked, open streams end and new requests get 403. A restart
 with a fresh admission is then required.
 
 The moved members are refused on this stream with 400 while the owner holds
-them. `/share/asof` without `owner_cut` still copies the retained member, as
-sealed at the cutover, and does not contain the owner's later writes. Take the
-first copy of a moved member from its owner, with `owner_cut`.
+them. Without `owner_cut`, `/share/asof` refuses a moved member with 400
+`graph_moved` unless you pin the request with `tx`. Pinning it to the legacy
+store's current transaction copies the retained member as sealed at cutover,
+without the owner's later writes. Take the first copy of a moved member from
+its owner, with `owner_cut`.
 
 ## Retained-state set reverse
 
@@ -558,6 +613,15 @@ difference is applied as ordinary retraction and assertion transactions, includi
 both operations for modified literals. Unchanged claims retain their original
 transactions. No history is physically deleted, and neither file epoch rotates.
 
+Every member is read in full from both files before the first one changes. The
+two files are read at the same time, and one read gives the digests of both
+sides and their exact difference. A later check of the same member does not
+repeat the read if SQLite's change counters prove that nothing was written to
+the file since, apart from the counted bookkeeping rows of the reverse itself.
+If that proof fails, the member is read again; the check is never skipped. The
+import of one member moves the counters, so a member is read again after its own
+import and each later member is read again before its import.
+
 Each member progresses through the existing durable reconciliation, proof and
 fence-lift steps. A failed import rolls back its changes and remains fenced.
 Rerun the identical command after interruption: SQLite's member journal prevents
@@ -567,6 +631,27 @@ Only after all members equal the owner does reverse atomically replace and fsync
 the live catalog with revision R+1. ROOT, unrelated routes, facts and graph-local
 cursors remain unchanged. Member cursors crossing the reverse boundary require
 member rebootstrap; witness retirement remains a separate subsequent step.
+
+### Budget the reverse
+
+Measure on copies of the real files before you schedule the reverse. The time is
+mostly the first full read, so the disk and other load on it decide. Right
+before it reads a member, the reverse lets eight read-only connections for each
+file fetch the pages of that member at the same time, because the read itself
+waits for one page after the other. They only fill the page cache of the
+system; every check still reads the files itself.
+
+On one busy shared disk, a synthetic pair with 1,000,000 set facts in three
+members and 5,000 later writes at the owner took 62 seconds with memory mapping,
+and 134 seconds with cold files and without mapping, as for the part of a file
+beyond two gigabytes. These are fixture timings, not a promise for another disk.
+
+The memory of the reverse does not grow with the store, except for the facts
+that differ between the two files: the differences of one member are in memory
+while that member is imported. The rows of a member are sorted in runs of at
+most 512 MiB for each file. A larger member continues in unnamed temporary files
+in the directory of its database, which therefore needs free space for about the
+size of that member. Each connection adds a page cache of 256 MiB.
 
 ### Return replication readers to the legacy store
 

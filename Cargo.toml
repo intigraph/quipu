@@ -205,6 +205,10 @@ clap_mangen = { version = "0.2", optional = true }
 clap_complete = { version = "4.5", optional = true }
 ndarray = { version = "0.16", optional = true }
 
+# Private lock ownership markers cleared by the kernel on fork.
+[target.'cfg(target_os = "linux")'.dependencies]
+memmap2 = "0.9.10"
+
 # The store-free Git pendant merge (`src/git_merge*.rs`) writes outputs atomically
 # and runs `git merge-file` on temporary copies. Both are filesystem-bound, so the
 # dependency is native-only, like the modules that use it.

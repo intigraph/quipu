@@ -27,13 +27,21 @@ acquisition, provider and read-authorization views add no series.
 | Outcome | Meaning |
 | --- | --- |
 | `hits` | Validated nonempty retrieval, including a boolean ASK answer |
-| `empty` | Validated empty candidate set or query relation |
+| `empty` | Validated empty candidate set or query relation; a `/search` or `quipu_search` zero also needs complete coverage |
 | `no_context` | Candidates existed; the validated admission contract rejected all |
 | `error`, `timeout`, `refused` | Failed execution/delivery; never semantic zeros |
-| `unknown` | Missing, malformed, contradictory, or interrupted evidence |
+| `unknown` | Missing, malformed, contradictory, or interrupted evidence, or a zero from an incomplete search |
 
 Candidate, admitted-context and result cardinalities are independently nullable.
 Missing metadata is not zero. SPARQL `ASK false` is one boolean answer.
+
+A search that skips a graph can return HTTP 200 with no candidates. When
+`search_scope.partial` is true, or a strict neighborhood search reports the
+status `partial`, the missing part may hold the answer. Such a call counts once
+as `unknown`, with `candidate_count` 0 and no zero kind or miss reason. Partial
+coverage does not change the outcome when candidates were found: admitted
+context stays `hits`, and rejected candidates stay `no_context`. The response
+body is the same in all cases.
 
 ## Correlate a slow search
 

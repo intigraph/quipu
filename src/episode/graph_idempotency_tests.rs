@@ -114,3 +114,21 @@ fn the_same_episode_in_root_does_not_satisfy_the_graph_lookup() {
     assert_ne!(scoped["outcome"], "unchanged", "{scoped}");
     assert_eq!(generated_at(&store, Some(GRAPH)), 1);
 }
+
+#[test]
+fn a_moved_graph_is_refused_rather_than_reported_unchanged() {
+    let mut store = Store::open_in_memory_test_ns().unwrap();
+    post(&mut store, &body("v1", Some(GRAPH)));
+    post(&mut store, &body("v1", None));
+    // The copy already holds this episode, so the write fence never sees a row.
+    let held = post(&mut store, &body("v1", Some(GRAPH)));
+    assert_eq!(held["outcome"], "unchanged", "{held}");
+    store.set_moved_graphs(vec![GRAPH.into()]);
+    let refused = tool_episode(&mut store, &body("v1", Some(GRAPH)));
+    assert!(
+        matches!(refused, Err(crate::Error::GraphMoved { .. })),
+        "{refused:?}"
+    );
+    let root = post(&mut store, &body("v1", None));
+    assert_eq!(root["outcome"], "unchanged", "{root}");
+}

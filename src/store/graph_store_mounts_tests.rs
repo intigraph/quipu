@@ -124,6 +124,25 @@ fn graph_store_mounts_unready_index_is_partial_not_a_request_error() {
     let out = search(&home);
     assert_eq!(out["search_scope"]["partial"], true, "{out}");
     assert_eq!(out["count"], 1, "{out}");
+    assert_eq!(out["complete"], false, "{out}");
+    // Nothing was cut off: only the coverage makes this answer incomplete.
+    assert_eq!(out["truncated"], false, "{out}");
+    let mut strict = json!({"query":"library dinosaur","mode":"keyword","verbose":true,
+        "require_complete":true});
+    let error = crate::tool_search(&home, &strict).unwrap_err();
+    assert!(
+        matches!(&error, crate::Error::InvalidValue(message)
+            if message.contains("keyword results are incomplete")),
+        "{error}"
+    );
+    // Positive control: the same strict request on the healthy ROOT succeeds.
+    strict["graph"] = json!(crate::schema::ROOT_GRAPH_IRI);
+    let root = crate::tool_search(&home, &strict).unwrap();
+    assert_eq!(root["search_scope"]["partial"], false, "{root}");
+    assert_eq!(root["complete"], true, "{root}");
+    assert_eq!(root["require_complete"], true, "{root}");
+    assert_eq!(root["count"], 1, "{root}");
+    assert_eq!(root["results"][0]["entity"], "urn:home", "{root}");
 }
 
 #[test]

@@ -388,3 +388,39 @@ fn invalid_owner_file_preserves_sqlite_error() {
         Err(Error::Sqlite(e)) if e.sqlite_error_code() == Some(rusqlite::ErrorCode::NotADatabase)
     ));
 }
+
+/// The keyed comparison pairs facts exactly as a search per fact does,
+/// repeated facts and their order included.
+#[test]
+fn a_keyed_difference_equals_a_search_per_fact() {
+    let fact = |n: u32| GraphFact {
+        source: (n & 1 == 1).then(|| "s".into()),
+        fact: SliceFact {
+            subject: format!("urn:{}", n >> 2),
+            predicate: "urn:p".into(),
+            object: Err(Value::Bool(n & 2 == 2)),
+            valid_from: AT.into(),
+        },
+    };
+    let mut seed = 11_u32;
+    let mut facts = |count: usize| -> Vec<GraphFact> {
+        (0..count)
+            .map(|_| {
+                seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                fact(seed >> 28)
+            })
+            .collect()
+    };
+    for count in 0..60 {
+        let (old, new) = (facts(count), facts(60 - count));
+        let mut added: Vec<&GraphFact> = new.iter().collect();
+        let mut removed = Vec::new();
+        for f in &old {
+            match added.iter().position(|n| *n == f) {
+                Some(place) => drop(added.remove(place)),
+                None => removed.push(f),
+            }
+        }
+        assert_eq!(super::sides::difference(&old, &new), (removed, added));
+    }
+}

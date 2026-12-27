@@ -28,7 +28,7 @@ pub mod graph_owner;
 pub mod graph_router;
 mod graph_store_mounts;
 #[cfg(not(target_arch = "wasm32"))]
-mod held_lock;
+pub(crate) mod held_lock;
 /// Durable, native receiver completion evidence; no replay API.
 pub mod knot_completion;
 pub mod member_boundary;
@@ -718,9 +718,9 @@ impl Store {
 /// 0 by definition — so the absence reads as 0 rather than as an error.
 pub(crate) fn local_term_space(conn: &Connection) -> Result<i64> {
     let space: Option<i64> = conn
-        .query_row("SELECT space FROM term_spaces WHERE local = 1", [], |r| {
-            r.get(0)
-        })
+        // Each scan of a composed store asks; cache the statement, not the row.
+        .prepare_cached("SELECT space FROM term_spaces WHERE local = 1")?
+        .query_row([], |r| r.get(0))
         .optional()?;
     Ok(space.unwrap_or(0))
 }

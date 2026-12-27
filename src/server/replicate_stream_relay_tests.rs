@@ -27,6 +27,8 @@ struct InProcess {
     /// upstream answers nothing, as when its session is down.
     answering: Arc<AtomicBool>,
     opens: Arc<AtomicUsize>,
+    pause_coverage: Arc<AtomicBool>,
+    held: Arc<tokio::sync::Notify>,
 }
 
 impl Upstream for InProcess {
@@ -35,6 +37,8 @@ impl Upstream for InProcess {
         request: StreamRequest,
     ) -> BoxFuture<'static, Option<BoxStream<'static, String>>> {
         let master = self.master.clone();
+        let pause = self.pause_coverage.clone();
+        let held = self.held.clone();
         self.opens.fetch_add(1, Ordering::SeqCst);
         Box::pin(async move {
             let response =
@@ -46,6 +50,21 @@ impl Upstream for InProcess {
             Some(
                 body.take_while(|chunk| futures::future::ready(chunk.is_ok()))
                     .map(|chunk| String::from_utf8(chunk.unwrap().to_vec()).unwrap())
+                    .then(move |chunk| {
+                        let pause = pause.clone();
+                        let held = held.clone();
+                        async move {
+                            if chunk.contains(quipu::replicate_wire::event::COVERAGE)
+                                && pause.load(Ordering::SeqCst)
+                            {
+                                held.notify_one();
+                                while pause.load(Ordering::SeqCst) {
+                                    tokio::time::sleep(Duration::from_millis(1)).await;
+                                }
+                            }
+                            chunk
+                        }
+                    })
                     .boxed(),
             )
         })
@@ -74,6 +93,8 @@ struct Tree {
     master_id: String,
     answering: Arc<AtomicBool>,
     opens: Arc<AtomicUsize>,
+    pause_coverage: Arc<AtomicBool>,
+    held: Arc<tokio::sync::Notify>,
     _follow: tokio::task::JoinHandle<()>,
 }
 
@@ -178,12 +199,16 @@ impl Tree {
         store.set_signing_identity(Arc::new(identity));
         let answering = Arc::new(AtomicBool::new(true));
         let opens = Arc::new(AtomicUsize::new(0));
+        let pause_coverage = Arc::new(AtomicBool::new(false));
+        let held = Arc::new(tokio::sync::Notify::new());
         let upstream: Arc<dyn Upstream> = match http {
             Some(upstream) => Arc::new(upstream),
             None => Arc::new(InProcess {
                 master: master.clone(),
                 answering: answering.clone(),
                 opens: opens.clone(),
+                pause_coverage: pause_coverage.clone(),
+                held: held.clone(),
             }),
         };
         let mut relay = Relay::new(
@@ -208,6 +233,8 @@ impl Tree {
             master_id,
             answering,
             opens,
+            pause_coverage,
+            held,
             _follow: follow,
         }
     }
@@ -638,6 +665,8 @@ fn finite_fixture(wrong_key: bool) -> (SharedStore, Arc<Relay>) {
         master,
         answering: Arc::new(AtomicBool::new(true)),
         opens: Arc::new(AtomicUsize::new(0)),
+        pause_coverage: Default::default(),
+        held: Default::default(),
     };
     let relay = Relay::new(
         &store,
@@ -769,3 +798,40 @@ mod keyword;
 
 #[path = "relay_local_tests.rs"]
 mod local;
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn readiness_during_fact_delivery_keeps_the_verified_shape_pin() {
+    let (master, key) = source(true);
+    master
+        .lock()
+        .load_shapes("rules", "<urn:a> <urn:p> <urn:b> .", super::T)
+        .unwrap();
+    let tree = Tree::with_limit(master, &key, None, Some(60_000));
+    tree.relay_covered().await;
+    let relay = tree.relay.relay.as_ref().unwrap();
+    relay.fresh_proof(Duration::from_secs(5)).await.unwrap();
+    let ready = || crate::replica::ready(State(tree.relay.clone()));
+    let before = body(ready().await).await;
+    assert_eq!(before["ready"], true);
+    tree.pause_coverage.store(true, Ordering::SeqCst);
+    write(&mut tree.master.lock(), "urn:next", "next");
+    tree.master.commit_wake.send_replace(());
+    tokio::time::timeout(Duration::from_secs(5), tree.held.notified())
+        .await
+        .unwrap();
+    let (during, ()) = tokio::join!(ready(), async {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        tree.pause_coverage.store(false, Ordering::SeqCst);
+    });
+    let status = during.status();
+    let answer = body(during).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    assert_eq!(before["shapes_revision"], answer["shapes_revision"]);
+    relay.fresh_proof(Duration::from_secs(5)).await.unwrap();
+    let after = body(ready().await).await;
+    assert_eq!(
+        after["source_tx"],
+        tree.master.read().latest_tx_id().unwrap()
+    );
+    assert_eq!(before["shapes_revision"], after["shapes_revision"]);
+}

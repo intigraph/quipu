@@ -876,6 +876,7 @@ Text search defaults to hybrid when embeddings are available and the enabled key
 | `ranking` | string: `content`, `semantic` | no | Content ranking demotes repository artifacts lacking explanatory content; semantic returns raw cosine order. |
 | `require_complete` | boolean | no | Plain keyword mode only. Refuse truncated or partial results rather than returning an incomplete successful answer. |
 | `rrf_k` | number | no | Positive RRF constant; server default 60. |
+| `sparql` | string | no | Only the literal fallback uses this SELECT query to filter candidates. All modes reject queries that can read a moved graph. Use quipu_hybrid_search for SPARQL filtering with vectors. |
 | `structured_query` | string | no | Explicit boolean field/phrase/prefix candidate expression. Requires structured=true and SQLite. Candidate selection precedes ranking; default off. |
 | `valid_at` | string | no | Point-in-time for temporal filtering (ISO-8601) |
 | `verbose` | boolean | no | Return expanded full IRIs instead of default CURIE-compacted values. |

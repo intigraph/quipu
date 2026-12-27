@@ -163,3 +163,40 @@ against every complete ten-result 16-reader reference for that build, size,
 mode and background. Missing references yield unknown. Require identical
 results and full coverage in every sample, p95 comfortably below three
 seconds and a clear reduction in throttled periods before lowering fan-out.
+
+## A commit during an all-graph search
+
+Graph readers share one ranking scan per committed state. A commit between
+workers starts a new group. A commit during a worker's version check forces
+that worker to rank independently. The tests in
+`src/search_parallel/fallback_tests.rs` count scans at controlled boundaries
+with 1, 4 and 16 readers.
+
+The probe below measures the cost with 195 graphs and 16 readers under a real
+eight-core quota. It compares no commit, one commit during the first
+worker's version check, and commits during that check for the first worker
+and every 16 workers thereafter.
+All cases serialize snapshot attachment in the same way.
+
+```sh
+just test --locked --release --lib --no-default-features --no-run
+quota="systemd-run --user --scope -p CPUQuota=800%"
+$quota python3 scripts/bench/graph-fallback.py calibrate TEST_BINARY OUTPUT_DIR
+$quota python3 scripts/bench/graph-fallback.py run OUTPUT_DIR
+```
+
+`calibrate` runs undisturbed searches only. It picks a ROOT size whose warm
+median is 150 to 250 ms, freezes it with the binary's hash, and prints a time
+estimate. `run` refuses a changed binary. Both refuse to start when the
+five-minute load is 8 or more or a Rust build is running, and stop at 12. The
+load includes the probe's own work.
+
+The control is rejected unless all 195 graphs complete through exactly one
+shared scan with no commit. Each exposure records its actual commits, refused
+readers, shared and independent scans, keyword phase time, CPU time and
+throttling. Workers that outlive a timeout are included before the counters
+are read. An incomplete run is inconclusive.
+
+No measurement has been taken yet. If one-commit searches keep full coverage,
+this mechanism must not be blamed for a production timeout. If they lose
+coverage, that shows it can cause one, not that it caused a particular one.

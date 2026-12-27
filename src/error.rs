@@ -15,6 +15,18 @@ pub enum Error {
     /// Retained legacy state changed after the forward fence was sealed.
     #[error("graph-set fence breach for {graph}: retained state differs from the sealed digest")]
     GraphSetFenceBreach { graph: String },
+    /// A central search or read would answer from the frozen copy of a graph
+    /// that moved to its own file.
+    #[error(
+        "{reason}: graph {graph} is stored in a routed owner file; \
+         read it with a /query that names it in GRAPH or FROM"
+    )]
+    GraphMoved {
+        /// The moved graph's exact IRI.
+        graph: String,
+        /// Why the request cannot be answered without it, in one line.
+        reason: String,
+    },
     /// A complete-set declaration or retained-state seal failed admission.
     #[cfg(all(unix, feature = "ownership-witness-s3", not(target_arch = "wasm32")))]
     #[error("graph-set admission {reason:?}")]
@@ -119,6 +131,34 @@ pub enum Error {
          Add more selective triple patterns or raise [quipu.search] max_join_rows"
     )]
     QueryComplexity { limit: usize },
+
+    /// An all-graph scan filtered only by a computation on its subject was
+    /// refused before evaluation; no fact was matched or returned.
+    #[error(
+        "query refused before execution: GRAPH ?g {{ ?s ?p ?o }} with a FILTER computed from ?s \
+         names no graph, subject, predicate or object, so it must examine every named-graph fact, \
+         and there are more than {limit} ([quipu.search] max_join_rows). LIMIT caps matches, not \
+         facts examined. This is not an empty answer. Use the exact subject IRI, a constant \
+         predicate or type, or name the graph with GRAPH <iri> or FROM NAMED <iri>; to discover \
+         an entity by text use quipu_search"
+    )]
+    UnanchoredScan { limit: usize },
+
+    /// A `GROUP BY` over `GRAPH ?g` stopped before its deadline because the
+    /// graphs still to read could not fit in the time left. No rows are
+    /// returned: a partial aggregate would look like a complete one.
+    #[error(
+        "query over budget: GROUP BY read {graphs_read} of {graphs} graphs in {elapsed_ms}ms and \
+         cannot finish within {limit_ms}ms, so it stopped early with no partial result — \
+         restrict the graphs (FROM NAMED or GRAPH <iri>), bind the predicate and object, \
+         or raise [quipu.search] query_timeout_ms"
+    )]
+    GroupByOverBudget {
+        graphs_read: usize,
+        graphs: usize,
+        elapsed_ms: u128,
+        limit_ms: u128,
+    },
 
     #[error("store error: {0}")]
     Store(String),

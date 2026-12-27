@@ -342,6 +342,10 @@ fn one_operation_leaves_exactly_what_the_two_commands_leave_and_reads_once() {
 
 #[test]
 fn interruption_at_every_step_is_finished_by_either_way_with_the_same_result() {
+    check_interruption_at_every_step(|| ());
+}
+
+fn check_interruption_at_every_step<T>(on_interrupt: impl Fn() -> T) {
     let e = Enrolled::new(Lab::changed(false, false));
     let mut steps = Vec::new();
     e.stop(|step| {
@@ -357,9 +361,11 @@ fn interruption_at_every_step_is_finished_by_either_way_with_the_same_result() {
         for two_commands in [false, true] {
             e.restore();
             let mut n = 0;
+            let mut held = None;
             let crash = e.stop(|_| {
                 n += 1;
                 if n == stop + 1 {
+                    held = Some(on_interrupt());
                     return Err(refused("injected crash"));
                 }
                 Ok(())
@@ -377,6 +383,7 @@ fn interruption_at_every_step_is_finished_by_either_way_with_the_same_result() {
             assert!(status.published);
             assert_eq!(e.outcome(), expected, "{step}, two: {two_commands}");
             e.reverse(&expected);
+            drop(held);
         }
     }
 }
@@ -573,4 +580,89 @@ fn an_enrolled_owner_has_the_compact_mirror_from_its_preparation_or_never() {
     assert!(error.contains("constraint failed"), "{error}");
     assert!(!owner.compact_vectors_installed().unwrap());
     assert!(!owner.lexical_index_installed().unwrap());
+}
+
+/// A composed read can require the substring index in every mounted file. The
+/// owner has it from its preparation, keeps it complete after the enrollment,
+/// and both a reverse and the copy that follows it leave every file complete.
+#[test]
+fn the_substring_index_survives_the_move_a_later_write_a_reverse_and_a_new_copy() {
+    use crate::store::composition::CompositionPool;
+    let index_legacy = |s: &Store| {
+        if s.file_path().is_some_and(|p| p.ends_with("legacy.db")) {
+            while !s.backfill_substring_batch(100).unwrap().complete {}
+        }
+    };
+    let found = |s: &Store, needle: &str| -> i64 {
+        s.conn
+            .query_row(
+                "SELECT count(*) FROM substring_fts WHERE substring_fts MATCH ?1",
+                [format!("\"{needle}\"")],
+                |r| r.get(0),
+            )
+            .unwrap()
+    };
+    let text = |text: &str| Value::Str(text.into());
+    let mut lab = Lab::prepared_with(false, None, &index_legacy, &|l, g| {
+        write(l, g, Value::Str("Copied text".into()));
+    });
+    // Written after the sealed cut: the stop itself brings it to the owner.
+    write(&mut lab.legacy, GRAPHS[1], text("Caught up text"));
+    let e = Enrolled::new(lab);
+    assert_eq!(e.whole(true).unwrap()["move"]["cutover"]["published"], true);
+
+    let (legacy, mut owner) = e.with(true, |legacy, owner, _, cutover| {
+        io::open_pair(legacy, owner, cutover.catalog, true).unwrap()
+    });
+    assert!(owner.is_enrolled().unwrap());
+    owner
+        .ownership_operation(|s| {
+            write(s, GRAPHS[0], text("Later text"));
+            Ok(())
+        })
+        .unwrap();
+    drop((legacy, owner));
+    let owner = e.read("owner.db");
+    assert!(owner.substring_index_ready().unwrap());
+    for (needle, rows) in [("copied text", 3), ("caught up", 1), ("later text", 1)] {
+        assert_eq!(found(&owner, needle), rows, "{needle}");
+    }
+    drop(owner);
+    let path = |name: &str| e.file(name).to_str().unwrap().to_owned();
+    // The check of a composed read, on each file that it would mount.
+    for name in ["legacy.db", "owner.db"] {
+        let pool = CompositionPool::new(&path(name), 1, 1).unwrap();
+        let mut checkout = pool.checkout().unwrap();
+        checkout.begin(&[]).unwrap();
+        checkout.require_substring().unwrap();
+    }
+
+    let mut expected = e.outcome();
+    expected.legacy.3 = expected.owner.3.clone();
+    e.reverse(&expected);
+    let legacy = e.read("legacy.db");
+    assert!(legacy.substring_index_ready().unwrap());
+    assert_eq!(found(&legacy, "later text"), 1);
+
+    // The next move starts with a new file from the file that took them back.
+    drop(Store::open(&path("second.db")).unwrap());
+    Store::adopt(&path("second.db")).unwrap();
+    let mut second = Store::open(&path("second.db")).unwrap();
+    let mut catalog: serde_json::Value = serde_json::from_slice(&e.catalog).unwrap();
+    catalog["revision"] = json!(5);
+    let pin = &mut catalog["sets"][0]["owner"];
+    pin["file_id"] = json!("second");
+    pin["store_id"] = json!(second.store_id().unwrap());
+    pin["log_epoch"] = json!(second.log_epoch().unwrap());
+    catalog["legacy"]["participant"]["log_epoch"] = json!(legacy.log_epoch().unwrap());
+    let catalog = serde_json::to_vec(&catalog).unwrap();
+    let plan = second
+        .plan_graph_set_prepare(&legacy, &catalog, GRAPHS[0])
+        .unwrap();
+    second.begin_graph_set_prepare(&plan).unwrap();
+    second.recover_graph_set_prepare(&catalog, false).unwrap();
+    assert!(second.substring_index_ready().unwrap());
+    for (needle, rows) in [("copied text", 3), ("caught up", 1), ("later text", 1)] {
+        assert_eq!(found(&second, needle), rows, "{needle}");
+    }
 }

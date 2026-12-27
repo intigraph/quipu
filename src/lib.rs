@@ -101,6 +101,7 @@ pub mod migration;
 pub mod model_assets;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod model_backfill;
+mod moved_graphs;
 pub mod namespace;
 mod namespace_publication;
 pub mod neighborhood;

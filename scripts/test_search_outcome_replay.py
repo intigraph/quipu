@@ -134,6 +134,17 @@ class ReplayTests(unittest.TestCase):
         REPLAY.replay(self.journal, self.db)
         self.assertEqual(self.db.execute("SELECT sum(value) FROM zeros").fetchone()[0], 3)
 
+    def test_partial_zero_is_one_request_and_neither_a_zero_nor_a_miss(self):
+        record = json.loads(event(1))
+        record["summary"] = {"outcome":"unknown", "zero_kind":None, "candidate_count":0, "admitted_count":0}
+        record["details"] = {"context_reason":"no_candidates", "resolved_scope":{"partial":True}}
+        self.write((json.dumps(record) + "\n").encode() + event(2))
+        health = REPLAY.replay(self.journal, self.db)
+        self.assertEqual(health["records_processed"], 2)
+        output = REPLAY.metrics(self.db, health)
+        self.assertIn('outcome="unknown"} 1', output)
+        self.assertNotIn('no_candidates', output)
+
     def test_insecure_source_and_cross_directory_state_are_refused(self):
         self.write(event(1))
         self.source.chmod(0o644)

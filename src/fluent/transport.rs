@@ -86,6 +86,7 @@ impl Store {
 
     /// Read the existing native graph; an absent declaration is an error, not zero.
     pub fn fluent_snapshot(&self, graph: &str, fluent: &str) -> Result<Snapshot> {
+        crate::moved_graphs::refuse_named(self, graph)?;
         let id = graph_id(self, graph)?;
         writer::iri(fluent)?;
         let (registry, log) = native_registry::load(self, id)?;

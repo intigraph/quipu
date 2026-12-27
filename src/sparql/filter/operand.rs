@@ -75,6 +75,27 @@ pub(in crate::sparql) fn equal(a: &Value, b: &Value) -> Option<bool> {
     Some(crate::numeric_value::equal(a, b))
 }
 
+/// Do two ids from different files of a composition name one IRI?
+///
+/// Bindings normally carry the local id of an IRI main interns, so ids are
+/// identity. Two cases keep one id per file: an IRI two layers intern and main
+/// does not, and one main interned after this connection built its alias table.
+/// There only the IRI says the terms are the same. `None` is a failed read,
+/// which [`Evaluation::capture`] reports as the query's error.
+pub(super) fn same_layered_iri(store: &Evaluation<'_>, a: &Value, b: &Value) -> Option<bool> {
+    let (Value::Ref(a), Value::Ref(b)) = (a, b) else {
+        return Some(false);
+    };
+    let space = |id: i64| id >> crate::schema::SPACE_BITS;
+    // One file never holds an IRI twice, and a negative id is query-local.
+    if store.attachments().is_empty() || *a < 0 || *b < 0 || space(*a) == space(*b) {
+        return Some(false);
+    }
+    let a = store.capture(eval_memo::resolve(store, *a))?;
+    let b = store.capture(eval_memo::resolve(store, *b))?;
+    Some(a == b)
+}
+
 pub(in crate::sparql) fn compare(
     a: &Value,
     b: &Value,

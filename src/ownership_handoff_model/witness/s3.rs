@@ -150,6 +150,16 @@ impl S3Objects {
         format!("/{}/{}/{}", self.location.bucket, self.location.prefix, key)
     }
 
+    /// Probes live BESIDE the lineage prefix, not below it. A walk refuses any
+    /// unknown name below its prefix, and so does every earlier release: one
+    /// probe key there would lock out a rollback.
+    fn probe_path(&self, key: &str) -> String {
+        format!(
+            "/{}/{}-probe/{}",
+            self.location.bucket, self.location.prefix, key
+        )
+    }
+
     fn signed(
         &self,
         method: &str,
@@ -201,9 +211,9 @@ impl S3Objects {
     }
 }
 
-impl Objects for S3Objects {
-    fn get(&self, key: &str) -> Reply<Option<Object>> {
-        let response = match self.signed("GET", &self.path(key), &[], &[], b"").call() {
+impl S3Objects {
+    fn get_path(&self, path: &str) -> Reply<Option<Object>> {
+        let response = match self.signed("GET", path, &[], &[], b"").call() {
             Ok(response) => response,
             Err(ureq::Error::Status(404, _)) => return Reply::Ok(None),
             Err(_) => return Reply::Unknown,
@@ -225,19 +235,31 @@ impl Objects for S3Objects {
         }
     }
 
-    fn create(&self, key: &str, bytes: &[u8]) -> Reply<Created> {
-        let request = self.signed(
-            "PUT",
-            &self.path(key),
-            &[],
-            &[("if-none-match", "*")],
-            bytes,
-        );
+    fn create_path(&self, path: &str, bytes: &[u8]) -> Reply<Created> {
+        let request = self.signed("PUT", path, &[], &[("if-none-match", "*")], bytes);
         match request.send_bytes(bytes) {
             Ok(response) if (200..300).contains(&response.status()) => Reply::Ok(Created::New),
             Err(ureq::Error::Status(412, _)) => Reply::Ok(Created::Exists),
             _ => Reply::Unknown,
         }
+    }
+}
+
+impl Objects for S3Objects {
+    fn get(&self, key: &str) -> Reply<Option<Object>> {
+        self.get_path(&self.path(key))
+    }
+
+    fn create(&self, key: &str, bytes: &[u8]) -> Reply<Created> {
+        self.create_path(&self.path(key), bytes)
+    }
+
+    fn probe_get(&self, key: &str) -> Reply<Option<Object>> {
+        self.get_path(&self.probe_path(key))
+    }
+
+    fn probe_create(&self, key: &str, bytes: &[u8]) -> Reply<Created> {
+        self.create_path(&self.probe_path(key), bytes)
     }
 
     fn list(&self, limit: usize) -> Reply<Vec<String>> {

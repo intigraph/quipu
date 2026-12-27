@@ -3,10 +3,23 @@
 use super::{OwnerReadPolicy, Result, denied};
 use serde::{Deserialize, Serialize};
 
+/// Owner-declared scope of all versions of one shape name.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ShapeScope {
+    /// Only subscribers to this exact graph may receive the history.
+    Graph(String),
+    /// Full history requires a separate name in the replication grant.
+    StoreWide,
+}
+
 /// Dedicated source-side replication verifiers and their live grant authority.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct ScopedReplicationConfig {
+    /// Unclassified histories are never published to scoped callers.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub shape_scopes: std::collections::BTreeMap<String, ShapeScope>,
     /// Dedicated replication verifier registry.
     pub credentials_file: String,
     /// Existing owner-local read grants.
@@ -99,6 +112,7 @@ mod tests {
         policy
             .apply(
                 &ReadGrant {
+                    store_wide_shapes: Default::default(),
                     version: 1,
                     id: "urn:grant".into(),
                     principal: "urn:p".into(),

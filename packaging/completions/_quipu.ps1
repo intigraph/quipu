@@ -141,7 +141,7 @@ Register-ArgumentCompleter -Native -CommandName 'quipu' -ScriptBlock {
             [CompletionResult]::new('init', 'init', [CompletionResultType]::ParameterValue, 'Create a writable store in an explicit or home-allocated term space')
             [CompletionResult]::new('status', 'status', [CompletionResultType]::ParameterValue, 'Report inactive or enforced native store ownership without adopting')
             [CompletionResult]::new('adopt', 'adopt', [CompletionResultType]::ParameterValue, 'Bind an existing native store to this host and path with a fresh epoch')
-            [CompletionResult]::new('restore', 'restore', [CompletionResultType]::ParameterValue, 'Restore a SQLite snapshot to a new path and explicitly adopt it')
+            [CompletionResult]::new('restore', 'restore', [CompletionResultType]::ParameterValue, 'Restore a SQLite snapshot to a new path or recover it in place')
             break
         }
         'quipu;store;init' {
@@ -167,6 +167,7 @@ Register-ArgumentCompleter -Native -CommandName 'quipu' -ScriptBlock {
         'quipu;store;restore' {
             [CompletionResult]::new('--db', '--db', [CompletionResultType]::ParameterName, 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)')
             [CompletionResult]::new('--independent-recovery', '--independent-recovery', [CompletionResultType]::ParameterName, 'Accept a non-exclusive copy of an enforced store')
+            [CompletionResult]::new('--in-place', '--in-place', [CompletionResultType]::ParameterName, 'Bind a bare snapshot on Linux with --independent-recovery and no --db')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break

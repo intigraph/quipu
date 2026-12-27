@@ -384,6 +384,9 @@ pub fn export_rdf_subset(
     format: RdfFormat,
     graph: Option<&str>,
 ) -> Result<(Vec<u8>, usize)> {
+    if let Some(iri) = crate::moved_graphs::unmoved(store, graph)? {
+        crate::moved_graphs::refuse_archived(store, iri)?;
+    }
     let g = match graph {
         None => 0,
         Some(iri) => store

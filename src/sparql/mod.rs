@@ -16,6 +16,7 @@ pub mod dataset_plan;
 pub mod exists;
 pub mod filter;
 pub(crate) mod filter_drive;
+mod filter_in;
 mod filter_join;
 pub mod filter_pushdown;
 #[cfg(test)]
@@ -60,6 +61,7 @@ mod text_validate;
 mod triple_alias;
 #[cfg(test)]
 pub(crate) use triple_alias::probes;
+mod type_step;
 #[cfg(test)]
 mod type_test_count_tests;
 pub mod update_graphs;
@@ -97,6 +99,9 @@ mod left_bind_join_tests;
 mod limited_scan;
 mod literal_exclusion;
 mod minus;
+mod nested_loop;
+mod nested_order;
+pub mod open_scan;
 pub(crate) mod profile;
 mod progress;
 mod read_snapshot;
@@ -110,6 +115,8 @@ mod union_eval;
 pub mod values;
 #[cfg(test)]
 mod values_subject_tests;
+#[cfg(test)]
+mod values_union_tests;
 
 use std::collections::HashMap;
 
@@ -343,6 +350,14 @@ pub struct TemporalContext {
     /// (aegis-tl2q4j). Set only by a `Filter` directly over a BGP; `None` on
     /// every other path.
     pub string_narrows: Option<std::sync::Arc<Vec<string_pushdown::StringNarrow>>>,
+    /// The patterns being evaluated feed a `GROUP BY` or an aggregate, so no
+    /// answer exists until all of them have been read. A `GRAPH ?g` loop below
+    /// it may then refuse as soon as it provably cannot finish in time.
+    pub grouped: bool,
+    /// The current named graph is one step of a `GRAPH ?g` loop. A leaf that is
+    /// cheap for one graph but reads every graph's facts repeats that per step,
+    /// so leaves prefer an index that seeks the graph as well.
+    pub graph_loop: bool,
 }
 
 /// Execute a SPARQL query against the store (current state).
@@ -397,6 +412,7 @@ fn graph_variable(pattern: &spargebra::algebra::GraphPattern) -> Option<String> 
 /// silent cross-chain comparison the trust axis refuses (§6). Better to refuse
 /// the annotation than to hand back a result that sorts meaninglessly.
 fn annotate_row_labels(store: &Store, result: QueryResult, g_var: &str) -> Result<QueryResult> {
+    use std::collections::hash_map::Entry;
     let QueryResult::Select {
         mut variables,
         rows,
@@ -412,12 +428,23 @@ fn annotate_row_labels(store: &Store, result: QueryResult, g_var: &str) -> Resul
         }
     }
 
+    let mut members = std::collections::HashMap::new();
     let mut seen_chain: Option<String> = None;
     let mut annotated = Vec::with_capacity(rows.len());
     for row in rows {
         let mut row = row;
         if let Some(&Value::Ref(gid)) = row.get(g_var) {
-            let l = store.label_of_id(gid)?;
+            // `?g` carries one id for the graph's IRI. With attached files the
+            // label may be registered under another, so fold all of them.
+            let ids = match members.entry(gid) {
+                Entry::Occupied(known) => known.into_mut(),
+                Entry::Vacant(new) => new.insert(if store.has_attachments() {
+                    store.member_graph_ids(&store.graph_display_name(gid))?
+                } else {
+                    vec![gid]
+                }),
+            };
+            let l = store.dataset_labels(ids)?;
             if let Some(f) = l.freshness.value {
                 row.insert("_freshness".into(), Value::Str(f.as_str().into()));
             }

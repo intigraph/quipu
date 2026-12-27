@@ -7,6 +7,12 @@ pub(super) struct HeldFence {
     sources: Vec<String>,
 }
 
+impl HeldFence {
+    pub(super) fn source_rows(&self) -> u64 {
+        self.sources.len() as u64
+    }
+}
+
 impl Store {
     pub(super) fn has_source_fence(&self) -> Result<bool> {
         Ok(self.conn.query_row(
@@ -14,6 +20,19 @@ impl Store {
             [SOURCE_FENCE_TABLE],
             |r| r.get(0),
         )?)
+    }
+
+    /// Producer source rows of this graph's fence.
+    pub(super) fn source_fence_rows(&self, graph: &str) -> Result<u64> {
+        if !self.has_source_fence()? {
+            return Ok(0);
+        }
+        let rows: i64 = self.conn.query_row(
+            &format!("SELECT count(*) FROM {SOURCE_FENCE_TABLE} WHERE graph = ?1"),
+            [graph],
+            |r| r.get(0),
+        )?;
+        Ok(rows.cast_unsigned())
     }
 
     /// Step 2: move the graph's fence row and its producer source rows to

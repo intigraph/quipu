@@ -87,3 +87,39 @@ fn mcp_and_rest_freeze_admission() {
         .map_err(|e| e.to_string())
     });
 }
+
+#[test]
+fn frozen_local_cli_export_fails_with_thaw_instructions() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("store.db");
+    let db = path.to_str().unwrap();
+    seed(db, None);
+    Store::open(db)
+        .unwrap()
+        .freeze_graph(GRAPH, dir.path().to_str().unwrap(), TS, None)
+        .unwrap();
+    // A read-only export requires a cold file with no WAL or shared memory.
+    rusqlite::Connection::open(db)
+        .unwrap()
+        .execute_batch("PRAGMA wal_checkpoint(TRUNCATE)")
+        .unwrap();
+    let snapshot = dir.path().join("snapshot.db");
+    std::fs::copy(db, &snapshot).unwrap();
+    for (db, flags) in [
+        (db, None),
+        (snapshot.to_str().unwrap(), Some("--read-only")),
+    ] {
+        let output = Command::new(env!("CARGO_BIN_EXE_quipu"))
+            .args(["export", "--graph", GRAPH, "--db", db])
+            .args(flags)
+            .output()
+            .unwrap();
+        assert!(!output.status.success());
+        assert!(output.stdout.is_empty());
+        let message = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            message.contains(GRAPH) && message.contains("frozen") && message.contains("thaw"),
+            "{message}"
+        );
+    }
+}

@@ -2,6 +2,7 @@
 //! Names are resolved once into slots; each row supplies borrowed values. The
 //! general evaluator remains the fallback for an unsupported whole expression.
 use super::super::{Bindings, filter};
+use crate::Store;
 use crate::types::Value;
 use spargebra::algebra::Expression;
 
@@ -23,11 +24,18 @@ impl Leaf {
         }
     }
 }
-#[derive(Default)]
 struct Compiler {
     names: Vec<String>,
+    /// Two files of an attached store can hold one IRI under different ids.
+    layered: bool,
 }
 impl Compiler {
+    fn new(store: &Store) -> Self {
+        Self {
+            names: Vec::new(),
+            layered: !store.attachments().is_empty(),
+        }
+    }
     fn slot(&mut self, name: &str) -> Option<usize> {
         if let Some(slot) = self.names.iter().position(|n| n == name) {
             return Some(slot);
@@ -123,6 +131,14 @@ impl Compiler {
             | Expression::LessOrEqual(left, right) => {
                 let a = self.leaf(left)?;
                 let b = self.leaf(right)?;
+                // Equal IRIs with different ids need the dictionary, and a
+                // failed read must surface: the interpreter does both.
+                if self.layered
+                    && matches!(expr, Expression::Equal(..))
+                    && matches!((&a, &b), (Leaf::Slot(_), Leaf::Slot(_)))
+                {
+                    return None;
+                }
                 let op = match expr {
                     Expression::Equal(..) => 0,
                     Expression::Greater(..) => 1,
@@ -166,8 +182,8 @@ impl<T> Program<T> {
     }
 }
 impl Program<Boolean> {
-    pub(super) fn filter(expr: &Expression) -> Option<Self> {
-        let mut compiler = Compiler::default();
+    pub(super) fn filter(store: &Store, expr: &Expression) -> Option<Self> {
+        let mut compiler = Compiler::new(store);
         let mut evaluate = compiler.boolean(expr, true)?;
         if compiler.names.is_empty() {
             let constant = evaluate(&[]);
@@ -183,8 +199,8 @@ impl Program<Boolean> {
     }
 }
 impl Program<Scalar> {
-    pub(super) fn bind(expr: &Expression) -> Option<Self> {
-        let mut compiler = Compiler::default();
+    pub(super) fn bind(store: &Store, expr: &Expression) -> Option<Self> {
+        let mut compiler = Compiler::new(store);
         let mut evaluate = compiler.scalar(expr)?;
         if compiler.names.is_empty() {
             let constant = evaluate(&[]);

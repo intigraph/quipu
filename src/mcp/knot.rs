@@ -44,6 +44,8 @@ fn resolve_committed_graph(store: &Store, graph: Option<&str>) -> Result<i64> {
     let Some(iri) = graph.map(str::trim).filter(|s| !s.is_empty()) else {
         return Ok(0);
     };
+    // The fence stops rows, not a replacement that finds nothing to change.
+    crate::moved_graphs::refuse_named(store, iri)?;
     // A graph can exist only in an attachment's term space. Refuse that
     // destination explicitly before the local-only write lookup calls it
     // unknown and incorrectly recommends creating a local graph with its IRI.

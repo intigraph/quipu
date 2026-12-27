@@ -6,6 +6,8 @@
 //! vocabulary is fixed; graph, caller and query identifiers never become labels.
 use super::{Hist, Metrics, Mutex};
 
+pub(crate) mod fanout;
+
 /// Fixed `shards` label values, indexed by [`bucket`].
 pub const LABELS: [&str; 4] = ["1", "2", "3+", "unknown"];
 
@@ -21,7 +23,7 @@ pub fn bucket(planned: Option<usize>) -> usize {
 }
 
 #[derive(Default)]
-pub(super) struct Registry(Mutex<[Hist; LABELS.len()]>);
+pub(super) struct Registry(Mutex<[Hist; LABELS.len()]>, fanout::Registry);
 
 impl Registry {
     pub(super) fn render(&self, out: &mut String) {
@@ -37,6 +39,10 @@ impl Registry {
                 &format!("shards=\"{label}\""),
             );
         }
+    }
+
+    pub(super) fn render_fanout(&self, out: &mut String) {
+        self.1.render(out);
     }
 }
 

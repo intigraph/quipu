@@ -33,6 +33,7 @@
 //! | statement | binds to |
 //! |---|---|
 //! | `pragma_table_info('facts')` unqualified | `main` |
+//! | `pragma_table_info('x')` unqualified, when only the attachment has `x` | the **attachment**: a migration names `main` unless `main` surely has the table |
 //! | `ALTER TABLE facts ADD COLUMN …` unqualified | `main` only; the attachment is untouched |
 //! | `CREATE TABLE IF NOT EXISTS x` when only the attachment has `x` | creates it in `main` |
 //! | `INSERT` into a `file:…?mode=ro` attachment | refused, `attempt to write a readonly database` |

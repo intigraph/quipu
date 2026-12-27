@@ -105,6 +105,9 @@ fn transition(
         _ => return Err(refused("successor journal and witness disagree")),
     }
     if execute {
+        if remote == retired {
+            w.keeps_first_record().map_err(refused)?;
+        }
         if local.is_none() {
             ownership_journal::prepare_successor(path, cert.clone(), successor.clone())?;
         }

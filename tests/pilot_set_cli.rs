@@ -10,6 +10,11 @@ use std::os::unix::fs::PermissionsExt;
 const GRAPHS: [&str; 3] = ["urn:set:project", "urn:set:ephemeral", "urn:set:provenance"];
 
 fn fixture() -> Lab {
+    fixture_with(|_, _| ())
+}
+
+/// `setup` sees the filled legacy file before any identity is pinned.
+fn fixture_with(setup: impl FnOnce(&Lab, &Store)) -> Lab {
     let lab = Lab::new();
     let mut legacy = Store::open(&lab.s("legacy.db")).unwrap();
     for graph in GRAPHS {
@@ -23,6 +28,7 @@ fn fixture() -> Lab {
         )
         .unwrap();
     }
+    setup(&lab, &legacy);
     drop(legacy);
     Store::adopt(&lab.s("legacy.db")).unwrap();
     Store::adopt(&lab.s("owner.db")).unwrap();
@@ -85,6 +91,14 @@ fn dry_run_preparation_status_recovery_and_abort_preserve_legacy_authority() {
         "offline P1 must not invent a P2 admission"
     );
     assert_eq!(prepared["before"]["legacy"], prepared["after"]["legacy"]);
+    // This source has no substring index: none is built, and the receipt says so.
+    for receipt in [&dry, &prepared] {
+        let index = &receipt["substring_index"];
+        assert_eq!(index["source_complete"], false);
+        assert_eq!(index["owner_complete"], false);
+        let note = index["note"].as_str().unwrap();
+        assert!(note.contains("the owner file gets none"), "{note}");
+    }
     let state = l.ok(&[
         "set-status",
         "--owner-file",
@@ -94,6 +108,7 @@ fn dry_run_preparation_status_recovery_and_abort_preserve_legacy_authority() {
     ]);
     assert_eq!(state["journal"], prepared["journal"]);
     assert_eq!(state["before"], state["after"]);
+    assert_eq!(state["substring_index"]["owner_complete"], false);
     let recovered = l.ok(&[
         "set-recover",
         "--owner-file",
@@ -413,4 +428,45 @@ fn resume_reverse_publishes_only_the_missing_successor() {
         assert_eq!(receipt["after"][key], before[key]);
     }
     assert_eq!(fs::read(&live).unwrap(), successor);
+}
+
+#[test]
+fn interrupted_import_does_not_report_a_complete_owner_index() {
+    let l = fixture_with(
+        |_, legacy| {
+            while !legacy.backfill_substring_batch(100).unwrap().complete {}
+        },
+    );
+    let owner = l.s("owner.db");
+    let catalog = l.s("plan.json");
+    {
+        let legacy = Store::open_read_only(&l.s("legacy.db")).unwrap();
+        let mut candidate = Store::open(&owner).unwrap();
+        let bytes = std::fs::read(&catalog).unwrap();
+        let plan = candidate
+            .plan_graph_set_prepare(&legacy, &bytes, GRAPHS[0])
+            .unwrap();
+        candidate.begin_graph_set_prepare(&plan).unwrap();
+        // The index covers the empty file, before any member was imported.
+        assert!(candidate.substring_index_ready().unwrap());
+    }
+    let status = || l.ok(&["set-status", "--owner-file", &owner]);
+    let mut recover = vec![
+        "set-recover",
+        "--owner-file",
+        &owner,
+        "--graph-set",
+        &catalog,
+    ];
+    for receipt in [status(), l.ok(&recover)] {
+        assert_eq!(receipt["journal"]["phase"], "intent");
+        let index = &receipt["substring_index"];
+        assert_eq!(index["owner_complete"], false);
+        assert!(index["note"].as_str().unwrap().contains("import"));
+    }
+    recover.push("--execute");
+    for receipt in [l.ok(&recover), status()] {
+        assert_eq!(receipt["journal"]["phase"], "awaiting-admission");
+        assert_eq!(receipt["substring_index"]["owner_complete"], true);
+    }
 }

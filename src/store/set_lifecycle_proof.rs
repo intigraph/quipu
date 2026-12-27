@@ -10,7 +10,10 @@
 //! The proof never replaces a read that it cannot vouch for: when a counter
 //! moved, [`Proven::current`] reads every member again in full.
 use crate::Result;
-use crate::store::{Store, set_cutover::current_digest};
+use crate::store::Store;
+#[cfg(feature = "ownership-witness-s3")]
+use crate::store::set_cutover::current_digest;
+#[cfg(feature = "ownership-witness-s3")]
 use std::collections::BTreeMap;
 
 /// SQLite's change counter for commits by any OTHER connection to this file.
@@ -43,6 +46,7 @@ impl Watch {
             && Store::main_file_unchanged(&store.conn))
     }
 
+    #[cfg(feature = "ownership-witness-s3")]
     pub(in crate::store) fn foreign(&self) -> i64 {
         self.foreign
     }
@@ -50,6 +54,7 @@ impl Watch {
     /// Run a known write that inserts at most `rows` ledger rows: a fence row,
     /// or a boundary with its transaction marker. One row more than that is
     /// something else, so it stays unaccounted and [`Self::holds`] fails.
+    #[cfg(feature = "ownership-witness-s3")]
     pub(in crate::store) fn allow<T>(
         &mut self,
         store: &mut Store,
@@ -58,14 +63,20 @@ impl Watch {
     ) -> Result<T> {
         let before = store.conn.total_changes();
         let value = write(store)?;
+        self.account(store, before, rows);
+        Ok(value)
+    }
+
+    /// As [`Self::allow`], for a write that began at `before` total changes.
+    pub(in crate::store) fn account(&mut self, store: &Store, before: u64, rows: u64) {
         let wrote = store.conn.total_changes() - before;
         if wrote <= rows {
             self.own += wrote;
         }
-        Ok(value)
     }
 }
 
+#[cfg(feature = "ownership-witness-s3")]
 /// Current-state digest of every member, from one full read of one file.
 pub(in crate::store) struct Proven {
     pub(in crate::store) watch: Watch,
@@ -74,6 +85,7 @@ pub(in crate::store) struct Proven {
     pub(in crate::store) reads: usize,
 }
 
+#[cfg(feature = "ownership-witness-s3")]
 impl Proven {
     /// One member in memory at a time.
     pub(in crate::store) fn read(store: &Store, graphs: &[&str]) -> Result<Self> {

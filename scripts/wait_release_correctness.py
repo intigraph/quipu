@@ -5,11 +5,12 @@ from __future__ import annotations
 
 import json
 import os
-import subprocess
 import sys
 import time
 from pathlib import Path
 from typing import Any
+
+from artifact_provider import UnknownForge, select_forge
 
 
 CHECK_NAME = "Release correctness"
@@ -57,16 +58,7 @@ def classify(check_runs: list[dict[str, Any]]) -> tuple[int, str]:
 
 
 def fetch(repo: str, sha: str) -> list[dict[str, Any]]:
-    result = subprocess.run(
-        ["gh", "api", f"repos/{repo}/commits/{sha}/check-runs?per_page=100"],
-        text=True,
-        capture_output=True,
-        check=False,
-    )
-    if result.returncode != 0:
-        raise RuntimeError(result.stderr.strip() or "gh api failed without an error message")
-    payload = json.loads(result.stdout)
-    return payload.get("check_runs", [])
+    return select_forge().checks(repo, sha)
 
 
 def main() -> int:
@@ -76,6 +68,12 @@ def main() -> int:
     repo = os.environ.get("GITHUB_REPOSITORY", "")
     if not repo:
         print("GITHUB_REPOSITORY is required", file=sys.stderr)
+        return 2
+    try:
+        select_forge()
+    except UnknownForge as error:
+        # A wrong provider never becomes ready, so do not defer it as pending.
+        print(f"::error::{error}", file=sys.stderr)
         return 2
     sha = sys.argv[1]
     interval = float(os.environ.get("CI_GATE_INTERVAL_SECONDS", "10"))

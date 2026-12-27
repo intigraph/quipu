@@ -221,8 +221,8 @@ pub const DECLARED: &[(&str, Disposition)] = &[
     // replay the origin had already spent is accepted on the copy. Excluding it
     // visibly is the only honest option.
     ("attestation_nonces", Disposition::Excluded),
-    // Gateway proposal authority and its one-shot reservation belong only to
-    // this native store, alongside the signed challenge's replay state.
+    // Gateway proposal authority, its open challenges and its one commit belong
+    // only to this native store, alongside the signed challenge's replay state.
     ("attest_gateway_grants", Disposition::Excluded),
     ("attest_gateway_uses", Disposition::Excluded),
     // The change log's epoch names ONE copy's history. A reconstruction is a

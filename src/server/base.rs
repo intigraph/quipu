@@ -191,10 +191,6 @@ pub(crate) fn report_federation(store: &quipu::Store, federation: &quipu::Federa
     }
 }
 
-pub(crate) async fn health() -> impl IntoResponse {
-    axum::Json(json!({"status": "ok"}))
-}
-
 /// Prometheus scrape endpoint (usage measurement). Counters come from the
 /// request middleware and the policy handler; graph counts come from the
 /// periodic snapshot. A scrape never acquires a store connection or scans facts.
@@ -225,7 +221,7 @@ pub(crate) async fn metrics_handler(
 
 /// What build is actually running (aegis-odnr).
 ///
-/// `/health` answers `{"status":"ok"}` identically on every build ever made, so
+/// `/health` answers liveness without a build identity, so
 /// "is the fix deployed?" could not be answered from outside — a P0 was filed
 /// against the wrong root cause because source was read and the DEPLOYED server
 /// was measured. The git SHA is the field that matters: a semantic version does
@@ -581,7 +577,9 @@ impl AppError {
             // limit and how to fix the query) — 422: well-formed, unprocessable
             // as written. Distinct from 408 so dashboards can tell "slow" from
             // "explodes".
-            quipu::Error::QueryComplexity { .. } => StatusCode::UNPROCESSABLE_ENTITY,
+            quipu::Error::QueryComplexity { .. }
+            | quipu::Error::UnanchoredScan { .. }
+            | quipu::Error::GroupByOverBudget { .. } => StatusCode::UNPROCESSABLE_ENTITY,
             _ => StatusCode::BAD_REQUEST,
         };
         if let quipu::Error::WriteAdmissionTimeout { waited_ms } = &self.0 {
@@ -612,6 +610,13 @@ impl AppError {
                 })),
             )
                 .into_response();
+        }
+        if let quipu::Error::GraphMoved { graph, reason } = &self.0 {
+            let body = json!({
+                "error": self.0.to_string(), "code": "graph_moved",
+                "graph": graph, "reason": reason,
+            });
+            return (status, axum::Json(body)).into_response();
         }
         // Name the refused focuses (aegis-2i6): a bare count sent producers'
         // operators to a custom build to learn which node failed.
@@ -712,7 +717,7 @@ pub(crate) async fn workflow_capabilities(
 /// Read-only server status routes, kept with their handlers.
 pub(crate) fn status_routes() -> axum::Router<SharedStore> {
     axum::Router::new()
-        .route("/health", axum::routing::get(health))
+        .route("/health", axum::routing::get(super::health::health_check))
         .route("/version", axum::routing::get(version))
         .route("/stats", axum::routing::get(stats))
         .route(

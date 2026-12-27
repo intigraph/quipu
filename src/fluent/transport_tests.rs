@@ -128,6 +128,27 @@ fn exact_replay_retains_tx_and_replacement_refuses_atomically() {
     });
 }
 
+#[cfg(feature = "shacl")]
+#[test]
+fn a_moved_graph_has_no_current_value_here() {
+    let mut store = loaded();
+    store.graph_create("urn:graph:moved").unwrap();
+    let mut request = request();
+    request.graph = "urn:graph:moved".into();
+    with_identity(Some(identity()), || {
+        store.append_fluent_observation(&request).unwrap();
+    });
+    let before = store
+        .fluent_snapshot(&request.graph, &request.fluent)
+        .unwrap();
+    assert_eq!(before.current.values, [Scalar::Integer(3)].into());
+    store.set_moved_graphs(vec![request.graph.clone()]);
+    assert!(matches!(
+        store.fluent_snapshot(&request.graph, &request.fluent),
+        Err(crate::Error::GraphMoved { .. })
+    ));
+}
+
 #[test]
 fn undeclared_binding_refuses_without_a_transaction() {
     let mut store = loaded();

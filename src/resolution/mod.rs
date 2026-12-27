@@ -153,6 +153,70 @@ pub fn resolve_entity(
     resolve_one(store, &index, name, properties, threshold, top_k, &[])
 }
 
+/// [`resolve_entity`] for a caller's own question, leaving out evidence that
+/// exists only in the frozen copy of a moved graph. A write path keeps using
+/// [`resolve_nodes`], whose refusals must not weaken when a graph moves.
+///
+/// # Errors
+/// As [`resolve_entity`].
+pub(crate) fn resolve_probe(
+    store: &Store,
+    name: &str,
+    properties: &[(String, String)],
+    threshold: f64,
+    top_k: usize,
+) -> Result<ResolutionResult> {
+    let Some(frozen) = crate::moved_graphs::Frozen::of(store)? else {
+        return resolve_entity(store, name, properties, threshold, top_k);
+    };
+    record(Event::Labels);
+    let index = LabelIndex::build(store)?;
+    crate::time::check_request_deadline()?;
+    record(Event::Input);
+    let text = build_resolution_text(name, properties);
+    record(Event::Embed);
+    let mut candidates = Vec::new();
+    if let Some(embedding) = store.embed_query(&text)? {
+        crate::time::check_request_deadline()?;
+        record(Event::Vector);
+        let matches =
+            store
+                .vector_store()
+                .vector_search_where(&embedding, top_k * 3, None, &mut |id| {
+                    Ok(!frozen.holds_only(store, id, None)?)
+                })?;
+        candidates = embedding_candidates(store, &matches, threshold)?;
+    }
+    record(Event::Candidates);
+    candidates.extend(index.candidates_where(name, threshold, |entry| {
+        frozen.has_other_label(store, entry.entity_id, &entry.lower)
+    })?);
+    record(Event::Rank);
+    let candidates = selection::select(store, candidates, &[], top_k, selection::Ties::Iri)?;
+    Ok(ResolutionResult {
+        has_matches: !candidates.is_empty(),
+        candidates,
+        vector_scope: VectorScope::of(store),
+    })
+}
+
+fn embedding_candidates(
+    store: &Store,
+    matches: &[VectorMatch],
+    threshold: f64,
+) -> Result<Vec<selection::Candidate>> {
+    let mut candidates = Vec::new();
+    for m in matches.iter().filter(|m| m.score >= threshold) {
+        let iri = store.resolve(store.canonical_id(m.entity_id)?)?;
+        candidates.push(selection::Candidate::Known(EntityCandidate {
+            iri,
+            score: m.score,
+            matched_on: format!("embedding:{:.2}", m.score),
+        }));
+    }
+    Ok(candidates)
+}
+
 /// One entity against an already-built label index.
 ///
 /// `excluded` holds IRIs this entity is declared or recorded distinct from;
@@ -240,20 +304,8 @@ pub(crate) fn resolve_with_matches(
     vector_matches: Option<&[VectorMatch]>,
 ) -> Result<ResolutionResult> {
     record(Event::Rank);
-    let mut candidates = Vec::new();
-
-    if let Some(matches) = vector_matches {
-        for m in matches {
-            if m.score >= threshold {
-                let iri = store.resolve(store.canonical_id(m.entity_id)?)?;
-                candidates.push(selection::Candidate::Known(EntityCandidate {
-                    iri,
-                    score: m.score,
-                    matched_on: format!("embedding:{:.2}", m.score),
-                }));
-            }
-        }
-    }
+    let mut candidates =
+        embedding_candidates(store, vector_matches.unwrap_or_default(), threshold)?;
 
     // Phase 2: Canonical name matching (Jaro-Winkler), over the whole
     // composition rather than the local store alone.

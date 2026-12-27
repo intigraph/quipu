@@ -82,6 +82,7 @@ fn enrolled_query_bags_paths_and_rdf_terms_match_single_file_baseline() {
     grants
         .apply(
             &ReadGrant {
+                store_wide_shapes: Default::default(),
                 version: 1,
                 id: "urn:grant:acceptance".into(),
                 principal: "urn:test:startup".into(),

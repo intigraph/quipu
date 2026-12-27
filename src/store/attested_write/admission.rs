@@ -68,6 +68,7 @@ impl Store {
             }
             let signer = store.attest_scope(proposal)?;
             let gateway = store.attest_gateway_authorize(proposal)?;
+            store.attest_gateway_unused(gateway.as_ref())?;
             store.attest_check_expect(&proposal.expect)?;
             let mut bytes = [0u8; 32];
             SystemRandom::new()

@@ -197,12 +197,15 @@ fn sparql_eq(
         return Some(false);
     };
     let (a, b) = (&*a, &*b);
-    operand::equal(a, b)
+    match operand::equal(a, b) {
+        Some(false) => operand::same_layered_iri(store, a, b),
+        decided => decided,
+    }
 }
 
 fn expr_eq(store: &Evaluation<'_>, left: &Expression, right: &Expression, row: &Bindings) -> bool {
     match (eval_value(store, left, row), eval_value(store, right, row)) {
-        (Some(l), Some(r)) => l == r,
+        (Some(l), Some(r)) => l == r || operand::same_layered_iri(store, &l, &r).unwrap_or(false),
         _ => false,
     }
 }

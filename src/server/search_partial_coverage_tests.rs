@@ -5,13 +5,23 @@
 //! attached file. Replacing that file with a FIFO parks its cold shard reader
 //! in `open(2)`, so exactly that graph reaches the shard deadline while ROOT
 //! completes. All data is synthetic and nothing leaves the process.
-use super::super::{StoreHandle, relay};
-use axum::{Router, body::Body, http::Request, routing::post};
+use super::super::{StoreHandle, relay, request_middleware};
+use axum::{
+    Router,
+    body::Body,
+    extract::State,
+    http::Request,
+    middleware::{self, Next},
+    response::Response,
+    routing::post,
+};
+use quipu::search_outcome::observation::{Call, Event, Surface};
+use quipu::search_outcome::{Operation, Outcome, ZeroKind};
 use quipu::store::attach::Attachment;
 use quipu::{Store, vector::KnowledgeVectorStore};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use tower::ServiceExt;
 
 const AT: &str = "2026-01-01T00:00:00Z";
@@ -21,12 +31,43 @@ const ROOT_NOTE: &str = "https://example.org/root-note";
 const NAMED_NOTE: &str = "https://example.org/named-note";
 const SHARD_TIMEOUT_MS: u64 = 1500;
 
+type Calls = Arc<Mutex<Vec<Arc<Call>>>>;
+
+/// Keep the call that owns each `/search` request. The MCP adapter supplies its
+/// own; a plain HTTP request gets the one the server would have started.
+async fn keep_call(State(calls): State<Calls>, mut request: Request<Body>, next: Next) -> Response {
+    let supplied = request.extensions().get::<Arc<Call>>().cloned();
+    let call = supplied.unwrap_or_else(|| Call::new(Surface::Http, Operation::Search));
+    request.extensions_mut().insert(call.clone());
+    calls.lock().unwrap().push(call);
+    next.run(request).await
+}
+
 /// One home store per surface: a parked reader would otherwise answer `busy`.
 struct Fixture {
     _dir: tempfile::TempDir,
     named: PathBuf,
     rest: Router,
     mcp: Router,
+    calls: Calls,
+}
+
+impl Fixture {
+    /// Terminal events since the last read: exactly one HTTP, then one MCP.
+    fn events(&self) -> [Event; 2] {
+        let calls = std::mem::take(&mut *self.calls.lock().unwrap());
+        let mut events: Vec<_> = calls
+            .iter()
+            .map(|call| {
+                assert!(call.finish(Some(200), None).is_none(), "counted twice");
+                call.terminal_event().unwrap().clone()
+            })
+            .collect();
+        events.sort_by_key(|event| event.surface);
+        let surfaces: Vec<_> = events.iter().map(|event| event.surface).collect();
+        assert_eq!(surfaces, [Surface::Http, Surface::Mcp]);
+        events.try_into().unwrap()
+    }
 }
 
 impl Drop for Fixture {
@@ -57,7 +98,7 @@ fn add(store: &mut Store, graph: i64, entity: &str, text: &str, vector: &[f32]) 
     store.backfill_lexical_batch(100).unwrap();
 }
 
-fn router(home: &Path, named: &Path) -> Router {
+fn router(home: &Path, named: &Path, calls: &Calls) -> Router {
     let mut store = Store::open_with_attachments(
         home.to_str().unwrap(),
         &[Attachment::read_only("library", named.to_str().unwrap())],
@@ -69,6 +110,8 @@ fn router(home: &Path, named: &Path) -> Router {
     Router::new()
         .route("/search", post(relay::search))
         .with_state(Arc::new(StoreHandle::writer_only(store)))
+        .layer(middleware::from_fn(request_middleware::log_request))
+        .layer(middleware::from_fn_with_state(calls.clone(), keep_call))
 }
 
 fn fixture(stalled: bool, legacy: bool) -> Fixture {
@@ -102,7 +145,8 @@ fn fixture(stalled: bool, legacy: bool) -> Fixture {
             .execute_batch("DROP TABLE search_default_policy")
             .unwrap();
     }
-    let (rest, app) = (router(&home, &named), router(&home, &named));
+    let calls = Calls::default();
+    let (rest, app) = (router(&home, &named, &calls), router(&home, &named, &calls));
     if stalled {
         std::fs::rename(&named, named.with_extension("offline")).unwrap();
         assert!(
@@ -118,6 +162,7 @@ fn fixture(stalled: bool, legacy: bool) -> Fixture {
         named,
         rest,
         mcp: quipu::mcp_transport::http_router(app, Vec::new()),
+        calls,
     }
 }
 
@@ -272,5 +317,47 @@ async fn legacy_store_defaults_to_root_and_reports_only_root_as_searched() {
         assert_coverage(out, true);
         assert_eq!(out["search_scope"]["selection"], "explicit", "{out}");
         assert_eq!(out["complete"], false, "{out}");
+    }
+}
+
+#[tokio::test]
+async fn zero_rows_count_as_empty_only_when_every_graph_answered() {
+    let keyword = |query: &str| json!({"mode":"keyword","query":query,"verbose":true});
+    let healthy = fixture(false, false);
+    both(&healthy, &keyword("zephyrine")).await;
+    for event in healthy.events() {
+        assert_eq!(event.summary.outcome, Outcome::Empty, "{event:?}");
+        assert_eq!(event.summary.zero_kind, Some(ZeroKind::NoCandidates));
+    }
+    // The graph that holds the only answer timed out.
+    let stalled = fixture(true, false);
+    both(&stalled, &keyword("quillmark")).await;
+    for event in stalled.events() {
+        assert_eq!(event.status, Some(200), "{event:?}");
+        assert_eq!(event.summary.outcome, Outcome::Unknown, "{event:?}");
+        assert_eq!(event.summary.zero_kind, None, "{event:?}");
+        assert_eq!(event.summary.candidate_count, Some(0), "{event:?}");
+    }
+}
+
+#[tokio::test]
+async fn partial_hits_and_rejected_candidates_keep_their_own_outcomes() {
+    for (query, outcome, admitted) in [
+        ("scheduler allocation notes", Outcome::Hits, 1),
+        ("quillmark scheduler allocation", Outcome::NoContext, 0),
+    ] {
+        let stalled = fixture(true, false);
+        let input = json!({"mode":"semantic","query":query,"embedding":[1.0,0.0],"verbose":true});
+        let (rest, mcp) = both(&stalled, &input).await;
+        for out in [&rest, &mcp] {
+            assert_coverage(out, true);
+            let rows = out["context_results"].as_array().unwrap();
+            assert_eq!(rows.len(), admitted, "{out}");
+        }
+        for event in stalled.events() {
+            assert_eq!(event.summary.outcome, outcome, "{event:?}");
+            assert_eq!(event.summary.candidate_count, Some(1), "{event:?}");
+            assert_eq!(event.summary.admitted_count, Some(admitted), "{event:?}");
+        }
     }
 }

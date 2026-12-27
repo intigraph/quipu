@@ -164,6 +164,16 @@ impl CredentialRegistry {
         matched
     }
 
+    pub(crate) fn uses_class_graph(&self, graph: &str) -> bool {
+        self.credentials.iter().any(|credential| {
+            credential
+                .grant
+                .as_ref()
+                .and_then(|g| g.class_graph.as_deref())
+                == Some(graph)
+        })
+    }
+
     pub(crate) fn predicate_grant(&self, id: &str) -> Option<&PredicateGrant> {
         self.credentials
             .iter()

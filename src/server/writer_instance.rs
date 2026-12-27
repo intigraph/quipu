@@ -38,7 +38,10 @@ async fn observe(
             .into_response();
     }
     read_blocking(move || {
-        let instance = store.read().writer_graph_instance(&input.graph)?;
+        let store = store.read();
+        // This file's pin would enroll a writer that its fence then refuses.
+        store.refuse_moved_graph(&input.graph)?;
+        let instance = store.writer_graph_instance(&input.graph)?;
         Ok(Json(serde_json::json!(instance)))
     })
     .await

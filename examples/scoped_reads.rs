@@ -27,6 +27,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let mut owner = OwnerReadPolicy::open(":memory:", "urn:owner")?;
     let grant = ReadGrant {
+        store_wide_shapes: Default::default(),
         version: 1,
         id: "urn:grant:p".into(),
         principal: "urn:principal:p".into(),

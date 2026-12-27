@@ -143,11 +143,48 @@ fn shapes() -> Vec<(&'static str, String, usize)> {
             1,
         ),
         ("named", "VALUES ?s { @ } GRAPH ?g { ?s ?p ?o }".into(), 10),
+        (
+            "named",
+            "GRAPH ?g { ?s ?p ?o . VALUES ?s { @ } }".into(),
+            10,
+        ),
+        // Either kind of graph at once, with the list before and after it.
+        (
+            "named",
+            "VALUES ?s { @ } { ?s ?p ?o } UNION { GRAPH ?g { ?s ?p ?o } }".into(),
+            10,
+        ),
+        (
+            "root",
+            "{ { ?s ?p ?o } UNION { GRAPH ?g { ?s ?p ?o } } } VALUES ?s { @ }".into(),
+            10,
+        ),
+        (
+            "root",
+            format!(
+                "{{ {{ ?s ?p ?o }} UNION {{ GRAPH <{G}> {{ ?s ?p ?o }} }} }} VALUES ?s {{ @ }}"
+            ),
+            10,
+        ),
+        // The subjects come from another pattern, not from a list beside it.
+        (
+            "named",
+            "{ SELECT ?s WHERE { VALUES ?s { @ } } } GRAPH ?g { ?s ?p ?o }".into(),
+            10,
+        ),
+        (
+            "named",
+            "{ SELECT ?s WHERE { VALUES ?s { @ } } }
+             { ?s ?p ?o } UNION { GRAPH ?g { ?s ?p ?o } }"
+                .into(),
+            10,
+        ),
     ]
 }
 
-/// Every shape over a list of known subjects and one with an unknown IRI and a
-/// literal added: the same rows, each for a few lookups.
+/// Every shape over a list of known subjects, one with an unknown IRI or a
+/// literal added (the same rows), and one of unknown IRIs only (no rows): each
+/// for a few lookups.
 #[test]
 fn a_list_of_subjects_costs_lookups_on_a_million_facts() {
     let store = store(50_000);
@@ -159,18 +196,24 @@ fn a_list_of_subjects_costs_lookups_on_a_million_facts() {
     let mut scans = Vec::new();
     for (kind, pattern, per_subject) in shapes() {
         let known = format!("<http://example.org/{kind}7> <http://example.org/{kind}4999>");
-        for (list, extra) in [
-            ("known", ""),
-            ("one unknown", "<http://example.org/nobody>"),
-            ("a literal", "\"text\""),
+        let nobody = "<http://example.org/nobody>";
+        for (list, values, matched) in [
+            ("known", known.clone(), 2),
+            ("one unknown", format!("{known} {nobody}"), 2),
+            ("a literal", format!("{known} \"text\""), 2),
+            (
+                "all unknown",
+                format!("{nobody} <http://example.org/noone>"),
+                0,
+            ),
         ] {
-            let values = format!("{known} {extra}");
             let text = format!(
                 "SELECT * WHERE {{ {} }} LIMIT 50",
                 pattern.replace('@', &values)
             );
             let (rows, steps) = run(&store, &text, &TemporalContext::default());
-            assert_eq!(rows.len(), 2 * per_subject, "{text}");
+            assert_eq!(rows.len(), matched * per_subject, "{text}");
+            println!("{steps} steps, {list}: {pattern}");
             if steps > LOOKUP_STEPS {
                 scans.push(format!("{steps} steps, {list}: {pattern}"));
             }
@@ -231,6 +274,18 @@ fn optional_over_a_list_keeps_unknown_values_without_a_scan() {
         &TemporalContext::default(),
     );
     assert_eq!(rows.len(), 11, "ten facts, and one row with only ?s");
+    assert!(steps <= LOOKUP_STEPS, "{steps}");
+    let (rows, steps) = run(
+        &store,
+        "SELECT * WHERE { VALUES ?s { <http://example.org/named7> <http://example.org/nobody> }
+         OPTIONAL { GRAPH ?g { ?s ?p ?o } } }",
+        &TemporalContext::default(),
+    );
+    assert_eq!(
+        rows.len(),
+        11,
+        "ten facts in the graph, and one row with only ?s"
+    );
     assert!(steps <= LOOKUP_STEPS, "{steps}");
 }
 

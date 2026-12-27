@@ -54,6 +54,7 @@ impl Fixture {
         let registry = dir.path().join("registry.json");
         let mut authority = OwnerReadPolicy::open(policy.to_str().unwrap(), OWNER).unwrap();
         let grant = ReadGrant {
+            store_wide_shapes: Default::default(),
             version: 1,
             id: "urn:grant".into(),
             principal: "urn:follower".into(),
@@ -75,6 +76,7 @@ impl Fixture {
         )
         .unwrap();
         let profile = profile::ScopedReplicationConfig {
+            shape_scopes: Default::default(),
             credentials_file: registry.display().to_string(),
             policy: profile::ScopedReadConfig {
                 policy_path: policy.display().to_string(),

@@ -135,6 +135,7 @@ fn nullable_tx<'de, D: serde::Deserializer<'de>>(
 
 /// Acquire all selected graphs atomically; errors produce no partial receipt.
 pub fn acquire(store: &Store, request: &Request) -> Result<Payload> {
+    crate::moved_graphs::refuse_head(store, request.tx, &request.graphs)?;
     acquire_with_control(store, request, || Ok(()))
 }
 

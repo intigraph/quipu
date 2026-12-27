@@ -231,6 +231,7 @@ pub(super) fn prepare_with_interleave(
     if let Some(graph) = &request.graph {
         input["graph"] = json!(graph);
     }
+    crate::moved_graphs::refuse_query_request(store, &input)?;
     let result = crate::tool_query(store, &input)?;
     if result["truncated"].as_bool() != Some(false) {
         return Err(invalid("query incomplete or not SELECT/CONSTRUCT"));

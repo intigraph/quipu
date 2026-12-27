@@ -275,13 +275,11 @@ async fn overlapping_owner_writes_compose_every_accepted_fact_once() {
         assert_exact(&f, &accepted).await;
     }
     // Neither file interned a term that only the other graph uses.
-    for (file, foreign) in [("application.db", "tracker"), ("other.db", "github")] {
+    for (file, own, foreign) in [
+        ("application.db", "github", "tracker"),
+        ("other.db", "tracker", "github"),
+    ] {
         let store = Store::open_read_only(f._dir.path().join(file).to_str().unwrap()).unwrap();
-        let own = if foreign == "github" {
-            "tracker"
-        } else {
-            "github"
-        };
         assert!(store.lookup(&format!("{NS}{own}State")).unwrap().is_some());
         for term in ["State", "Attempt", "Activity", "PullRequest"] {
             let term = format!("{NS}{foreign}{term}");

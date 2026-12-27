@@ -271,6 +271,9 @@ fn cut_read(
     hit: &Arc<AtomicU8>,
 ) -> std::result::Result<Cut, CutError> {
     let (scope, context) = scope_lists(&request.graphs, &request.context_graphs)?;
+    for graphs in [&scope, &context] {
+        crate::moved_graphs::refuse_head(store, request.tx, graphs)?;
+    }
     let (published, since, allowance) = match pinned {
         Some((head, since, allowance)) => (Some(head), Some(since), allowance),
         None => (None, None, spool_allowance(spool_dir, limits)?),

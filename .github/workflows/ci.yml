@@ -1148,6 +1148,8 @@ jobs:
 
       - name: Agent benchmark harness unit tests
         run: python3 -m unittest discover -s benchmark/census/agent -p 'test_*.py'
+      - name: Commit-during-search probe driver tests
+        run: python3 -B scripts/bench/test_graph_fallback.py
 
       # THE OTHER HALF OF THE SAME LANE, and it is here for the reason the last
       # one is: the publish job is SKIPPED on ordinary pushes, so its guard emits

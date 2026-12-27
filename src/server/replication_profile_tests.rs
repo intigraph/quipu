@@ -46,6 +46,7 @@ impl Fixture {
         ServerConfig {
             replication_credentials_file: legacy.then(|| self.legacy.clone()),
             scoped_replication: scoped.then(|| ScopedReplicationConfig {
+                shape_scopes: Default::default(),
                 credentials_file: self.scoped.clone(),
                 policy: ScopedReadConfig {
                     policy_path: self.policy.clone(),

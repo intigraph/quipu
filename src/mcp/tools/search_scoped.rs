@@ -13,6 +13,7 @@ pub(super) fn matches(
     scope: Option<&[String]>,
 ) -> Result<Vec<VectorMatch>> {
     store.ensure_vector_history_at(valid_at)?;
+    let frozen = crate::moved_graphs::Frozen::of(store)?;
     if let Some(iris) = scope.filter(|_| store.has_sqlite_vector_backend()) {
         if iris.len() > 1000 {
             return Err(Error::InvalidValue(
@@ -31,12 +32,29 @@ pub(super) fn matches(
                 ));
             }
         }
-        return store.vector_search_scoped_sqlite(
-            embedding,
-            &ids.into_iter().collect::<Vec<_>>(),
-            limit,
-            valid_at,
-        );
+        let mut ids = ids.into_iter().collect::<Vec<_>>();
+        if let Some(frozen) = &frozen {
+            let mut kept = Vec::with_capacity(ids.len());
+            for id in ids {
+                if !frozen.holds_only(store, id, valid_at)? {
+                    kept.push(id);
+                }
+            }
+            ids = kept;
+        }
+        return store.vector_search_scoped_sqlite(embedding, &ids, limit, valid_at);
+    }
+    // Filter inside the ranking, so frozen copies never use up the limit.
+    if let Some(frozen) = &frozen {
+        return store
+            .vector_store()
+            .vector_search_where(embedding, limit, valid_at, &mut |id| {
+                Ok(!frozen.holds_only(store, id, valid_at)?
+                    && match scope {
+                        Some(iris) => iris.contains(&store.resolve(id)?),
+                        None => true,
+                    })
+            });
     }
     store
         .vector_store()

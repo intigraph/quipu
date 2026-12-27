@@ -43,6 +43,81 @@ enable central reads and send equivalent SPARQL to `/query` with explicit
 `FROM` or `GRAPH` clauses. This does not resume a feed. Single-store
 servers keep their existing behavior.
 
+## Search after a move
+
+When a graph moves to its own file, the central file keeps a frozen copy.
+Search endpoints read only the central file, so they leave every moved graph
+out and say so. This applies whether or not `central_reads` is on.
+
+| Endpoint | Request that covers a moved graph | Request that names one |
+|---|---|---|
+| `/search` | other graphs answer; note | refused |
+| `/hybrid_search`, `/search_query` | other graphs answer; note | a `sparql` filter or query graph is refused, also in `/search` |
+| `/resolve`, `/unified_search`, `/search/nodes` | other graphs answer; note | no graph selector |
+
+The note is `"complete": false` in the answer and in `search_scope`, with the
+graphs in `search_scope.moved_graphs`:
+
+```json
+{"count": 0, "results": [], "complete": false,
+ "search_scope": {"complete": false,
+                  "moved_graphs": ["https://example.org/app/data"]}}
+```
+
+An empty answer with this note does not mean that the item does not exist, and
+an empty `/resolve` answer does not mean that the name is free. Read a moved
+graph with `/query` and an explicit `GRAPH` or `FROM`.
+
+A refusal is HTTP 400 with `"code": "graph_moved"`, the `graph` and a one-line
+`reason`. `require_complete` is refused in the same way while a moved graph is
+in scope. A `GRAPH ?g` filter needs `FROM NAMED` or `VALUES`, as in `/query`.
+`/search/nodes` keeps the note when its vector half fails and only labels from
+ROOT answer.
+
+`/search_nodes`, `/search_facts` and `/context` read ROOT, which never moves,
+so their answers do not change. After a planned reverse and a restart with the
+new catalog, the graphs are searchable again. Without `[quipu.graph_sets]`
+nothing here applies.
+
+## Other reads of a moved graph
+
+A read that names a moved graph gets the same HTTP 400 `graph_moved` instead of
+the frozen copy. `HEAD` gets the same status without a body.
+
+| Read | Moved graph |
+|---|---|
+| `GET /rdf-graph-store`, also with `transport=compact-v1` | refused; it has no pinned form |
+| `GET /diff` | refused when a side is `main`; two `tx:N` sides answer from history |
+| `GET` and `POST /query` | composed with `central_reads` on; with it off refused, but an integer `tx` answers from history |
+| `GET /fluent/current`, `GET /graph/writer-instance` | refused |
+| `GET /graphs` | the row describes the frozen copy and has `"moved": true` |
+| `/export`, `/share`, `/project`, `/render`, `/overlay/compose`, `/align/propose` | refused |
+| `/acquire`, `/acquire/composed`, `/share/asof` | refused without `tx`; a pinned read answers from history |
+| `/acquire/eligibility` | the graph has status `refused` |
+| `/entity_history` with `graph` | refused without `until_tx`; `observation_only` answers, because it returns no history |
+| `/policy/check` whose `claim`, stored claim or `evidence_probe` reads it | refused without `tx`; a pinned check judges history |
+| `/projections` that names it in `graph` or `graphs` | HTTP 503 `incomplete-read`, as [above](#local-readers-on-a-split-server); without a graph the rows are ROOT's |
+| `/entity_ref` with `graph`, actions `verify` and `mint` | refused, also when the frozen copy already holds the key |
+| `/reason` with `graph` | refused, so nothing is derived from old premises |
+| `/retract/source` with `graph` | refused, the plan too |
+| `/embed_backfill_graph` | refused |
+| `/proposals` with `plan`, `/proposal/accept` with `dry_run` | the plan lists it in `moved_graphs`: `named_graphs` and `snapshots` were read without its current data |
+| `/patch`, `/episode`, `/knot` | refused, also when the frozen copy already holds the change. An episode that is routed to the owner is written there |
+| `/import/promote` with `target_graph` or `retire_from` | refused, the dry run too |
+
+History is what the central file recorded before the move. It never shows what
+was written later. `PUT`, `POST` and `DELETE` of `/rdf-graph-store` on a moved
+graph are refused by the fence in the file, whatever the server is told.
+
+## Write permissions after a move
+
+The central writer cannot use the frozen copy to authorize a change.
+A [predicate grant](scoped-writers.md) with a moved `class_graph` returns
+`graph_moved` on both reads and writes. If a live policy claim or evidence
+probe reads a moved graph, the write rolls back with `graph_moved` and the
+policy IRI in the reason. This applies even with `central_reads` enabled.
+ROOT-only policies and historical checks pinned to a transaction are unchanged.
+
 ## Named queries on a split server
 
 `POST /ask` lists the catalog and answers ROOT and local queries even with
@@ -221,6 +296,9 @@ for evaluation. Success includes `X-Quipu-Substring-Index: v6`.
 
 Prepare each existing file explicitly on its sole writer using the
 [substring backfill](substring-search.md) before enabling composed search.
+`quipu pilot set-prepare` does this for a new owner file whose source has a
+complete index; an [enrolled file](../recipes/graph-set-preparation.md#substring-index)
+cannot get one later.
 The index covers all member graphs in that file; future writes maintain it
 through the same transactional triggers as the legacy store. Owner initialization
 may call `Store::backfill_substring_batch` on the supplied writer before admission.

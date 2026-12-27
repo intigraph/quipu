@@ -11,14 +11,15 @@
 //! it, the others wait for it within the request budget, and each walks it
 //! with its own graph filter, so rows, scores and order do not change. A
 //! reader of a smaller graph scores only its members' rows, and moves to the
-//! ranking if that is finished first (see `members`). The ranking lives as long
-//! as the request. It takes 16 bytes per ranked vector once, where each reader
-//! held its own before.
+//! ranking if that is finished first (see `members`). If a commit lands while
+//! the request runs, the readers that start after it share a new ranking. A
+//! ranking lives no longer than the request. It takes 16 bytes per ranked
+//! vector once, where each reader held its own before.
 use std::sync::{Arc, Mutex};
 
 use super::compact;
 use crate::search_trace::{Phase, phase};
-use crate::snapshot_pin::{SnapshotPin, acquire};
+use crate::snapshot_pin::{PerState, SnapshotPin, acquire};
 use crate::{Result, Store};
 
 /// `(entity_id, score)` for every vector in scope, best first.
@@ -41,8 +42,12 @@ impl Key {
     }
 }
 
+/// The rankings of one request, one per committed state.
+pub(crate) struct Rankings(PerState<SharedRanking>);
+
+/// What the readers of one committed state share.
+#[derive(Default)]
 pub(crate) struct SharedRanking {
-    pin: Arc<SnapshotPin>,
     done: Mutex<Option<(Key, Ranking)>>,
 }
 
@@ -55,23 +60,29 @@ impl Drop for Attachment<'_> {
     }
 }
 
-impl SharedRanking {
+impl Rankings {
     pub(crate) fn new(pin: Arc<SnapshotPin>) -> Arc<Self> {
-        Arc::new(Self {
-            pin,
-            done: Mutex::new(None),
-        })
+        Arc::new(Self(PerState::new(pin)))
     }
 
-    /// Share with `reader` only if it holds the pinned snapshot.
-    pub(crate) fn attach<'a>(self: &Arc<Self>, reader: &'a Store) -> Option<Attachment<'a>> {
-        if reader.vector_ranking.borrow().is_some() || !self.pin.holds(reader) {
+    /// The store's version now. Read it before a reader opens its snapshot.
+    #[cfg(test)]
+    pub(crate) fn version(&self) -> Option<i64> {
+        self.0.version()
+    }
+
+    /// Share with `reader` only if its snapshot is the state at `version`.
+    pub(crate) fn attach<'a>(&self, reader: &'a Store, version: i64) -> Option<Attachment<'a>> {
+        if reader.vector_ranking.borrow().is_some() {
             return None;
         }
-        reader.vector_ranking.replace(Some(Arc::clone(self)));
+        let shared = self.0.get(reader, version, SharedRanking::default)?;
+        reader.vector_ranking.replace(Some(shared));
         Some(Attachment(reader))
     }
+}
 
+impl SharedRanking {
     /// Whether the ranking for `key` is finished. Never waits.
     fn ready(&self, key: &Key) -> bool {
         self.done
@@ -206,10 +217,7 @@ mod tests {
 
     #[test]
     fn a_failed_ranking_is_not_kept_and_a_late_reader_stops_waiting() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("rank.db");
-        let _writer = rusqlite::Connection::open(&path).unwrap();
-        let shared = SharedRanking::new(SnapshotPin::start(path.to_str().unwrap()).unwrap());
+        let shared = SharedRanking::default();
         let failed = shared.get(key(), || Err(crate::Error::Store("scan failed".into())));
         assert!(failed.is_err());
         let ranking = shared.get(key(), || Ok(Arc::new(vec![(7, 0.5)]))).unwrap();

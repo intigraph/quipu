@@ -1,5 +1,7 @@
 use super::*;
 
+#[path = "fallback_tests.rs"]
+mod fallback;
 #[path = "identity_tests.rs"]
 mod identity;
 #[path = "parity_tests.rs"]

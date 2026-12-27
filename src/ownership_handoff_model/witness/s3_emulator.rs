@@ -20,6 +20,7 @@ pub(crate) fn example_credentials() -> Credentials {
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum EmuFault {
+    Forbidden,
     Status500,
     /// A 500 armed for the next PUT only (GETs pass through untouched).
     Status500OnPut,
@@ -37,6 +38,14 @@ pub(crate) struct EmuState {
     pub(crate) next_version: u64,
     pub(crate) extra_listed: Option<String>,
     pub(crate) unconditional_puts: usize,
+    /// Answer 200 to a second create and keep the last body, like a server
+    /// that ignores `If-None-Match` on PUT (Garage 2.2.0 and 2.6.0).
+    pub(crate) overwrites: bool,
+    /// Let overlapping creates both observe an absent race key before writing.
+    pub(crate) double_win: bool,
+    waiting: BTreeMap<String, std::sync::mpsc::Sender<()>>,
+    /// Faults for requests on probe keys only; `faults` never hits those.
+    pub(crate) probe_faults: VecDeque<EmuFault>,
 }
 
 pub(crate) struct Emulator {
@@ -74,8 +83,14 @@ impl Emulator {
     }
 }
 
-fn take_fault(state: &Mutex<EmuState>, method: &str) -> Option<EmuFault> {
+fn take_fault(state: &Mutex<EmuState>, method: &str, target: &str) -> Option<EmuFault> {
     let mut s = state.lock().unwrap();
+    if target.contains("-probe/") {
+        return match s.probe_faults.front() {
+            Some(EmuFault::LostReplyOnPut | EmuFault::Status500OnPut) if method != "PUT" => None,
+            _ => s.probe_faults.pop_front(),
+        };
+    }
     match s.faults.front().copied() {
         // A lost reply is armed for the next create only.
         Some(EmuFault::LostReplyOnPut | EmuFault::Status500OnPut) if method != "PUT" => None,
@@ -134,8 +149,9 @@ fn serve(mut stream: TcpStream, state: &Mutex<EmuState>) {
     if !signed {
         return respond(&mut stream, "403 Forbidden", &[], b"");
     }
-    let fault = take_fault(state, &method);
+    let fault = take_fault(state, &method, &target);
     match fault {
+        Some(EmuFault::Forbidden) => return respond(&mut stream, "403 Forbidden", &[], b""),
         Some(EmuFault::Status500 | EmuFault::Status500OnPut) => {
             return respond(&mut stream, "500 Internal Server Error", &[], b"");
         }
@@ -157,9 +173,22 @@ fn serve(mut stream: TcpStream, state: &Mutex<EmuState>) {
                 );
             }
             let mut s = state.lock().unwrap();
-            if s.objects.contains_key(&key) {
+            if s.objects.contains_key(&key) && !s.overwrites {
                 drop(s);
                 return respond(&mut stream, "412 Precondition Failed", &[], b"");
+            }
+            if s.double_win && key.contains("-probe/race/") {
+                if let Some(first) = s.waiting.remove(&key) {
+                    let _ = first.send(());
+                } else {
+                    let (tx, rx) = std::sync::mpsc::channel();
+                    s.waiting.insert(key.clone(), tx);
+                    drop(s);
+                    // Bound the wait if only one client arrives.
+                    let _ = rx.recv_timeout(TIMEOUT / 2);
+                    s = state.lock().unwrap();
+                    s.waiting.remove(&key);
+                }
             }
             s.next_version += 1;
             let version = s.next_version;

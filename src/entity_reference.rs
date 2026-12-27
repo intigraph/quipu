@@ -71,7 +71,7 @@ fn entity_ref(store: &mut Store, input: &Value) -> Result<Value> {
         }
         let iri = required(&request.iri, "iri")?;
         oxrdf::NamedNode::new(iri).map_err(|e| Error::InvalidValue(e.to_string()))?;
-        let graph = match request.graph.as_deref() {
+        let graph = match crate::moved_graphs::unmoved(store, request.graph.as_deref())? {
             None => 0,
             Some(iri) => store
                 .lookup(iri)?
@@ -142,6 +142,8 @@ fn entity_ref(store: &mut Store, input: &Value) -> Result<Value> {
     let graph = if request.graph.is_none() {
         0
     } else {
+        // An existing key converges on the held copy and writes nothing.
+        crate::moved_graphs::refuse_named(store, graph_iri)?;
         let id = store
             .lookup(graph_iri)?
             .ok_or_else(|| Error::InvalidValue("unknown graph".into()))?;

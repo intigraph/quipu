@@ -353,3 +353,21 @@ async fn class_graph_only_controls_eligibility() {
             .all(|f| f.attribute != expiry)
     );
 }
+
+#[tokio::test]
+async fn moved_permissions_refuse_even_an_unknown_subject() {
+    let mut config = registry();
+    config["credentials"][0]["grant"]["class_graph"] = json!("urn:classes");
+    let (app, shared) = configured_app(&config);
+    shared.lock().set_moved_graphs(vec!["urn:classes".into()]);
+    for (path, mut input) in [
+        ("/current", slot()),
+        ("/predicate/cas", change(json!("absent"), json!(FIRST))),
+    ] {
+        input["subject"] = json!("urn:only-in-owner");
+        let (status, body) = call(&app, path, input, "fixture").await;
+        assert_eq!(status, 400, "{body}");
+        assert_eq!(body["code"], "graph_moved");
+        assert_eq!(body["graph"], "urn:classes");
+    }
+}

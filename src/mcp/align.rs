@@ -57,6 +57,7 @@ pub fn tool_align_propose(store: &Store, input: &JsonValue) -> Result<JsonValue>
     // reads as a clean answer. An empty result that cannot be told from a
     // correct one is the failure this surface must not hand an operator.
     for (key, iri) in [("graph_a", graph_a), ("graph_b", graph_b)] {
+        crate::moved_graphs::refuse_named(store, iri)?;
         if store.lookup(iri)?.is_none() {
             return Err(Error::InvalidValue(format!(
                 "{key} '{iri}' is not a known graph in this store; refusing rather than \

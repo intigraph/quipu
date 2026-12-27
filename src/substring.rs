@@ -195,6 +195,17 @@ impl Store {
         self.substring_progress()?
             .ok_or_else(|| Error::Store("substring state missing".into()))
     }
+    /// Replace whatever index this file has by a complete one over its current
+    /// facts, inside the caller's transaction. In bulk this is smaller and
+    /// faster than the triggers, which cut a segment for each write statement.
+    pub(crate) fn rebuild_substring_index(&self) -> Result<()> {
+        self.drop_substring_index()?;
+        while !self.backfill_substring_batch(10_000)?.complete {}
+        if !self.substring_index_ready()? {
+            return Err(Error::Store("rebuilt substring index is not ready".into()));
+        }
+        Ok(())
+    }
     /// Remove only derived data and its triggers; preserve the fact log.
     pub fn drop_substring_index(&self) -> Result<()> {
         atomic(&self.conn, || {

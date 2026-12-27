@@ -7,6 +7,7 @@ use rusqlite::OptionalExtension;
 use serde_json::{Value, json};
 
 use crate::mcp::tools::search_fusion::exact_name::shared::SharedNames;
+use crate::metrics::search_shards::fanout;
 use crate::search_graph_scope::GraphScope;
 use crate::{Error, Result, Store};
 
@@ -78,7 +79,8 @@ pub(crate) fn run(
     let mut pending = BTreeMap::new();
     let mut coverage = Vec::new();
     // Readers of one file at one snapshot share the work that does not depend
-    // on their graph: keyword ranking, and the full vector ranking.
+    // on their graph: keyword ranking, and the full vector ranking. Readers that
+    // start after a commit share it anew among themselves.
     let pin = shards
         .iter()
         .all(|s| s.source == "main" && Some(s.path.as_str()) == store.conn.path())
@@ -87,14 +89,14 @@ pub(crate) fn run(
     let batch = pin
         .clone()
         .filter(|_| matches!(mode, "keyword" | "hybrid" | "auto"))
-        .map(|pin| crate::lexical::shared::Batch::new(pin, &scope.ids));
+        .map(|pin| crate::lexical::shared::Batches::new(pin, &scope.ids));
     let ranking = pin
         .clone()
         .filter(|_| semantic)
-        .map(crate::vector::shared_ranking::SharedRanking::new);
+        .map(crate::vector::shared_ranking::Rankings::new);
     // Name lookup reads indexes over the whole file, whatever graph it is for.
     // Unlike the rankings it is also shared by the home graphs of a request
-    // that reads attached files, and by the readers that start after a commit.
+    // that reads attached files.
     let names = pin
         .or_else(|| {
             let home = store.conn.path()?;
@@ -156,16 +158,37 @@ pub(crate) fn run(
                     reader.embedding_provider = provider;
                     reader.set_busy_timeout(Duration::from_millis(deadline.remaining_millis()))?;
                     crate::time::check_request_deadline()?;
+                    #[cfg(test)]
+                    let turn = batch
+                        .as_ref()
+                        .and_then(|_| crate::lexical::shared::gate::turn(&shard.path));
                     let version = names.as_ref().and_then(|n| n.version());
+                    #[cfg(test)]
+                    if let Some(turn) = &turn {
+                        turn.before_pin();
+                    }
                     let snapshot = reader.conn.unchecked_transaction()?;
                     let as_of_tx = reader.latest_tx_id()?;
                     drop(acquisition);
-                    let _rank = batch.as_ref().and_then(|b| b.attach(reader));
-                    let _vectors = ranking.as_ref().and_then(|r| r.attach(reader));
+                    let rank = batch
+                        .as_ref()
+                        .zip(version)
+                        .and_then(|(b, version)| b.attach(reader, version));
+                    let _vectors = ranking
+                        .as_ref()
+                        .zip(version)
+                        .and_then(|(r, version)| r.attach(reader, version));
                     let _names = names
                         .as_ref()
                         .zip(version)
                         .and_then(|(n, version)| n.attach(reader, version));
+                    let _scans = batch.as_ref().map(|_| fanout::worker(rank.is_some()));
+                    #[cfg(test)]
+                    fanout::observed::enter(&shard.path);
+                    #[cfg(test)]
+                    if let Some(turn) = turn {
+                        turn.finish(rank.is_some());
+                    }
                     if automatic {
                         prepare_automatic(reader, &mut request)?;
                     }
@@ -264,6 +287,7 @@ pub(crate) fn run(
     }
     coverage.extend(pending.values().map(|s| status(s, "timeout", None)));
     for entry in &mut coverage {
+        fanout::outcome(entry["status"].as_str().unwrap_or_default());
         traces[&(
             entry["store"].as_str().expect("shard store").to_owned(),
             entry["graph"].as_str().expect("shard graph").to_owned(),

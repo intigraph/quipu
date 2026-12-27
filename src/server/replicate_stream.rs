@@ -251,7 +251,7 @@ async fn start(
     };
     let (frames, received) = mpsc::channel::<Frame>(FRAME_BUFFER);
     if shapes {
-        session.include_shapes();
+        access.include_shapes(&mut session);
     }
     let (challenges, inbox) = mpsc::channel::<Challenge>(CHALLENGE_BUFFER);
     if let Ok(mut map) = sessions().lock() {

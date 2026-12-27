@@ -221,6 +221,7 @@ fn common(name: &str) -> Option<&'static str> {
         "filters" => "Structured search filters as JSON",
         "force" => "Permit replacement when restoring a store",
         "independent-recovery" => "Accept a non-exclusive copy of an enforced store",
+        "in-place" => "Bind a bare snapshot on Linux with --independent-recovery and no --db",
         "fork" => "Named store fork to query",
         "format" => "Output or input format for this operation",
         "from" => "Starting point for this operation",
