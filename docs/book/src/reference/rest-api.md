@@ -4505,6 +4505,31 @@ Treat the latter two counts as partial. An open stream has no final count yet.
 These sizes exclude headers, trailers, and framing and do not prove delivery.
 The server does not buffer or log payloads to compute them.
 
+### Investigating a native MCP query timeout
+
+Of the published native tools, only `quipu_query` dispatches to `POST /query`.
+The client label alone cannot prove the transport because HTTP callers can
+declare it too. Check the increase in the `timeout` outcome for the same
+client and agent over the same interval. Equal elapsed totals across different
+counters cannot link a 408 to a caller. Even within one pair, seconds include
+successful requests and `other` can combine several callers.
+
+Both a request deadline and a query deadline produce 408. Within one server
+lifetime, correlate the request completion and `query_observation_end` by
+`server_process_id` and `request_id`. Compare `query_shape` on the completion
+with `dispatch_ms`, `store_wait_ms` and `store_held_ms` on the observation.
+A missing observation leaves the execution cause unknown. A SELECT alone
+cannot distinguish a point lookup from a scan.
+
+For temporary containment at a confirmed producer, pause new `quipu_query`
+calls and retries there. Leave `quipu_ask` and `quipu_search` available for
+independent work. Do not silently substitute them for the paused read. After
+in-flight calls drain, verify zero new dispatches from that producer and
+compare timeout counts and seconds over equal windows. If timeouts persist,
+check other sources before widening the pause. Restore the paused path with
+one concurrent call and retries off after an offline test bounds the work
+on the original dataset scope. Pause again on a new 408.
+
 ### Request memory attribution
 
 Each request's store work runs on its own worker thread, and the server reads
