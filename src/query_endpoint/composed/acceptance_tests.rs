@@ -167,14 +167,8 @@ async fn composed_deadline_keeps_legacy_status() {
 
 #[tokio::test]
 async fn composed_admission_exhaustion_is_incomplete() {
-    let f = fx_configured(
-        false,
-        false,
-        None,
-        1 << 20,
-        Duration::from_millis(50),
-        false,
-    );
+    // Give the blocking worker the normal request budget to reach admission.
+    let f = fx(false);
     let _permit = f
         .state
         .central_reads
