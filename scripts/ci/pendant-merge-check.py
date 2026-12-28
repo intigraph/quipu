@@ -59,16 +59,17 @@ def identical_history(commits):
     return types == [oid + b" blob" for oid in objects]
 
 
-def history_base(merge, left, right):
+def history_refs(merge, left, right):
     context = f"{merge} (parents {left} {right})"
     try:
         bases = git("merge-base", "--all", left, right).splitlines()
         if len(bases) == 1:
-            return bases[0]
+            return bases[0], left, right, merge
         if bases and identical_history([*bases, left, right, merge]):
             print(f"{context}: identical pendant inputs across all bases, parents and result")
-            # Replay even the equivalent case so Rust still validates the pack.
-            return bases[0]
+            # Rust requires a unique merge base. Comparing the proven identical
+            # result with itself satisfies that contract and still validates packs.
+            return merge, merge, merge, merge
     except (subprocess.CalledProcessError, ValueError) as error:
         raise SystemExit(f"refusing: incomplete history for {context}; fetch full history and retry") from error
     raise SystemExit(
@@ -121,9 +122,9 @@ def main():
         if len(parents) != 3:
             raise SystemExit("refusing: pendant verification requires two-parent merges")
         left, right = parents[1:]
-        ancestor = history_base(merge, left, right)
+        refs = history_refs(merge, left, right)
         if not args.preflight:
-            subprocess.run([args.binary, "pendant-check", "--history", ancestor, left, right, merge], check=True)
+            subprocess.run([args.binary, "pendant-check", "--history", *refs], check=True)
     if not args.preflight:
         subprocess.run([args.binary, "pendant-check", base, ours, theirs, result], check=True)
 

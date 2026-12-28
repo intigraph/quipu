@@ -1,4 +1,4 @@
-"""Exercise the Git gate on real criss-cross DAGs with a recording binary."""
+"""Exercise real criss-cross DAGs with a double for Rust's unique-base check."""
 import json
 import os
 from pathlib import Path
@@ -33,7 +33,19 @@ class MergeCheck(unittest.TestCase):
         self.tree = self.git("write-tree")
         self.root = self.commit("root")
         self.binary = self.repo / "binary"
-        self.binary.write_text('#!/bin/sh\necho "$@" >> calls\n')
+        self.binary.write_text("""#!/bin/sh
+set -eu
+echo "$@" >> calls
+test "$1" = pendant-check
+shift
+if [ "$1" = --history ]; then shift; fi
+test "$#" = 4
+bases=$(git merge-base --all "$2" "$3")
+if [ "$bases" != "$1" ]; then
+    echo "requires the unique Git merge-base: got $bases, expected $1" >&2
+    exit 1
+fi
+""")
         self.binary.chmod(0o755)
 
     def cross(self, **trees):
@@ -55,6 +67,17 @@ class MergeCheck(unittest.TestCase):
         )
 
     def test_equivalent_history(self):
+        # No packs: the real checker still enforces refs before discovering packs.
+        self.git("read-tree", "--empty")
+        self.tree = self.git("write-tree")
+        self.root = self.commit("empty root")
+        self.check_equivalent_history()
+
+    def test_equivalent_pack_inputs(self):
+        # Synthetic blobs exercise input comparison only, not Rust pack parsing.
+        self.check_equivalent_history()
+
+    def check_equivalent_history(self):
         (self.repo / "other").write_text("unrelated")
         self.git("add", "other")
         self.cross(left=self.git("write-tree"))
@@ -65,17 +88,32 @@ class MergeCheck(unittest.TestCase):
         self.assertEqual(full.returncode, 0, full.stderr)
         self.assertIn("identical", full.stdout)
         calls = (self.repo / "calls").read_text().splitlines()
-        self.assertCountEqual([line.split()[-1] for line in calls[:-1]],
-                              [self.left, self.right, self.merge])
-        self.assertTrue(all(line.startswith("pendant-check --history ") for line in calls[:-1]))
+        ordinary = [
+            f"pendant-check --history {self.root} {self.git('show', '-s', '--format=%P', side)} {side}"
+            for side in (self.left, self.right)
+        ]
+        self.assertCountEqual(calls[:-2], ordinary)
+        self.assertEqual(calls[-2], "pendant-check --history " + " ".join([self.merge] * 4))
         self.assertEqual(calls[-1], f"pendant-check {self.root} {self.root} {self.merge} {self.merge}")
+
+    def test_equivalent_snapshot_validation_failure_stops_replay(self):
+        self.cross()
+        with self.binary.open("a") as binary:
+            binary.write('if [ "$1" = "$4" ]; then echo "invalid pack" >&2; exit 1; fi\n')
+        result = self.check()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("invalid pack", result.stderr)
+        calls = (self.repo / "calls").read_text().splitlines()
+        self.assertEqual(calls[-1], "pendant-check --history " + " ".join([self.merge] * 4))
 
     def test_changed_parent(self):
         (self.pack / "export.nt").write_text("changed")
         self.git("add", "nested pack")
         self.cross(right=self.git("write-tree"))
-        for flags in ((), ("--preflight",)):
+        for flags in (("--preflight",), ()):
             result = self.check(*flags)
+            if flags:
+                self.assertFalse((self.repo / "calls").exists())
             self.assertNotEqual(result.returncode, 0)
             for detail in ("ambiguous historical merge base", self.merge, self.left, self.right, "rebase"):
                 self.assertIn(detail, result.stderr)
