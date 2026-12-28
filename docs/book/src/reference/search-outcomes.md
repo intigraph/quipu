@@ -212,3 +212,22 @@ Disabling collection retains aggregate state. Re-enabling resumes the retained
 counts; deleting or replacing the state would reset counters and requires a
 separate deliberate disposition. None of this enables daily RCA, creates repair
 seeds, installs a collector, or provides production coverage by itself.
+
+### Export a local snapshot
+
+On Unix, run `quipu-search-metrics /absolute/private/directory 300` to write
+Prometheus text to stdout. Supply the directory containing `counts.sqlite`
+and a positive maximum capture age in seconds. Choose the age for your
+expected traffic. The command opens an existing rollback-mode database
+read-only. It needs no capture flags, graph store, or server.
+
+Only `cli_local` and `library` appear. Each surface needs a recent request.
+All cumulative series for that surface are retained, including older outcomes.
+Missing or stale surfaces are **unknown**. An invalid snapshot or no fresh
+local surface produces only `quipu_search_aggregate_collector_success 0`.
+This is valid metrics output and exits successfully. Invalid arguments exit 2.
+
+Check collector success, the presence of each expected surface, and the age of
+`quipu_search_aggregate_export_timestamp_seconds` before using counts.
+A missing or old export is unknown even if a cached success gauge reads 1.
+Keep capture domains distinct and avoid counting overlapping server samples.

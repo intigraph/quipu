@@ -192,7 +192,7 @@ fn scrape_renders_the_recorded_aggregate_with_fixed_families() {
         )
         .unwrap();
     }
-    let text = aggregate(&open(dir.path()).unwrap()).unwrap();
+    let text = aggregate(&open(dir.path()).unwrap(), None).unwrap();
     assert!(text.contains(
         "quipu_search_aggregate_requests_total{surface=\"http\",operation=\"query\",outcome=\"hits\"} 1\n"
     ));
@@ -219,7 +219,7 @@ fn scrape_renders_the_recorded_aggregate_with_fixed_families() {
 fn scrape_refuses_out_of_contract_state_whole() {
     let ok = "quipu_search_requests_total{surface=\"http\",operation=\"query\",outcome=\"hits\"}";
     let now = 1_000_000;
-    assert!(render_rows(&[(ok.into(), 3, now)], now).is_ok());
+    assert!(render_rows(&[(ok.into(), 3, now)], now, None).is_ok());
     for (series, value, stamp) in [
         (
             "quipu_search_requests_total{surface=\"http\",operation=\"query\",outcome=\"hits\",query=\"x\"}",
@@ -237,10 +237,13 @@ fn scrape_refuses_out_of_contract_state_whole() {
         (ok, 1, now + 6),
     ] {
         let rows = vec![(ok.to_string(), 1, now), (series.to_string(), value, stamp)];
-        assert!(render_rows(&rows, now).is_err(), "{series} {value} {stamp}");
+        assert!(
+            render_rows(&rows, now, None).is_err(),
+            "{series} {value} {stamp}"
+        );
     }
     let many: Vec<_> = (0..4097).map(|_| (ok.to_string(), 1, now)).collect();
-    assert!(render_rows(&many, now).is_err());
+    assert!(render_rows(&many, now, None).is_err());
     // A text-typed count fails the strict column read, so nothing is published.
     let dir = directory();
     let conn = open(dir.path()).unwrap();
@@ -249,8 +252,75 @@ fn scrape_refuses_out_of_contract_state_whole() {
         [ok],
     )
     .unwrap();
-    assert!(aggregate(&conn).is_ok());
+    assert!(aggregate(&conn, None).is_ok());
     conn.execute_batch("PRAGMA ignore_check_constraints=ON; UPDATE counts SET value='seven';")
         .unwrap();
-    assert!(aggregate(&conn).is_err());
+    assert!(aggregate(&conn, None).is_err());
+}
+
+#[test]
+fn local_export_is_read_only_and_filters_by_latest_request_per_surface() {
+    let dir = directory();
+    let path = dir.path().join("counts.sqlite");
+    let export = || local_search_metrics(dir.path(), std::num::NonZeroU64::new(300).unwrap());
+    let unknown = "# TYPE quipu_search_aggregate_collector_success gauge\nquipu_search_aggregate_collector_success 0\n";
+    assert_eq!(export(), unknown);
+    assert!(!path.exists());
+
+    let mut conn = open(dir.path()).unwrap();
+    assert_eq!(export(), unknown);
+    for surface in [
+        Surface::CliLocal,
+        Surface::Library,
+        Surface::Http,
+        Surface::Mcp,
+    ] {
+        record(
+            &mut conn,
+            &crate::metrics::search_counter_delta(&event(surface, false)),
+        )
+        .unwrap();
+    }
+    let before = std::fs::read(&path).unwrap();
+    let reader = connect(dir.path(), false).unwrap();
+    assert!(reader.execute("DELETE FROM counts", []).is_err());
+    drop(reader);
+    for _ in 0..2 {
+        let output = export();
+        for surface in ["cli_local", "library"] {
+            assert!(output.contains(&format!("quipu_search_aggregate_requests_total{{surface=\"{surface}\",operation=\"query\",outcome=\"empty\"}} 1\n")));
+            assert!(output.contains(&format!("quipu_search_aggregate_zero_results_total{{surface=\"{surface}\",operation=\"query\",kind=\"empty_rows\"}} 1\n")));
+        }
+        assert!(!output.contains("http") && !output.contains("mcp"));
+        assert!(output.contains("quipu_search_aggregate_collector_success 1\n"));
+        assert!(output.contains("quipu_search_aggregate_export_timestamp_seconds "));
+    }
+    assert_eq!(before, std::fs::read(&path).unwrap());
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+
+    conn.execute(
+        "UPDATE counts SET last_success=1 WHERE series LIKE '%library%'",
+        [],
+    )
+    .unwrap();
+    let partial = export();
+    assert!(partial.contains("cli_local") && !partial.contains("library"));
+    conn.execute(
+        "UPDATE counts SET last_success=1 WHERE series LIKE '%cli_local%'",
+        [],
+    )
+    .unwrap();
+    assert_eq!(export(), unknown);
+    record(
+        &mut conn,
+        &crate::metrics::search_counter_delta(&event(Surface::Library, true)),
+    )
+    .unwrap();
+    assert!(export().contains("kind=\"empty_rows\"} 1"));
+    conn.execute(
+        "INSERT INTO counts VALUES('private text',1,unixepoch())",
+        [],
+    )
+    .unwrap();
+    assert_eq!(export(), unknown);
 }

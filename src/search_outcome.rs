@@ -61,6 +61,8 @@ pub enum ZeroKind {
 }
 
 mod counters_only;
+#[cfg(unix)]
+pub use counters_only::local_search_metrics;
 pub mod evidence;
 mod journal;
 /// Logical-call scope and terminal accounting, shared by adapters and core.

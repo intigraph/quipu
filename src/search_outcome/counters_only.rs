@@ -84,8 +84,12 @@ pub(crate) fn render_aggregate(out: &mut String) {
         Mode::Ready(conn) => conn
             .lock()
             .map_err(|_| ())
-            .and_then(|conn| aggregate(&conn)),
+            .and_then(|conn| aggregate(&conn, None)),
     };
+    render_result(out, body);
+}
+
+fn render_result(out: &mut String, body: Result<String, ()>) {
     let success = u8::from(body.is_ok());
     if let Ok(text) = body {
         out.push_str(&text);
@@ -95,8 +99,21 @@ pub(crate) fn render_aggregate(out: &mut String) {
     out.push_str(if success == 1 { "1\n" } else { "0\n" });
 }
 
+/// Read only local CLI and library counts from an existing private directory.
+/// A failed snapshot emits only collector_success 0. A missing or stale
+/// surface has no samples, even when another surface is fresh.
 #[cfg(unix)]
-fn aggregate(conn: &rusqlite::Connection) -> Result<String, ()> {
+pub fn local_search_metrics(directory: &std::path::Path, max_age: std::num::NonZeroU64) -> String {
+    let body = connect(directory, false)
+        .map_err(|_| ())
+        .and_then(|conn| aggregate(&conn, Some(max_age.get())));
+    let mut out = String::new();
+    render_result(&mut out, body);
+    out
+}
+
+#[cfg(unix)]
+fn aggregate(conn: &rusqlite::Connection, local_max_age: Option<u64>) -> Result<String, ()> {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_err(|_| ())?
@@ -119,7 +136,7 @@ fn aggregate(conn: &rusqlite::Connection) -> Result<String, ()> {
         .map_err(|_| ())?
     };
     tx.finish().map_err(|_| ())?;
-    render_rows(&rows, i64::try_from(now).map_err(|_| ())?)
+    render_rows(&rows, i64::try_from(now).map_err(|_| ())?, local_max_age)
 }
 
 #[cfg(unix)]
@@ -142,7 +159,11 @@ fn series_contract() -> &'static regex::Regex {
 /// Render validated rows exactly as the retired exporter did: the
 /// `quipu_search_aggregate_` families plus a per-surface last-capture gauge.
 #[cfg(unix)]
-fn render_rows(rows: &[(String, i64, i64)], now: i64) -> Result<String, ()> {
+fn render_rows(
+    rows: &[(String, i64, i64)],
+    now: i64,
+    local_max_age: Option<u64>,
+) -> Result<String, ()> {
     use std::fmt::Write as _;
     if rows.len() > 4096 {
         return Err(());
@@ -161,11 +182,25 @@ fn render_rows(rows: &[(String, i64, i64)], now: i64) -> Result<String, ()> {
             *entry = (*entry).max(*stamp);
         }
     }
+    if let Some(max_age) = local_max_age {
+        stamps.retain(|surface, stamp| {
+            matches!(*surface, "cli_local" | "library") && now.abs_diff(*stamp) <= max_age
+        });
+        if stamps.is_empty() {
+            return Err(());
+        }
+    }
     let mut out = String::new();
     for name in ["requests_total", "zero_results_total", "miss_reasons_total"] {
         let _ = writeln!(out, "# TYPE quipu_search_aggregate_{name} counter");
         let source = format!("quipu_search_{name}{{");
         for (series, value, _) in rows.iter().filter(|row| row.0.starts_with(&source)) {
+            if local_max_age.is_some() {
+                let surface = series.split('"').nth(1).ok_or(())?;
+                if !stamps.contains_key(surface) {
+                    continue;
+                }
+            }
             let _ = writeln!(
                 out,
                 "quipu_search_aggregate_{} {value}",
@@ -180,12 +215,25 @@ fn render_rows(rows: &[(String, i64, i64)], now: i64) -> Result<String, ()> {
             "quipu_search_aggregate_last_capture_timestamp_seconds{{surface=\"{surface}\"}} {stamp}"
         );
     }
+    if local_max_age.is_some() {
+        out.push_str("# TYPE quipu_search_aggregate_export_timestamp_seconds gauge\n");
+        let _ = writeln!(out, "quipu_search_aggregate_export_timestamp_seconds {now}");
+    }
     Ok(out)
 }
 
 #[cfg(unix)]
 fn open(directory: &std::path::Path) -> Result<rusqlite::Connection, Box<dyn std::error::Error>> {
-    use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+    connect(directory, true)
+}
+
+#[cfg(unix)]
+fn connect(
+    directory: &std::path::Path,
+    writer: bool,
+) -> Result<rusqlite::Connection, Box<dyn std::error::Error>> {
+    use rusqlite::OpenFlags;
+    use std::os::unix::fs::{FileExt, MetadataExt, OpenOptionsExt};
     if !directory.is_absolute() {
         return Err("counter directory must be absolute".into());
     }
@@ -201,21 +249,30 @@ fn open(directory: &std::path::Path) -> Result<rusqlite::Connection, Box<dyn std
     let path = directory.join("counts.sqlite");
     let file = std::fs::OpenOptions::new()
         .read(true)
-        .write(true)
-        .create(true)
+        .write(writer)
+        .create(writer)
         .truncate(false)
         .mode(0o600)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK)
         .open(&path)?;
     let before = file.metadata()?;
     if !before.is_file() || before.uid() != uid || before.mode() & 0o077 != 0 || before.nlink() != 1
     {
         return Err("counter database must be a private owned regular file".into());
     }
-    let conn = rusqlite::Connection::open_with_flags(
-        &path,
-        rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE | rusqlite::OpenFlags::SQLITE_OPEN_NOFOLLOW,
-    )?;
+    let access = if writer {
+        OpenFlags::SQLITE_OPEN_READ_WRITE
+    } else {
+        // A WAL reader can create sidecars. Capture uses rollback journaling.
+        let mut versions = [0; 2];
+        file.read_exact_at(&mut versions, 18)?;
+        if versions != [1, 1] {
+            return Err("unsupported counter file format".into());
+        }
+        OpenFlags::SQLITE_OPEN_READ_ONLY
+    };
+    let conn =
+        rusqlite::Connection::open_with_flags(&path, access | OpenFlags::SQLITE_OPEN_NOFOLLOW)?;
     let after = std::fs::symlink_metadata(&path)?;
     let current_dir = std::fs::symlink_metadata(directory)?;
     if before.ino() != after.ino()
@@ -228,7 +285,7 @@ fn open(directory: &std::path::Path) -> Result<rusqlite::Connection, Box<dyn std
     conn.busy_timeout(std::time::Duration::from_millis(5))?;
     conn.execute_batch("PRAGMA trusted_schema=OFF; PRAGMA synchronous=FULL;")?;
     let version: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
-    if version == 0 {
+    if writer && version == 0 {
         let tables: i64 = conn.query_row(
             "SELECT count(*) FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'",
             [],
