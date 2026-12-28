@@ -231,7 +231,7 @@ fn define(store: &mut Store, iri: &str, fields: &[(&str, &str)]) -> crate::error
 /// A hard constraint declared at the Post-Action Auditor — the malformation.
 const HARD_AT_PAA: &[(&str, &str)] = &[
     ("targets", "CodeModule"),
-    ("claim", "ASK { ?s ?p ?o }"),
+    ("claim", "ASK { $target ?p ?o }"),
     ("boundary", "action"),
     ("effect", "deny"),
     ("constraintClass", "hard"),
@@ -282,7 +282,7 @@ fn a_well_placed_policy_lands_with_the_flag_on() {
         "http://ex/good",
         &[
             ("targets", "CodeModule"),
-            ("claim", "ASK { ?s ?p ?o }"),
+            ("claim", "ASK { $target ?p ?o }"),
             ("boundary", "action"),
             ("effect", "deny"),
             ("constraintClass", "hard"),
@@ -323,7 +323,7 @@ fn amending_a_policy_revalidates_it() {
         "http://ex/p",
         &[
             ("targets", "CodeModule"),
-            ("claim", "ASK { ?s ?p ?o }"),
+            ("claim", "ASK { $target ?p ?o }"),
             ("boundary", "action"),
             ("constraintClass", "soft"),
             ("verificationPoint", "PAA"),
@@ -373,7 +373,7 @@ fn a_clean_re_placement_retracting_the_old_value_lands() {
         "http://ex/p",
         &[
             ("targets", "CodeModule"),
-            ("claim", "ASK { ?s ?p ?o }"),
+            ("claim", "ASK { $target ?p ?o }"),
             ("boundary", "action"),
             ("constraintClass", "soft"),
             ("verificationPoint", "PAA"),
@@ -476,7 +476,7 @@ fn a_bad_value_is_refused_at_the_write_path() {
         "http://ex/p",
         &[
             ("targets", "CodeModule"),
-            ("claim", "ASK { ?s ?p ?o }"),
+            ("claim", "ASK { $target ?p ?o }"),
             ("boundary", "action"),
             ("constraintClass", "escalation"),
             ("verificationPoint", "PAG"),
@@ -503,7 +503,7 @@ fn a_forbidden_hosting_layer_is_refused_through_the_read_path() {
         "http://ex/p",
         &[
             ("targets", "CodeModule"),
-            ("claim", "ASK { ?s ?p ?o }"),
+            ("claim", "ASK { $target ?p ?o }"),
             ("boundary", "action"),
             ("constraintClass", "hard"),
             ("verificationPoint", "PAG"),
@@ -563,7 +563,7 @@ fn an_escalating_effect_without_the_escalation_class_is_refused_at_the_write_pat
         "http://ex/p",
         &[
             ("targets", "CodeModule"),
-            ("claim", "ASK { ?s ?p ?o }"),
+            ("claim", "ASK { $target ?p ?o }"),
             ("boundary", "action"),
             ("effect", "escalate"),
             ("constraintClass", "hard"),
@@ -1010,7 +1010,7 @@ fn the_throttle_rule_applies_outside_the_action_boundary_too() {
 fn throttle_fields(with_backoff: bool) -> Vec<(&'static str, &'static str)> {
     let mut f = vec![
         ("targets", "CodeModule"),
-        ("claim", "ASK { ?s ?p ?o }"),
+        ("claim", "ASK { $target ?p ?o }"),
         ("boundary", "action"),
         ("effect", "throttle"),
         ("constraintClass", "soft"),
@@ -1067,4 +1067,71 @@ fn a_calibrated_inexact_policy_lands_at_the_paa() {
     store.governance_config_mut().validate_placement = true;
     define_inexact_policy(&mut store, "embedding", "warn", "soft", "PAA", Some(0.08))
         .expect("an advisory, calibrated embedding-tier policy must land");
+}
+
+#[test]
+fn unbound_claim_is_refused_before_activation() {
+    let mut store = Store::open_in_memory_test_ns().unwrap();
+    store.governance_config_mut().validate_placement = true;
+    let mut fields = throttle_fields(true);
+    fields[1].1 = "ASK { ?target <urn:p> ?o }";
+    let result = define(&mut store, "http://ex/bad", &fields);
+    let Err(Error::PolicyDenied(reason)) = result else {
+        panic!("expected refusal, got {result:?}");
+    };
+    assert!(
+        reason.contains("claim") && reason.contains("$target") && reason.contains("http://ex/bad"),
+        "{reason}"
+    );
+    assert!(matches!(
+        crate::sparql::query(&store, "ASK { <http://ex/bad> ?p ?o }").unwrap(),
+        QueryResult::Ask(false)
+    ));
+}
+
+#[test]
+fn claim_validation_is_opt_in_and_accepts_descriptions() {
+    let mut store = Store::open_in_memory_test_ns().unwrap();
+    let mut fields = throttle_fields(true);
+    fields[1].1 = "ASK { ?target <p> ?o }";
+    define(&mut store, "http://ex/legacy", &fields).unwrap();
+    store.governance_config_mut().validate_placement = true;
+    fields[1].1 = "Ask the owner first";
+    define(&mut store, "http://ex/prose", &fields).unwrap();
+}
+
+#[test]
+fn invalid_probe_amendment_rolls_back_and_valid_probe_lands() {
+    let mut store = Store::open_in_memory_test_ns().unwrap();
+    store.governance_config_mut().validate_placement = true;
+    let iri = "http://ex/p";
+    let mut fields = throttle_fields(true);
+    fields[1].1 = "ASK { $target <urn:p> ?o }";
+    define(&mut store, iri, &fields).unwrap();
+    let mut probe = Datum {
+        entity: store.intern(iri).unwrap(),
+        attribute: store
+            .intern(&format!("{DEFAULT_BASE_NS}evidenceProbe"))
+            .unwrap(),
+        value: Value::Str("ASK { ?target <urn:p> ?o }".into()),
+        valid_from: TS.to_string(),
+        valid_to: None,
+        op: Op::Assert,
+    };
+    let result = store.transact(std::slice::from_ref(&probe), TS, None, None);
+    assert!(
+        matches!(result, Err(Error::PolicyDenied(ref why))
+        if why.contains("evidenceProbe") && why.contains(iri) && why.contains("$target")),
+        "{result:?}"
+    );
+    assert!(matches!(
+        sparql::query(
+            &store,
+            &format!("ASK {{ <{iri}> <{DEFAULT_BASE_NS}evidenceProbe> ?probe }}")
+        )
+        .unwrap(),
+        QueryResult::Ask(false)
+    ));
+    probe.value = Value::Str("ASK { $target <urn:p> ?o }".into());
+    store.transact(&[probe], TS, None, None).unwrap();
 }

@@ -31,15 +31,23 @@ what compliance means, where it binds, and what happens on failure.
 @prefix aegis: <http://aegis.gastown.local/ontology/> .
 
 aegis:todo-needs-ticket a aegis:Policy ;
-    aegis:targets  "aegis:CodeComment" ;
-    aegis:claim    "ASK { $target aegis:citesTicket ?t }" ;
+    aegis:targets  "http://aegis.gastown.local/ontology/CodeComment" ;
+    aegis:claim    "ASK { $target <http://aegis.gastown.local/ontology/citesTicket> ?t }" ;
     aegis:boundary "action" ;
+    aegis:constraintClass "hard" ;
+    aegis:verificationPoint "PAG" ;
     aegis:effect   "deny" .
 ```
 
 - `targets` — the entity **type** the policy applies to.
 - `claim` — a SPARQL ASK stating the **compliant** condition; `$target` is
   bound to the entity under evaluation. Satisfied = good.
+  With `validate_placement` enabled, defining or amending an action policy
+  checks each executable claim and each `evidenceProbe` before activation.
+  Use a standalone `$target` in the ASK. A mention in a string or comment
+  does not count. The guard leaves `?target` unbound, so even a query that
+  mixes both spellings is refused. Descriptive claims such as “Ask the owner
+  first” remain valid. Declare query prefixes inside the query itself.
 - `boundary` — `action` (pre-edit/pre-write) or `transition` (workflow step;
   declared but not yet enforced).
 - `effect` — `allow | warn | require-approval | deny | escalate | record |

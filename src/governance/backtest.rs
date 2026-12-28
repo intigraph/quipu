@@ -270,14 +270,10 @@ pub fn backtest(store: &Store, candidate: &Candidate, window: &Window) -> Result
                 .into(),
         );
     };
-    if !claim.contains("$target") {
+    if let Err(why) = super::claim_binding::check(claim) {
         return refuse(
             report,
-            "the candidate's claim has no $target placeholder, so it evaluates \
-             identically for every entity — the backtest would report either \
-             every touched target or none, which measures the claim, not the \
-             rule. Write the claim about $target."
-                .into(),
+            format!("the claim failed to evaluate ({why}). Write an ASK about $target."),
         );
     }
     if super::guard::guard_iri(target_type).is_err() {

@@ -134,19 +134,9 @@ pub fn draft_turtle(intent: &DraftIntent) -> Result<String> {
                 .into(),
         ));
     }
-    // The gate substitutes `$target` before running the ASK; a claim without
-    // it evaluates the same for every target, so the policy would fire on all
-    // targets or none — almost never what "block edits like this one" means.
-    // Refused here because placement cannot see inside the claim.
-    if !intent.claim.contains("$target") {
-        return Err(Error::InvalidValue(format!(
-            "draft claim carries no $target placeholder: the write gate binds \
-             $target to the touched entity before running the ASK, and a claim \
-             without it judges every target identically. Write the compliant \
-             condition about $target, e.g. ASK {{ $target <p> ?o }}. Got: {}",
-            intent.claim
-        )));
-    }
+    super::claim_binding::check(&intent.claim).map_err(|why| {
+        Error::InvalidValue(format!("draft claim: {why}. Write an ASK about $target."))
+    })?;
 
     let class = intent.class.as_deref().unwrap_or("soft");
     // Escalation is not a class a BORN-ADVISORY draft can carry: the class

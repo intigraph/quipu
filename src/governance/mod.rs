@@ -13,6 +13,7 @@ pub mod audit;
 pub mod audit_spec;
 pub mod authority;
 pub mod backtest;
+mod claim_binding;
 pub mod decision_seal;
 pub mod denial_replay;
 pub mod draft;

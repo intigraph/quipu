@@ -104,6 +104,8 @@ pub(crate) fn points_for(class: &str) -> Option<&'static [&'static str]> {
 #[derive(Debug, Default, Clone)]
 struct Placement {
     boundary: Option<String>,
+    claims: Vec<String>,
+    evidence_probes: Vec<String>,
     class: Option<String>,
     point: Option<String>,
     effect: Option<String>,
@@ -474,11 +476,19 @@ pub fn validate_write(store: &Store, datums: &[Datum], graph: i64) -> Result<()>
     };
     let policies = touched_of_type(store, ns, datums, graph, "Policy")?;
     if !policies.is_empty() {
-        let placements = read_placements(store, &policies)?;
+        let mut placements = read_placements(store, &policies)?;
         for iri in &policies {
-            let placement = placements.get(iri).cloned().unwrap_or_default();
+            let placement = placements.remove(iri).unwrap_or_default();
             if let Some(reason) = placement.violation(iri) {
                 return Err(Error::PolicyDenied(reason));
+            }
+            if placement.boundary.as_deref() == Some("action") {
+                for claim in &placement.claims {
+                    super::claim_binding::validate(iri, "claim", claim)?;
+                }
+                for probe in &placement.evidence_probes {
+                    super::claim_binding::validate(iri, "evidenceProbe", probe)?;
+                }
             }
         }
     }
@@ -571,8 +581,10 @@ fn read_placements(store: &Store, touched: &[String]) -> Result<HashMap<String, 
     let q = format!(
         "PREFIX a: <{ns}> \
          SELECT ?p ?boundary ?class ?point ?effect ?window ?timeout ?layer \
-                ?backoff ?ptier ?op ?fp WHERE {{ \
+                ?claim ?probe ?backoff ?ptier ?op ?fp WHERE {{ \
             ?p a a:Policy . \
+            OPTIONAL {{ ?p a:claim ?claim }} \
+            OPTIONAL {{ ?p a:evidenceProbe ?probe }} \
             OPTIONAL {{ ?p a:boundary ?boundary }} \
             OPTIONAL {{ ?p a:constraintClass ?class }} \
             OPTIONAL {{ ?p a:verificationPoint ?point }} \
@@ -591,11 +603,8 @@ fn read_placements(store: &Store, touched: &[String]) -> Result<HashMap<String, 
     // row's value: a multi-valued field produces one row per value, and taking
     // whichever arrived last is how a re-classed policy would slip through.
     //
-    // The policy's OWN seven fields feed the ambiguity refusal; the DERIVED
-    // bindings (?ptier, ?op, ?fp — read through the predicate and operating
-    // point) are kept apart, because two values there are not an amendment
-    // race on the policy but a fact about what it composes, and the inexact-
-    // tier rules already treat every collected value conservatively.
+    // Only single-valued placement fields feed the ambiguity refusal.
+    // Check every claim, probe and derived predicate value individually.
     let mut fields: HashMap<String, HashMap<&'static str, Vec<String>>> = HashMap::new();
     let mut derived: HashMap<String, HashMap<&'static str, Vec<String>>> = HashMap::new();
     if let QueryResult::Select { rows, .. } = sparql::query(store, &q)? {
@@ -626,6 +635,8 @@ fn read_placements(store: &Store, touched: &[String]) -> Result<HashMap<String, 
             }
             let entry = derived.entry(iri).or_default();
             for (field, value) in [
+                ("claim", lexical(row.get("claim"))),
+                ("evidenceProbe", lexical(row.get("probe"))),
                 ("predicateTier", lexical(row.get("ptier"))),
                 ("operatingPoint", iri_of(store, row.get("op"))),
                 ("falsePositiveTolerance", numeric_lexical(row.get("fp"))),
@@ -653,11 +664,13 @@ fn read_placements(store: &Store, touched: &[String]) -> Result<HashMap<String, 
             .filter(|(_, vs)| vs.len() > 1)
             .map(|(f, vs)| (*f, vs.clone()))
             .collect();
-        let composed = derived.remove(&iri).unwrap_or_default();
+        let mut composed = derived.remove(&iri).unwrap_or_default();
         out.insert(
             iri,
             Placement {
                 boundary: single("boundary"),
+                claims: composed.remove("claim").unwrap_or_default(),
+                evidence_probes: composed.remove("evidenceProbe").unwrap_or_default(),
                 class: single("constraintClass"),
                 point: single("verificationPoint"),
                 effect: single("effect"),
