@@ -138,6 +138,7 @@ impl Store {
     /// config; a per-call `--base-ns` still overrides at the ingest call site.
     pub fn set_base_ns(&mut self, base_ns: impl Into<String>) {
         self.base_ns = base_ns.into();
+        self.policy_registry = None;
     }
 
     /// The namespace the governance vocabulary (`Policy`, `claim`, `Verdict`,

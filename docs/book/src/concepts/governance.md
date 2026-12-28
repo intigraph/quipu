@@ -109,11 +109,15 @@ its data is committed. The refusal is not invisible, though: a signed verdict,
 a `DecisionRequest` or an audit record may be written separately after the
 savepoint resolves.
 
-The registry is built once and cached: every active `boundary:"action"` policy,
-indexed by target type. A write's touched entities are intersected with the
+The gate takes its policy definitions from the state before the write. A
+policy amendment takes effect on the next transaction. Target types and claim
+queries still see the staged data, including changes in the same write.
+Rolling back a write discards its policy changes.
+
+The store caches active `boundary:"action"` policies by target type. A write's touched entities are intersected with the
 governed-type set first, so **a write touching no governed type runs zero
-ASKs**; the cache invalidates itself when a transaction writes a
-governance-defining fact. Effects split into blocking — `deny`,
+ASKs**. The store refreshes the registry after a policy edit or a commit
+by another connection. Effects split into blocking — `deny`,
 `require-approval`, `escalate` block when the claim is unsatisfied; `deny`
 refuses outright, while `require-approval` and `escalate` both route through the
 escalation router, minting an `aegis:DecisionRequest`, and an approval bound to

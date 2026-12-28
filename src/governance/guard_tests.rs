@@ -50,8 +50,19 @@ fn define_policy_with_effect(
     claim: &str,
     effect: &str,
 ) {
+    let datums = policy_datums(store, policy_iri, target_type, claim, effect);
+    store.transact(&datums, TS, None, None).unwrap();
+}
+
+fn policy_datums(
+    store: &Store,
+    policy_iri: &str,
+    target_type: &str,
+    claim: &str,
+    effect: &str,
+) -> Vec<Datum> {
     let policy_class = format!("{DEFAULT_BASE_NS}Policy");
-    let datums = vec![
+    vec![
         assert_datum(store, policy_iri, RDF_TYPE, type_ref(store, &policy_class)),
         assert_datum(
             store,
@@ -77,8 +88,7 @@ fn define_policy_with_effect(
             &format!("{DEFAULT_BASE_NS}effect"),
             Value::Str(effect.to_string()),
         ),
-    ];
-    store.transact(&datums, TS, None, None).unwrap();
+    ]
 }
 
 /// Define an action-boundary `deny` policy.
@@ -462,4 +472,123 @@ fn moved_permissions_refuse_an_empty_evidence_probe() {
     );
     assert!(err.to_string().contains("urn:gate"));
     assert!(!has_any_fact(&store, "urn:doc"));
+}
+
+mod policy_cache {
+    use super::*;
+
+    const RULE: &str = "http://ex/doc-rule";
+
+    fn open(path: &str) -> Store {
+        let mut store = Store::open(path).unwrap();
+        store.set_base_ns(DEFAULT_BASE_NS);
+        store.governance_config_mut().enforce_on_write = true;
+        store
+    }
+
+    fn typed(store: &Store, subject: &str, class: &str) -> Datum {
+        assert_datum(store, subject, RDF_TYPE, type_ref(store, class))
+    }
+
+    fn doc(store: &Store) -> Datum {
+        typed(store, "http://ex/unlabelled", DOC_TYPE)
+    }
+
+    fn denied(store: &mut Store) {
+        assert!(matches!(
+            store.transact(&[doc(store)], TS, None, None),
+            Err(Error::PolicyDenied(_))
+        ));
+    }
+
+    #[test]
+    fn same_write_uses_previous_rules_warm_and_reopened() {
+        for reopen in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("policy.db");
+            let path = path.to_str().unwrap();
+            let mut store = open(path);
+            store
+                .transact(&[typed(&store, "http://ex/n", NOTE_TYPE)], TS, None, None)
+                .unwrap();
+            if reopen {
+                drop(store);
+                store = open(path);
+            }
+            let mut batch = policy_datums(&store, RULE, DOC_TYPE, REQUIRE_LABEL, "deny");
+            batch.push(typed(&store, "http://ex/first", DOC_TYPE));
+            store.transact(&batch, TS, None, None).unwrap();
+            denied(&mut store);
+            drop(store);
+            denied(&mut open(path));
+        }
+    }
+
+    #[test]
+    fn refused_addition_and_removal_leave_only_committed_rules() {
+        for remove in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("policy.db");
+            let path = path.to_str().unwrap();
+            let mut store = open(path);
+            if remove {
+                define_policy(&mut store, RULE, DOC_TYPE, REQUIRE_LABEL);
+            }
+            define_policy(&mut store, "http://ex/note-rule", NOTE_TYPE, REQUIRE_LABEL);
+            let mut batch = policy_datums(&store, RULE, DOC_TYPE, REQUIRE_LABEL, "deny");
+            if remove {
+                for datum in &mut batch {
+                    datum.op = Op::Retract;
+                }
+            }
+            batch.push(typed(&store, "http://ex/blocked", NOTE_TYPE));
+            assert!(matches!(
+                store.transact(&batch, TS, None, None),
+                Err(Error::PolicyDenied(_))
+            ));
+            for _ in 0..2 {
+                assert_eq!(has_any_fact(&store, RULE), remove);
+                if remove {
+                    denied(&mut store);
+                } else {
+                    store.transact(&[doc(&store)], TS, None, None).unwrap();
+                }
+                drop(store);
+                store = open(path);
+            }
+        }
+    }
+
+    #[test]
+    fn warm_writer_observes_another_handles_commit() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("policy.db");
+        let path = path.to_str().unwrap();
+        let mut first = open(path);
+        let mut second = open(path);
+        first
+            .transact(&[typed(&first, "http://ex/n", NOTE_TYPE)], TS, None, None)
+            .unwrap();
+        define_policy(&mut second, RULE, DOC_TYPE, REQUIRE_LABEL);
+        denied(&mut first);
+    }
+
+    #[test]
+    fn outer_rollback_discards_rules_seen_in_nested_writes() {
+        let mut store = Store::open_in_memory_test_ns().unwrap();
+        store.governance_config_mut().enforce_on_write = true;
+        let batches = [
+            (
+                0,
+                policy_datums(&store, RULE, DOC_TYPE, REQUIRE_LABEL, "deny"),
+            ),
+            (0, vec![doc(&store)]),
+        ];
+        assert!(matches!(
+            store.transact_graph_batches(&batches, TS, None, None),
+            Err(Error::PolicyDenied(_))
+        ));
+        assert!(!has_any_fact(&store, RULE));
+        store.transact(&[doc(&store)], TS, None, None).unwrap();
+    }
 }

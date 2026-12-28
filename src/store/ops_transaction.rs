@@ -368,6 +368,7 @@ impl Store {
                     if fluent.is_some() {
                         self.term_cache.borrow_mut().clear_persistent();
                     }
+                    self.policy_registry = None;
                     self.pending_refusal = None;
                     self.clear_pending_write_events();
                     self.pending_verdicts.clear();
@@ -377,10 +378,13 @@ impl Store {
                 }
                 let observation_hooks =
                     crate::write_observation::stage(crate::write_observation::Stage::Hooks);
+                // A nested release can still be rolled back by its caller.
+                if self.conn.is_autocommit() {
+                    self.invalidate_policy_registry_if_governance(datums)?;
+                } else {
+                    self.policy_registry = None;
+                }
                 self.after_commit_hooks(datums, staged, timestamp, source, graph)?;
-                // A write that defined or amended a policy makes the cached
-                // registry stale.
-                self.invalidate_policy_registry_if_governance(datums)?;
                 // Bring the resident model up to date: apply the change set when
                 // the write vouched for it, drop when it could not (quipu-m9h).
                 self.set_write_in_progress(false);
@@ -422,6 +426,7 @@ impl Store {
                 if fluent.is_some() {
                     self.term_cache.borrow_mut().clear_persistent();
                 }
+                self.policy_registry = None;
                 // The suspended model never observed rolled-back rows.
                 self.set_write_in_progress(false);
                 // Take the staged refusal BEFORE flushing verdicts: the flush

@@ -17,9 +17,28 @@ use crate::types::Op;
 use crate::types::Value;
 
 impl Store {
+    /// Pin definitions after acquiring the writer reservation, before changing
+    /// facts. SQLite advances data_version for commits by other connections.
+    /// All graph parts sharing the reservation use the same pre-write rules.
+    pub(super) fn prepare_write_policies(&mut self) -> Result<()> {
+        if !self.governance_config.enforce_on_write || self.recording_verdicts {
+            return Ok(());
+        }
+        let version: i64 = self
+            .conn
+            .query_row("PRAGMA data_version", [], |row| row.get(0))?;
+        if self
+            .policy_registry
+            .as_ref()
+            .is_none_or(|(seen, _)| *seen != version)
+        {
+            self.policy_registry = Some((version, PolicyRegistry::build(self)?));
+        }
+        Ok(())
+    }
+
     /// Evaluate action-boundary policies for a staged write. No-op unless
-    /// `governance.enforce_on_write` is set. Builds and caches the policy
-    /// registry on first use. Returns `Err(PolicyDenied)` when a `deny` policy's
+    /// `governance.enforce_on_write` is set. Returns `Err(PolicyDenied)` when a `deny` policy's
     /// claim is unsatisfied for a touched target — the caller rolls the write
     /// back so nothing is committed.
     ///
@@ -37,12 +56,10 @@ impl Store {
         if !self.governance_config.enforce_on_write || self.recording_verdicts {
             return Ok(());
         }
-        if self.policy_registry.is_none() {
-            self.policy_registry = Some(PolicyRegistry::build(self)?);
-        }
-        // Take the registry out so the evaluator can borrow `&self` (SPARQL);
-        // restore it afterwards. Evaluation never mutates the registry.
-        let registry = self.policy_registry.take().expect("registry just built");
+        let (_, registry) = self
+            .policy_registry
+            .as_ref()
+            .expect("policies prepared before staging");
         let mut verdicts = Vec::new();
         let mut requests = Vec::new();
         // One clock per evaluation: escalation expiry is judged at this instant,
@@ -60,9 +77,8 @@ impl Store {
             // Best effort, like the verdict flush: a capture that fails must
             // not turn the policy's refusal into a different error.
             self.pending_quarantine =
-                crate::governance::quarantine::capture(self, &registry, caller, graph, now).ok();
+                crate::governance::quarantine::capture(self, registry, caller, graph, now).ok();
         }
-        self.policy_registry = Some(registry);
         self.pending_requests = requests;
         // STAGED, not written. The caller writes them after the savepoint
         // resolves — a denial rolls back, and a verdict written inside that
@@ -581,15 +597,12 @@ impl Store {
     }
 
     /// Invalidate the cached policy registry if this transaction defined or
-    /// amended a governance policy. Cheap no-op unless enforcement is enabled.
+    /// amended a governance policy. A disabled gate can still have a warm cache.
     pub(crate) fn invalidate_policy_registry_if_governance(
         &mut self,
         datums: &[Datum],
     ) -> Result<()> {
-        if !self.governance_config.enforce_on_write {
-            return Ok(());
-        }
-        if crate::governance::is_governance_write(self, datums)? {
+        if self.policy_registry.is_some() && crate::governance::is_governance_write(self, datums)? {
             self.policy_registry = None;
         }
         Ok(())

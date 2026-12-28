@@ -221,6 +221,9 @@ impl Store {
         };
         fluent_admission.map_err(|e| self.stash_refusal("fluent", e, staged_datums.len()))?;
 
+        self.prepare_write_policies()
+            .map_err(|e| self.stash_refusal("policy", e, staged_datums.len()))?;
+
         // Functional-property supersede (aegis-7vn3b). MUST run before the insert
         // loop below: it closes the PRIOR value so the new one lands as the only
         // current fact. Run after, and both would be live and the OWL gate would

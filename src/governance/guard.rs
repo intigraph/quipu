@@ -699,6 +699,7 @@ pub fn is_governance_write(store: &Store, datums: &[Datum]) -> Result<bool> {
         "boundary",
         "effect",
         "evidenceProbe",
+        "reversibilityWindowSeconds",
         "exemplar",
         // A tripwire's whole condition is its path scope, so re-scoping one is
         // amending the policy — the cache must not keep serving the old span.
