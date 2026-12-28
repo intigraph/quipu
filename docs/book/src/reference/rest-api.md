@@ -92,9 +92,10 @@ those surfaces is not evidence that every supplied field was used.
 
 The `quipu-server` binary requires the `shacl`, `onnx` and `server` features.
 For ordinary HTTP startup it reads `[quipu]` from the first file found,
-checking `.bobbin/config.toml` in the working directory before
-`$HOME/.config/bobbin/config.toml`. An unreadable or invalid file stops startup.
-If neither exists, the server uses built-in defaults. Command-line overrides
+checking `.quipu/config.toml` in the working directory before
+`$HOME/.config/quipu/config.toml`. An unreadable or invalid file stops startup.
+Legacy files remain available in [configuration order](../getting-started/configuration.md).
+If no file exists, the server uses built-in defaults. Command-line overrides
 apply after loading the file.
 
 ```bash

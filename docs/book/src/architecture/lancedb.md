@@ -67,7 +67,7 @@ key selects it.
 cargo build --features full,lancedb
 ```
 
-**2. Select it in `.bobbin/config.toml`.**
+**2. Select it in `.quipu/config.toml`.**
 
 ```toml
 [quipu.vector]

@@ -242,7 +242,7 @@ failure:
 1. **The runtime.** Build with `--features onnx`. This supplies the ONNX
    runtime *only*. It does not supply a model, and a build with the feature on
    is not a build that can embed.
-2. **A model on disk, plus the paths to it** in `.bobbin/config.toml`:
+2. **A model on disk, plus the paths to it** in `.quipu/config.toml`:
 
 ```toml
 [quipu.embedding]

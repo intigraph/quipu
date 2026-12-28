@@ -57,6 +57,8 @@ pub(super) enum OwnerConfiguration {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct UnboundConfiguration {
+    #[serde(default)]
+    pub additional_writable: Vec<String>,
     pub graph: String,
     pub mini_directory: PathBuf,
 }
@@ -108,7 +110,17 @@ impl OwnerConfiguration {
             Self::Bound(c) => c.validate()?,
             #[cfg(feature = "remote")]
             Self::Remote(c) => Self::validate_directory(&c.mini_directory, &c.graph)?,
-            Self::Unbound(c) => Self::validate_directory(&c.mini_directory, &c.graph)?,
+            Self::Unbound(c) => {
+                Self::validate_directory(&c.mini_directory, &c.graph)?;
+                let mut names = std::collections::BTreeSet::from([&c.graph]);
+                if c.additional_writable.len() >= 256
+                    || c.additional_writable.iter().any(|name| {
+                        oxrdf::NamedNode::new(name.as_str()).is_err() || !names.insert(name)
+                    })
+                {
+                    return Err(Failure::configuration());
+                }
+            }
         }
         Ok(selected)
     }

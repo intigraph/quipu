@@ -148,7 +148,7 @@ Use [Tambo](https://github.com/intigraph/tambo) to configure and verify the tool
 - The CLI runs locally; `quipu-server` supplies the network API and explorer. Eligible [transaction-pinned pages](docs/book/src/architecture/sparql.md#indexing-a-pinned-http-query) build a per-reader index on first use.
 - Fresh stores support keyword search without downloading a model. `quipu search "your terms"` uses keyword search until an embedding provider is configured; explicit `--mode semantic` still requires a model and vectors. Install the pinned default model with `quipu model install --db graph.db` in a full build. This also prepares up to 1,024 existing ROOT subjects in bounded batches; larger stores receive a resume cursor. Check readiness with `quipu doctor search --db graph.db`.
 - For text queries, `auto` selects hybrid ranking when the provider is loaded, the keyword index is complete and hybrid search is enabled. This does not guarantee that existing facts have vectors. To set the semantic weight explicitly, run `quipu search "backup failure" --mode hybrid --alpha 0.7 --fusion weighted --db graph.db`. Weighted fusion uses `--alpha` (0–1, default 0.5). The default fusion method is `rrf`.
-- [Configuration](https://intigraph.github.io/quipu/getting-started/configuration.html) covers storage and server settings.
+- [Configuration](https://intigraph.github.io/quipu/getting-started/configuration.html) covers storage and server settings. Use `.quipu/config.toml` or `~/.config/quipu/config.toml`. Legacy files still load with a migration warning.
 
 ## What's next
 

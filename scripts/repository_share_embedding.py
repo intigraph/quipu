@@ -57,7 +57,7 @@ def configure(private, environment=None):
     model, tokenizer = provider / "model.onnx", provider / "tokenizer.json"
     snapshot(env[required[0]], env[required[1]], model, 1024 * 1024 * 1024)
     snapshot(env[required[2]], env[required[3]], tokenizer, 32 * 1024 * 1024)
-    config_dir = private / ".bobbin"
+    config_dir = private / ".quipu"
     config_dir.mkdir(mode=0o700)
     config = config_dir / "config.toml"
     with config.open("x") as handle:
@@ -79,14 +79,3 @@ def verify_manifest(stage, expected):
     actual = json.loads((Path(stage) / "manifest.json").read_text()).get("embedding")
     if actual != expected:
         raise ValueError("share embedding recipe does not match the explicit provider pins")
-
-
-def configure_indexer(index, private, expected):
-    """Use the same verified private bytes for indexing, without cache downloads."""
-    config = Path(index) / ".bobbin/config.toml"
-    with config.open("a") as handle:
-        handle.write("dimensions = " + str(expected["dimension"]) + "\n")
-        handle.write("[embedding.custom_model]\n")
-        handle.write("model_path = " + json.dumps(str(Path(private) / "provider/model.onnx")) + "\n")
-        handle.write("tokenizer_path = " + json.dumps(str(Path(private) / "provider/tokenizer.json")) + "\n")
-        handle.write("max_seq_len = 256\n")

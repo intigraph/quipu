@@ -53,3 +53,6 @@ Option description source SHA256: `03a676a4b6972ef983dcdc92522baac530ddfc0268686
 run `gzip -dk output.log.gz`. The native portion indexes only the five named
 public documents; it proves inclusion and typed-reader survival, not a live
 release, outward policy acceptance or whole-repository indexing.
+
+The native probe requires `QUIPU_SHARE_PROBE_INDEX_CONFIG` pointing to the
+index owner’s reviewed TOML file. The probe copies it into private storage.

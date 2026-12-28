@@ -41,8 +41,8 @@ USAGE:
 OPTIONS:
     --check-config <path>  Validate candidate config and exit without opening a store
     --local-endpoint <path>  Serve only the local profile from that config (Unix socket)
-    --db <path>       Store file (default: from .bobbin/config.toml)
-    --bind <addr>     Listen address (default: from .bobbin/config.toml)
+    --db <path>       Store file (default: from .quipu/config.toml)
+    --bind <addr>     Listen address (default: from .quipu/config.toml)
     --read-only       Serve a SQLite read-only replica (never a writer fallback)
     --primary-url URL Primary named by replica write refusals and metadata polls
     --max-tx N        Follow a configured relay for N committed transactions

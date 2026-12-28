@@ -142,8 +142,8 @@ if report["violations"]:
 print(f"repository share: 0 violations, {report['warnings']} warnings")
 PY
 IMPORT_DIR=$(readlink -f "$PRIVATE")/import-config
-mkdir -p "$IMPORT_DIR/.bobbin"
-printf '[quipu.shacl]\nvalidate_on_write = false\n' > "$IMPORT_DIR/.bobbin/config.toml"
+mkdir -p "$IMPORT_DIR/.quipu"
+printf '[quipu.shacl]\nvalidate_on_write = false\n' > "$IMPORT_DIR/.quipu/config.toml"
 FRESH_DB_ABS=$(readlink -f "$FRESH_DB")
 OUTPUT_ABS=$(readlink -f "$OUTPUT")
 (cd "$IMPORT_DIR" && "$QUIPU_BIN" import "$OUTPUT_ABS" --db "$FRESH_DB_ABS") > "$IMPORT_JSON"

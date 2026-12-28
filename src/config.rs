@@ -1,9 +1,9 @@
-//! Configuration for Quipu — loaded from `.bobbin/config.toml` `[quipu]` section.
+//! Configuration for Quipu — loaded from `.quipu/config.toml` `[quipu]` section.
 //!
 //! Config resolution order:
 //! 1. CLI flags (highest priority)
-//! 2. `.bobbin/config.toml` in current directory
-//! 3. `~/.config/bobbin/config.toml`
+//! 2. `.quipu/config.toml` in current directory
+//! 3. `~/.config/quipu/config.toml`
 //! 4. Built-in defaults
 
 use std::path::PathBuf;
