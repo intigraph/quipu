@@ -100,7 +100,7 @@ fn render_result(out: &mut String, body: Result<String, ()>) {
 }
 
 /// Read only local CLI and library counts from an existing private directory.
-/// A failed snapshot emits only collector_success 0. A missing or stale
+/// A failed snapshot emits only `collector_success 0`. A missing or stale
 /// surface has no samples, even when another surface is fresh.
 #[cfg(unix)]
 pub fn local_search_metrics(directory: &std::path::Path, max_age: std::num::NonZeroU64) -> String {
