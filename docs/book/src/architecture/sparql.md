@@ -228,10 +228,10 @@ An ungrouped, non-distinct `COUNT(*)` or `COUNT` of a bound variable over
 one triple pattern can use a scalar SQL count. This avoids retaining a binding
 for every matching triple. Composed stores canonicalize subject, predicate and
 reference-object aliases before counting, so duplicate assertions across
-attached dictionaries still count once. That SQL knows only the aliases found
-when the store opened: a triple repeated in two files under an IRI the main file
-learned later, or never holds, counts once per file. The query's graph and
-temporal scope remain in force.
+attached dictionaries still count once. The count uses the dictionaries visible to
+the query. For each IRI it uses the main file's ID if present, otherwise the
+first attached file's ID for that IRI. This also applies to routed graph sets.
+The query's graph and temporal scope remain in force.
 
 During the scalar statement, file mappings are disabled and an oversized main
 page-cache budget is reduced to 8 MiB. Each provider's mapping policy and the
