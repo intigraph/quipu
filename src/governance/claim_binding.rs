@@ -53,7 +53,7 @@ pub(super) fn check(text: &str) -> std::result::Result<(), String> {
                 i += b[i..]
                     .iter()
                     .position(|c| matches!(c, b'\r' | b'\n'))
-                    .unwrap_or(b.len() - i)
+                    .unwrap_or(b.len() - i);
             }
             q @ (b'"' | b'\'') => i = skip_string(b, i, q),
             b'<' => i = iri_end(b, i).map_or(i + 1, |end| end + 1),
