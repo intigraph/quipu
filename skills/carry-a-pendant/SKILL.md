@@ -51,7 +51,7 @@ python3 -IS offline.py run "$PINS_SHA256" ask "$P" labels --limit 25
 For “what can this pendant answer”, show the declared names and descriptions.
 Replace `labels` with one of those names. Only ROOT shares with local SELECT
 templates are supported. A mixed catalogue, SERVICE, GRAPH or FROM clause
-stops the reader. All commands verify the share ID and declared payload hashes
+stops both reads and writes. All commands verify the share ID and declared payload hashes
 on a temporary snapshot. Derived Turtle views and sender attestations are
 not authenticated. Trust the sender separately and keep networking disabled.
 RDFLib keeps the graph in memory. Large shares may exceed sandbox limits.
@@ -96,7 +96,8 @@ This check is transient. Do not add a database or destination or promote data.
 
 Run `python3 -I skills/carry-a-pendant/tests/test_offline.py` with the listed
 libraries already available to the test interpreter. This checks synthetic
-shares and stub wheel archives without a CLI or installation.
+shares, stub archives and isolated imports from temporary archives of the
+installed Python sources. It requires no native CLI or wheel installation.
 
 For integration export SKILL_ZIP, SKILL_SHA256, PINS_SHA256, QUIPU_BIN and
 QUIPU_SHA256 for a verified write bundle pinned to the demo policy files. Then

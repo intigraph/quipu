@@ -2,6 +2,7 @@
 
 import argparse
 import hashlib
+from importlib import metadata
 import json
 from pathlib import Path
 import subprocess
@@ -100,6 +101,13 @@ class Controls(unittest.TestCase):
         self.seal()
         with self.assertRaisesRegex(ValueError, "SELECT"):
             self.read("questions")
+        args = argparse.Namespace(parent=self.parent, quipu=self.query, sha256="",
+                                  output=self.root / "delta.zip")
+        (self.root / "write").mkdir()
+        with patch.object(record, "producer"), patch.object(record.subprocess, "run") as cli:
+            with self.assertRaisesRegex(ValueError, "SELECT"):
+                record.record(args, self.root / "write")
+            cli.assert_not_called()
         pendant.local_select('PREFIX a: <urn:test:> SELECT ("SERVICE" AS ?x) WHERE {}')
 
     def test_write_pins(self):
@@ -119,6 +127,36 @@ class Controls(unittest.TestCase):
             self.assertEqual(record.producer(self.query, pins["quipu"]), self.query)
             with self.assertRaisesRegex(ValueError, "checksum mismatch"):
                 record.producer(self.query, "0" * 64)
+
+    def test_isolated_answer(self):
+        # Temporary import fixtures from installed Python sources only. These
+        # exercise zipimport without installing or distributing dependencies.
+        pins = {name: offline.digest((SKILL / name).read_bytes()) for name in offline.SOURCES}
+        for name in offline.WHEELS:
+            package, version, *_ = name.split("-")
+            dist = metadata.distribution(package)
+            self.assertEqual(dist.version, version)
+            source = Path(dist.locate_file(package))
+            path = self.root / name
+            with zipfile.ZipFile(path, "x") as wheel:
+                for file in sorted(source.rglob("*.py")):
+                    wheel.write(file, file.relative_to(source.parent))
+                wheel.writestr(f"{package}-{version}.dist-info/METADATA",
+                               f"Name: {package}\nVersion: {version}\n")
+            pins[name] = offline.digest(path.read_bytes())
+        lock = self.root / "pins.json"
+        lock.write_text(json.dumps(pins))
+        pin = offline.digest(lock.read_bytes())
+        output = self.root / "skill.zip"
+        subprocess.run([sys.executable, "-IS", SKILL / "offline.py", "build", self.root,
+                        pin, output], check=True, stdout=subprocess.PIPE)
+        with zipfile.ZipFile(output) as package:
+            package.extractall(self.root)
+        runner = self.root / "carry-a-pendant/offline.py"
+        result = subprocess.run([sys.executable, "-IS", runner, "run", pin, "ask",
+                                 self.parent, "labels"], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["rows"], [{"label": "Alpha"}])
 
     def test_bundle(self):
         pins = {name: offline.digest((SKILL / name).read_bytes()) for name in offline.SOURCES}

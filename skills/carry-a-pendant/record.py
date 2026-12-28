@@ -6,10 +6,12 @@ import json
 from pathlib import Path
 import platform
 import re
-from snapshot import snapshot
 import subprocess
 import tempfile
 import zipfile
+
+from pendant import questions
+from snapshot import snapshot
 
 
 COMMENT = "<http://www.w3.org/2000/01/rdf-schema#comment>"
@@ -44,6 +46,7 @@ def record(args, work):
     if args.output.resolve().is_relative_to(args.parent.resolve()):
         raise ValueError("save the delta outside the original pendant")
     original = snapshot(args.parent, parent)
+    questions(parent / "queries.ttl")
     before = json.loads(run("import", parent))
     if not re.fullmatch(r"(?:https?://|urn:)[^\s<>\x00-\x20\"{}|^\\`]+", args.subject):
         raise ValueError("expected an absolute subject IRI")
