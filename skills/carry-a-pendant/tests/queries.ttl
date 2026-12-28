@@ -1,0 +1,8 @@
+@prefix dct: <http://purl.org/dc/terms/> .
+@prefix quipu: <https://quipu.dev/ontology/> .
+
+<urn:quipu:query:labels> a quipu:StoredQuery ;
+  quipu:queryName "labels" ;
+  quipu:queryForm "SELECT" ;
+  dct:description "Widget label" ;
+  quipu:sparqlTemplate """SELECT ?label WHERE { <http://example.org/alpha> <http://www.w3.org/2000/01/rdf-schema#label> ?label }""" .

@@ -1,0 +1,4 @@
+@prefix ex: <http://example.org/> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+ex:alpha a ex:Widget ; rdfs:label "Alpha" ; ex:connects ex:beta .
+ex:beta  a ex:Widget ; rdfs:label "Beta" .
