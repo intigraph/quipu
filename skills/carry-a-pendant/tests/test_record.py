@@ -33,11 +33,14 @@ class Offline(unittest.TestCase):
             self.assertEqual(result.returncode != 0, fails, result.stderr)
             return result.stderr if fails else result.stdout
 
-        with zipfile.ZipFile(root / "skill.zip", "x") as package:
-            for name in ("SKILL.md", "pendant.py", "record.py"):
-                package.write(SKILL / name, name)
-        with zipfile.ZipFile(root / "skill.zip") as package:
-            package.extractall(root)
+        package = Path(os.environ["SKILL_ZIP"]).resolve()
+        with package.open("rb") as stream:
+            self.assertEqual(hashlib.file_digest(stream, "sha256").hexdigest(),
+                             os.environ["SKILL_SHA256"])
+        with zipfile.ZipFile(package) as archive:
+            archive.extractall(root)
+        launcher = root / "carry-a-pendant/offline.py"
+        reader = [sys.executable, "-IS", launcher, "run", os.environ["PINS_SHA256"]]
         fixtures = SKILL / "tests"
         run(binary, "shapes", "load", "widget", fixtures / "shapes.ttl", "--db", "db")
         run(binary, "knot", fixtures / "seed.ttl", "--db", "db")
@@ -64,24 +67,23 @@ class Offline(unittest.TestCase):
         with tarfile.open(archive, "w:gz") as tar:
             tar.add(parent, "pendant")
         saved = archive.read_bytes()
-        info = json.loads(run(sys.executable, "pendant.py", "info", archive))
+        info = json.loads(run(*reader, "info", archive))
         self.assertEqual(info["facts"], 5)
 
         self.assertTrue(info["queries_hash_matches_manifest"])
-        reader = [sys.executable, "pendant.py"]
         self.assertIn("labels", json.loads(run(*reader, "questions", archive))["questions"])
         answer = json.loads(run(*reader, "ask", archive, "labels"))
         self.assertEqual(answer["rows"], [{"label": "Alpha"}])
         run(*reader, "ask", archive, "unknown", fails=True)
 
-        def record(pin=pin, policy=policy, comment='Reviewed "Alpha"', fails=False):
-            return run(sys.executable, "record.py", archive, ALPHA, comment,
-                       "--quipu", binary, "--sha256", pin, "--policy-shapes", shapes,
+        def record(cli=binary, policy=policy, comment='Reviewed "Alpha"', fails=False):
+            return run(*reader, "record", archive, ALPHA, comment,
+                       "--quipu", cli, "--policy-shapes", shapes,
                        "--policy", policy, "--output", "result.zip", fails=fails)
 
         (root / "empty.ttl").write_text("# empty catalogue\n")
-        self.assertIn("checksum mismatch", record(pin="0" * 64, fails=True))
-        self.assertIn("no block-tier patterns", record(policy=root / "empty.ttl", fails=True))
+        self.assertIn("checksum mismatch", record(cli=root / "empty.ttl", fails=True))
+        self.assertIn("policy checksum mismatch", record(policy=root / "empty.ttl", fails=True))
         output = root / "result.zip"
         record(comment="private.example", fails=True)
         self.assertFalse(output.exists())

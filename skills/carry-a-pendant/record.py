@@ -6,16 +6,13 @@ import json
 from pathlib import Path
 import platform
 import re
-import shutil
+from snapshot import snapshot
 import subprocess
-import tarfile
 import tempfile
 import zipfile
 
 
 COMMENT = "<http://www.w3.org/2000/01/rdf-schema#comment>"
-PARENT = {"export.nt", "manifest.json", "manifest.ttl", "shapes.ttl",
-          "queries.ttl", "alignments.ttl"}
 REQUIRED = {"manifest.json", "manifest.ttl", "shapes.ttl", "delta.ru"}
 
 
@@ -28,30 +25,6 @@ def producer(path, pin):
         if hashlib.file_digest(stream, "sha256").hexdigest() != pin:
             raise ValueError("offline producer checksum mismatch")
     return binary
-
-
-def snapshot(source, parent):
-    parent.mkdir()
-    if source.is_dir():
-        for name in PARENT:
-            member = source / name
-            if member.is_symlink():
-                raise ValueError("linked pendant member")
-            if member.is_file():
-                shutil.copyfile(member, parent / name)
-    else:
-        with tarfile.open(source, "r:gz") as archive:
-            for member in archive:
-                name = Path(member.name).name
-                if name in PARENT:
-                    if not member.isfile():
-                        raise ValueError("non-file pendant member")
-                    with archive.extractfile(member) as src, (parent / name).open("xb") as dst:
-                        shutil.copyfileobj(src, dst)
-    manifest = json.loads((parent / "manifest.json").read_bytes())
-    if manifest["scope"]["kind"] != "root":
-        raise ValueError("only ROOT shares are supported")
-    return manifest
 
 
 def count(receipt):
@@ -121,19 +94,25 @@ def record(args, work):
     print(json.dumps({k: receipt[k] for k in ("share_id", "triples", "outcome")}))
 
 
-if __name__ == "__main__":
+def main(argv, pins):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("parent", type=Path)
     parser.add_argument("subject")
     parser.add_argument("comment")
     parser.add_argument("--quipu", required=True, type=Path)
-    parser.add_argument("--sha256", required=True)
     parser.add_argument("--policy", required=True, type=Path)
     parser.add_argument("--policy-shapes", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
-    args = parser.parse_args()
-    try:
-        with tempfile.TemporaryDirectory() as directory:
-            record(args, Path(directory))
-    except (OSError, ValueError, KeyError, subprocess.CalledProcessError, tarfile.TarError) as exc:
-        parser.error(str(exc))
+    args = parser.parse_args(argv)
+    args.sha256 = pins["quipu"]
+    for key in ("policy", "policy_shapes"):
+        path = getattr(args, key)
+        with path.open("rb") as stream:
+            if hashlib.file_digest(stream, "sha256").hexdigest() != pins[key]:
+                raise ValueError(f"{key} checksum mismatch")
+    with tempfile.TemporaryDirectory() as directory:
+        record(args, Path(directory))
+
+
+if __name__ == "__main__":
+    raise SystemExit("use the verified offline.py launcher")
