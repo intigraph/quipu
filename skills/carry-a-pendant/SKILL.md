@@ -50,8 +50,11 @@ python3 -IS offline.py run "$PINS_SHA256" ask "$P" labels --limit 25
 
 For “what can this pendant answer”, show the declared names and descriptions.
 Replace `labels` with one of those names. Only ROOT shares with local SELECT
-templates are supported. A mixed catalogue, SERVICE, GRAPH or FROM clause
-stops both reads and writes. All commands verify the share ID and declared payload hashes
+templates and no declared parameters are supported. If any stored question
+declares `quipu:parameter`, even with a default, the entire catalogue is
+refused for reads and writes. The runner never substitutes placeholders.
+SERVICE, GRAPH and FROM clauses also stop both reads and writes.
+All commands verify the share ID and declared payload hashes
 on a temporary snapshot. Derived Turtle views and sender attestations are
 not authenticated. Trust the sender separately and keep networking disabled.
 RDFLib keeps the graph in memory. Large shares may exceed sandbox limits.

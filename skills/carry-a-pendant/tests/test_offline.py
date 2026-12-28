@@ -63,6 +63,48 @@ class Controls(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.read(name="unknown")
 
+    def named_question(self, parameter):
+        data = self.parent / "export.nt"
+        data.write_text(
+            data.read_text() + '<urn:bob> <urn:name> "Bob" .\n'
+            '<urn:literal> <urn:name> "{name}" .\n')
+        self.query.write_text((SKILL / "tests/queries.ttl").read_text() + """
+<urn:quipu:query:named> a quipu:StoredQuery ;
+  quipu:queryName "named" ;
+  quipu:queryForm "SELECT" ;
+  dct:description "Find by name" ;
+  """ + parameter + """
+  quipu:sparqlTemplate "SELECT ?person WHERE { ?person <urn:name> '{name}' }" .
+""")
+        self.seal()
+
+    def test_parameterized_catalogue(self):
+        for settings in ('quipu:required true', 'quipu:required false ; quipu:defaultValue "Bob"'):
+            self.named_question(
+                'quipu:parameter [ a quipu:QueryParameter ; quipu:parameterName "name" ; '
+                'quipu:parameterIndex 0 ; quipu:parameterKind "text" ; '
+                + settings + ' ; dct:description "Name" ] ;')
+            for command, name in (("questions", None), ("info", None),
+                                  ("ask", "named"), ("ask", "labels")):
+                with self.subTest(settings=settings, command=command, name=name), \
+                     self.assertRaisesRegex(ValueError, "parameter"):
+                    self.read(command, name)
+            args = argparse.Namespace(parent=self.parent, quipu=self.query, sha256="",
+                                      output=self.root / "delta.zip")
+            with tempfile.TemporaryDirectory() as directory, patch.object(record, "producer"), \
+                 patch.object(record.subprocess, "run") as cli:
+                work = Path(directory)
+                with self.assertRaisesRegex(ValueError, "parameter"):
+                    record.record(args, work)
+                cli.assert_not_called()
+                self.assertFalse(args.output.exists())
+                self.assertEqual(list(work.iterdir()), [work / "parent"])
+
+    def test_literal_braces_without_parameter(self):
+        self.named_question("")
+        self.assertEqual(self.read()["rows"], [{"label": "Alpha"}])
+        self.assertEqual(self.read(name="named")["rows"], [{"person": "urn:literal"}])
+
     def test_tamper_before_use(self):
         for name in ("export.nt", "queries.ttl", "shapes.ttl"):
             path = self.parent / name

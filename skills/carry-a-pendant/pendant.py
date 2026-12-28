@@ -43,6 +43,9 @@ def questions(path):
     graph = Graph().parse(data=path.read_bytes(), format="turtle")
     result = {}
     for subject in graph.subjects(RDF.type, Q.StoredQuery):
+        if (subject, Q.parameter, None) in graph:
+            raise ValueError("stored question parameters are unsupported")
+
         def field(predicate, optional=False):
             values = list(graph.objects(subject, predicate))
             if not values and optional:
