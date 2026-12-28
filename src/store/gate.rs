@@ -18,7 +18,7 @@ use crate::types::Value;
 
 impl Store {
     /// Pin definitions after acquiring the writer reservation, before changing
-    /// facts. SQLite advances data_version for commits by other connections.
+    /// facts. SQLite advances `data_version` for commits by other connections.
     /// All graph parts sharing the reservation use the same pre-write rules.
     pub(super) fn prepare_write_policies(&mut self) -> Result<()> {
         if !self.governance_config.enforce_on_write || self.recording_verdicts {

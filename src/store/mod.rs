@@ -332,7 +332,7 @@ pub struct Store {
     /// Cached registry of active action-boundary policies, indexed by target
     /// type. Built lazily on the first enforced write and invalidated when a
     /// transaction defines or amends a policy. `None` = not yet built / stale.
-    /// The first field is this connection's SQLite data_version at build time.
+    /// The first field is this connection's SQLite `data_version` at build time.
     pub(crate) policy_registry: Option<(i64, PolicyRegistry)>,
     /// Verdicts the write gate decided and has not yet written. Staged rather
     /// than emitted in place because a DENIED write is rolled back, and a
