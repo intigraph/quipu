@@ -11,9 +11,77 @@ def git(*args):
     return subprocess.check_output(["git", *args], text=True).strip()
 
 
+# Keep in sync with dirs, pack and check_snapshots in src/git_merge_repo.rs.
+REQUIRED = {b"export.nt", b"manifest.json", b"shapes.ttl"}
+INPUTS = REQUIRED | {b"manifest.ttl", b"decisions.json"}
+
+
+def history_entries(commit):
+    # Include trees so a directory in place of a file cannot look absent.
+    raw = subprocess.check_output(["git", "ls-tree", "-rtz", commit])
+    entries = {}
+    for record in raw.split(b"\0"):
+        if record:
+            metadata, path = record.split(b"\t", 1)
+            directory, _, name = path.rpartition(b"/")
+            if directory and name in INPUTS:
+                entries[directory, name] = metadata.split()
+    return entries
+
+
+def identical_history(commits):
+    snapshots = [history_entries(commit) for commit in commits]
+    paths = set().union(*snapshots)
+    blobs = set()
+    for directory, filename in paths:
+        # History ignores export fixtures that never declared a pack.
+        if filename != b"export.nt" or (directory, b"manifest.json") not in paths:
+            continue
+        for name in INPUTS:
+            key = directory, name
+            if name not in REQUIRED and key not in paths:
+                continue
+            entry = snapshots[0].get(key)
+            if not entry or any(tree.get(key) != entry for tree in snapshots[1:]):
+                return False
+            mode, kind, oid = entry
+            if mode not in (b"100644", b"100755") or kind != b"blob":
+                return False
+            blobs.add(oid)
+    # Tree entries can still refer to missing objects.
+    if not blobs:
+        return True
+    objects = sorted(blobs)
+    types = subprocess.check_output(
+        ["git", "cat-file", "--batch-check=%(objectname) %(objecttype)"],
+        input=b"\n".join(objects) + b"\n"
+    ).splitlines()
+    return types == [oid + b" blob" for oid in objects]
+
+
+def history_base(merge, left, right):
+    context = f"{merge} (parents {left} {right})"
+    try:
+        bases = git("merge-base", "--all", left, right).splitlines()
+        if len(bases) == 1:
+            return bases[0]
+        if bases and identical_history([*bases, left, right, merge]):
+            print(f"{context}: identical pendant inputs across all bases, parents and result")
+            # Replay even the equivalent case so Rust still validates the pack.
+            return bases[0]
+    except (subprocess.CalledProcessError, ValueError) as error:
+        raise SystemExit(f"refusing: incomplete history for {context}; fetch full history and retry") from error
+    raise SystemExit(
+        f"refusing: ambiguous historical merge base for {context}; "
+        "cannot prove identical pendant inputs. Recreate the merge with a single base "
+        "or rebase the topic branch."
+    )
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", default="target/debug/quipu")
+    parser.add_argument("--preflight", action="store_true", help="only check Git history before building")
     args = parser.parse_args()
     event_name = os.environ.get("GITHUB_EVENT_NAME", "")
     result = git("rev-parse", "HEAD")
@@ -53,11 +121,11 @@ def main():
         if len(parents) != 3:
             raise SystemExit("refusing: pendant verification requires two-parent merges")
         left, right = parents[1:]
-        ancestor = git("merge-base", "--all", left, right)
-        if "\n" in ancestor:
-            raise SystemExit("refusing: ambiguous historical merge base")
-        subprocess.run([args.binary, "pendant-check", "--history", ancestor, left, right, merge], check=True)
-    subprocess.run([args.binary, "pendant-check", base, ours, theirs, result], check=True)
+        ancestor = history_base(merge, left, right)
+        if not args.preflight:
+            subprocess.run([args.binary, "pendant-check", "--history", ancestor, left, right, merge], check=True)
+    if not args.preflight:
+        subprocess.run([args.binary, "pendant-check", base, ours, theirs, result], check=True)
 
 
 if __name__ == "__main__":
