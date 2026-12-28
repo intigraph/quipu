@@ -652,6 +652,7 @@ impl Store {
                 read_model::DEFAULT_READ_MODEL_MAX_TRIPLES,
             ),
             affordability_counts: std::cell::RefCell::new(std::collections::HashMap::new()),
+            query_graphs: Default::default(),
             query_fact_counts: std::cell::RefCell::new(None),
             attached_graphs: Vec::new(),
             graph_stores: Vec::new(),

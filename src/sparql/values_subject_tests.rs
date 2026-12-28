@@ -213,7 +213,6 @@ fn a_list_of_subjects_costs_lookups_on_a_million_facts() {
             );
             let (rows, steps) = run(&store, &text, &TemporalContext::default());
             assert_eq!(rows.len(), matched * per_subject, "{text}");
-            println!("{steps} steps, {list}: {pattern}");
             if steps > LOOKUP_STEPS {
                 scans.push(format!("{steps} steps, {list}: {pattern}"));
             }
@@ -321,4 +320,64 @@ fn a_literal_reached_by_one_pattern_is_no_subject_of_the_next() {
         let b = store.lookup("http://example.org/b").unwrap().unwrap();
         assert_eq!(rows, [format!("x=Ref({b})")], "{body}");
     }
+}
+
+#[test]
+fn bound_graph_registry_is_not_scanned_per_row() {
+    let store = store(64);
+    let values = (0..64)
+        .map(|i| format!("<http://example.org/named{i}>"))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let ctx = TemporalContext::default();
+    let graph = "GRAPH ?g { ?s <http://example.org/p1> ?o }";
+    let queries = [
+        graph.to_string(),
+        format!("{{ ?s ?p ?o }} UNION {{ {graph} }}"),
+        format!("OPTIONAL {{ {graph} }}"),
+    ]
+    .map(|pattern| {
+        format!("SELECT * FROM NAMED <{G}> WHERE {{ VALUES ?s {{ {values} }} {pattern} }}")
+    });
+    let before = queries.each_ref().map(|q| run(&store, q, &ctx));
+    for i in 0..512 {
+        let id = store
+            .graph_create(&format!("http://example.org/hidden{i}"))
+            .unwrap();
+        if i == 0 {
+            store
+                .conn
+                .execute(
+                    "INSERT INTO facts(e,a,v,g,tx,valid_from,op)
+                 SELECT e,a,?2,?1,tx,valid_from,op FROM facts WHERE g <> 0",
+                    rusqlite::params![id, crate::Value::Str("excluded".into()).to_bytes()],
+                )
+                .unwrap();
+        }
+    }
+    let after = queries.each_ref().map(|q| run(&store, q, &ctx));
+    let counts = std::array::from_fn::<_, 3, _>(|i| (before[i].1, after[i].1));
+    for ((expected, _), (actual, _)) in before.into_iter().zip(after) {
+        assert_eq!(expected.len(), 64);
+        assert_eq!(actual, expected);
+    }
+    // Allow several registry passes for planning, but never one per row.
+    assert!(
+        counts.iter().all(|(small, large)| *large <= small + 50_000),
+        "{counts:?}"
+    );
+
+    // Restricting the first seed must not consume the next seed's candidates.
+    let seeded = format!(
+        "SELECT * FROM NAMED <{G}> WHERE {{
+            VALUES ?g {{ <http://example.org/hidden0> <{G}> }}
+            GRAPH ?g {{ ?s <http://example.org/p1> ?o }}
+        }}"
+    );
+    assert_eq!(
+        run(&store, &seeded, &ctx).0,
+        run(&store, &queries[0], &ctx).0
+    );
+    let both = seeded.replace("WHERE", "FROM NAMED <http://example.org/hidden0> WHERE");
+    assert_eq!(run(&store, &both, &ctx).0.len(), 128);
 }

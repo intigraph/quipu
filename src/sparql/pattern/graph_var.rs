@@ -7,13 +7,71 @@
 //! `VALUES` and every other pattern bind, or an equal name joins nothing and
 //! the query answers no rows without an error.
 use super::{Result, Store, TemporalContext};
+use std::sync::Arc;
 
+// Bind joins evaluate GRAPH once per row. Keep the registry walk and alias
+// resolution local to one store and read snapshot, before any seed filtering.
+pub(crate) struct Snapshot {
+    dataset: Option<Vec<i64>>,
+    candidates: Option<Arc<Vec<i64>>>,
+    graphs: Option<Arc<Vec<NamedGraph>>>,
+}
+
+pub(in crate::sparql) struct Guard<'a> {
+    store: &'a Store,
+    outer: Option<Snapshot>,
+}
+
+impl<'a> Guard<'a> {
+    pub(in crate::sparql) fn install(store: &'a Store, ctx: &TemporalContext) -> Self {
+        let outer = store.query_graphs.replace(Some(Snapshot {
+            dataset: ctx.named_dataset.clone(),
+            candidates: ctx.graph_candidates.clone(),
+            graphs: None,
+        }));
+        Self { store, outer }
+    }
+}
+
+impl Drop for Guard<'_> {
+    fn drop(&mut self) {
+        self.store.query_graphs.replace(self.outer.take());
+    }
+}
+
+#[derive(Clone)]
 pub(in crate::sparql) struct NamedGraph {
     pub(in crate::sparql) iri: String,
     /// The id bindings carry for this graph's name.
     pub(in crate::sparql) name: i64,
     /// Every id the graph's facts may be stored under.
     pub(in crate::sparql) ids: Vec<i64>,
+}
+
+pub(in crate::sparql) fn shared_candidates(
+    store: &Store,
+    ctx: &TemporalContext,
+) -> Result<Arc<Vec<NamedGraph>>> {
+    // A local FILTER can narrow a single GRAPH. Never read or populate the
+    // query-wide entry for a different scope. Seed restrictions are applied by the caller.
+    let matches = |snapshot: &Snapshot| {
+        snapshot.dataset == ctx.named_dataset && snapshot.candidates == ctx.graph_candidates
+    };
+    if let Some(snapshot) = store.query_graphs.borrow().as_ref().filter(|s| matches(s))
+        && let Some(graphs) = &snapshot.graphs
+    {
+        return Ok(graphs.clone());
+    }
+    let graphs = Arc::new(candidates(store, ctx)?);
+    if let Some(snapshot) = store
+        .query_graphs
+        .borrow_mut()
+        .as_mut()
+        .filter(|s| matches(s))
+    {
+        snapshot.graphs = Some(graphs.clone());
+    }
+    Ok(graphs)
 }
 
 /// The visible named graphs, in registry order. Without attached files each

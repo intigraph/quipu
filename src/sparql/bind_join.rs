@@ -448,7 +448,7 @@ fn subject_bind_vars(
         return Ok(None);
     }
     if graph_vars > 0 {
-        let graphs = super::pattern::graph_var::candidates(store, ctx)?.len();
+        let graphs = super::pattern::graph_var::shared_candidates(store, ctx)?.len();
         let lookups = left_rows.len().saturating_mul(graph_vars * graphs);
         if lookups > max_rows {
             super::profile::choice("subject_bind_graph_limit", lookups, None);

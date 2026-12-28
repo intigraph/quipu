@@ -142,6 +142,7 @@ pub(super) fn with_query<T>(
         let scoped = apply_dataset(store, dataset, &ctx)?;
         let composes = attach_scope::composes(store, &parsed, &scoped.graph, &ctx)?;
         let _composition = store.scope_composition(composes);
+        let _graphs = pattern::graph_var::Guard::install(store, &scoped);
         evaluate(parsed, &scoped, &ctx)
     });
     match result {

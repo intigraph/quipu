@@ -473,6 +473,9 @@ pub struct Store {
     /// present only while a [`read_model::QueryCountSnapshot`] is installed.
     /// See [`Store::read_model_affordable`].
     pub(crate) query_fact_counts: std::cell::RefCell<Option<std::collections::HashMap<i64, usize>>>,
+    /// Visible GRAPH-variable candidates scoped to one query read snapshot.
+    pub(crate) query_graphs:
+        std::cell::RefCell<Option<crate::sparql::pattern::graph_var::Snapshot>>,
     /// Explicit graph-store owners for write refusal and default search.
     pub(crate) graph_stores: Vec<crate::config::GraphStoreConfig>,
     /// Graph ids the attachments contribute, as registered in `main.graphs`

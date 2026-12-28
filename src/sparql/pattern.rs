@@ -21,7 +21,7 @@ use super::{Bindings, GraphScope, TemporalContext};
 mod entry;
 mod graph_join;
 mod graph_pace;
-pub(super) mod graph_var;
+pub(crate) mod graph_var;
 
 pub(crate) use entry::limit_pushdown_safe;
 use entry::ordered_limit_safe;
@@ -385,9 +385,10 @@ fn eval_pattern_seeded_inner(
                 {
                     return Ok((Vec::new(), vec![graph_var]));
                 }
-                let mut candidates = graph_var::candidates(store, ctx)?;
+                let mut candidates = graph_var::shared_candidates(store, ctx)?;
                 if let Some(Value::Ref(bound)) = seed.get(&graph_var) {
-                    candidates.retain(|graph| graph.name == *bound || graph.ids.contains(bound));
+                    std::sync::Arc::make_mut(&mut candidates)
+                        .retain(|graph| graph.name == *bound || graph.ids.contains(bound));
                 }
                 let has_path = super::path_budget::contains_path(inner);
                 super::path_budget::check_graphs(has_path, candidates.len())?;
