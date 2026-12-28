@@ -355,6 +355,13 @@ impl Store {
             graph,
         )?;
 
+        // Check the full batch (including inferences) while a lookup error can
+        // still abort the write. Shared transactions keep their rules pinned
+        // until all graph parts have been checked.
+        if existing_tx.is_none() {
+            self.invalidate_policy_registry_if_governance(&staged_datums)?;
+        }
+
         // Only vouch for the change set when nothing outside it touched the
         // current-fact view. `superseded` counts functional-property closures;
         // `inferred` is true when OWL inference extended the batch.

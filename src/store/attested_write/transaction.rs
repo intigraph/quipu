@@ -140,9 +140,6 @@ impl Store {
                     // A post-commit hook error is indeterminate to the caller;
                     // the receipt lookup recovers the committed write.
                     self.after_commit_hooks(datums.as_ref(), staged, &ts, Some(SOURCE), graph)?;
-                    // A write that defined or amended a policy makes the cached
-                    // registry stale.
-                    self.invalidate_policy_registry_if_governance(datums.as_ref())?;
                     // Outside the savepoint, as for an ordinary accepted write.
                     self.flush_pending_verdicts(&ts, Some(&actor));
                 }

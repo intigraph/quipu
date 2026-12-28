@@ -101,22 +101,21 @@ invalidates the cached policy registry.
 
 ## The write-path gate
 
-Inside the open savepoint, after staging the data and before commit,
-`stage_and_guard_window` (`src/store/ops.rs`) hands the pending post-state to the policy guard
-(`PolicyRegistry::build` + `evaluate_write`, `src/governance/guard.rs`). On a
+Inside the open savepoint, `stage_and_guard_window` (`src/store/ops.rs`) loads
+the policy registry before staging data. It then checks the pending state with
+`PolicyRegistry::evaluate_write` (`src/governance/guard.rs`). On a
 blocking verdict the savepoint rolls back and the write never lands: none of
 its data is committed. The refusal is not invisible, though: a signed verdict,
 a `DecisionRequest` or an audit record may be written separately after the
 savepoint resolves.
 
-The gate takes its policy definitions from the state before the write. A
-policy amendment takes effect on the next transaction. Target types and claim
+A policy amendment takes effect on the next transaction. Target types and claim
 queries still see the staged data, including changes in the same write.
 Rolling back a write discards its policy changes.
 
-The store caches active `boundary:"action"` policies by target type. A write's touched entities are intersected with the
-governed-type set first, so **a write touching no governed type runs zero
-ASKs**. The store refreshes the registry after a policy edit or a commit
+The store caches active `boundary:"action"` policies by target type.
+It checks the types of touched entities against that index first, so
+**a write touching no governed type runs zero ASKs**. The store refreshes the registry after a policy edit or a commit
 by another connection. Effects split into blocking — `deny`,
 `require-approval`, `escalate` block when the claim is unsatisfied; `deny`
 refuses outright, while `require-approval` and `escalate` both route through the

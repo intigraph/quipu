@@ -379,9 +379,7 @@ impl Store {
                 let observation_hooks =
                     crate::write_observation::stage(crate::write_observation::Stage::Hooks);
                 // A nested release can still be rolled back by its caller.
-                if self.conn.is_autocommit() {
-                    self.invalidate_policy_registry_if_governance(datums)?;
-                } else {
+                if !self.conn.is_autocommit() {
                     self.policy_registry = None;
                 }
                 self.after_commit_hooks(datums, staged, timestamp, source, graph)?;

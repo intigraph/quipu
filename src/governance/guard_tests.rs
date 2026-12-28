@@ -546,16 +546,64 @@ mod policy_cache {
                 store.transact(&batch, TS, None, None),
                 Err(Error::PolicyDenied(_))
             ));
-            for _ in 0..2 {
-                assert_eq!(has_any_fact(&store, RULE), remove);
+            let probe = |store: &mut Store| {
+                assert_eq!(has_any_fact(store, RULE), remove);
                 if remove {
-                    denied(&mut store);
+                    denied(store);
                 } else {
-                    store.transact(&[doc(&store)], TS, None, None).unwrap();
+                    store.transact(&[doc(store)], TS, None, None).unwrap();
                 }
-                drop(store);
-                store = open(path);
-            }
+            };
+            probe(&mut store);
+            drop(store);
+            probe(&mut open(path));
+        }
+    }
+
+    #[test]
+    fn removing_a_rule_cannot_exempt_the_write_that_removes_it() {
+        let mut store = Store::open_in_memory_test_ns().unwrap();
+        store.governance_config_mut().enforce_on_write = true;
+        define_policy(&mut store, RULE, DOC_TYPE, REQUIRE_LABEL);
+        let claim = retract_datum(
+            &store,
+            RULE,
+            &format!("{DEFAULT_BASE_NS}claim"),
+            Value::Str(REQUIRE_LABEL.into()),
+        );
+        assert!(matches!(
+            store.transact(&[claim.clone(), doc(&store)], TS, None, None),
+            Err(Error::PolicyDenied(_))
+        ));
+        denied(&mut store);
+        store.transact(&[claim], TS, None, None).unwrap();
+        store.transact(&[doc(&store)], TS, None, None).unwrap();
+    }
+
+    #[test]
+    fn window_edits_refresh_even_if_enforcement_is_temporarily_disabled() {
+        for enabled in [true, false] {
+            let mut store = Store::open_in_memory_test_ns().unwrap();
+            store.governance_config_mut().enforce_on_write = true;
+            define_policy_with_effect(&mut store, RULE, DOC_TYPE, REQUIRE_LABEL, "escalate");
+            let warm = typed(&store, "http://ex/n", NOTE_TYPE);
+            store.transact(&[warm], TS, None, None).unwrap();
+            store.governance_config_mut().enforce_on_write = enabled;
+            let window = assert_datum(
+                &store,
+                RULE,
+                &format!("{DEFAULT_BASE_NS}reversibilityWindowSeconds"),
+                Value::Int(90),
+            );
+            store.transact(&[window], TS, None, None).unwrap();
+            store.governance_config_mut().enforce_on_write = true;
+            let next = typed(&store, "http://ex/n2", NOTE_TYPE);
+            store.transact(&[next], TS, None, None).unwrap();
+            let (_, registry) = store.policy_registry.as_ref().unwrap();
+            assert_eq!(
+                registry.policies_for(DOC_TYPE)[0].reversibility_window,
+                Some(90)
+            );
         }
     }
 
