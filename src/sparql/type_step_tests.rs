@@ -27,6 +27,10 @@ fn store() -> Store {
         let classes = ["ex:Top", "ex:Leaf", "ex:Top, ex:Mid", "ex:Other"][i % 4];
         writeln!(ttl, "ex:n{i} a {classes} .").unwrap();
     }
+    from_turtle(&ttl)
+}
+
+fn from_turtle(ttl: &str) -> Store {
     let mut store = Store::open_in_memory().unwrap();
     ingest_rdf(
         &mut store,
@@ -82,6 +86,36 @@ fn one_by_one(
     rows.iter()
         .flat_map(|row| eval_triple_pattern(store, tp, row, ctx).unwrap())
         .collect()
+}
+
+#[test]
+fn more_subclasses_than_sqlite_variables() {
+    let mut ttl = String::from(
+        "@prefix ex: <http://example.org/> .
+         @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n",
+    );
+    for i in 1..=32_767 {
+        writeln!(ttl, "ex:c{i} rdfs:subClassOf ex:Top .").unwrap();
+    }
+    ttl.push_str("ex:last a ex:c32767 . ex:both a ex:Top, ex:c32767 . ex:other a ex:Other .");
+    let store = from_turtle(&ttl);
+    let rows: Vec<_> = ["last", "other", "both", "last"]
+        .map(|name| {
+            let id = store
+                .lookup(&format!("http://example.org/{name}"))
+                .unwrap()
+                .unwrap();
+            Bindings::from_iter([("s".to_string(), Value::Ref(id))])
+        })
+        .into();
+    let tp = pattern("?s a ex:Top");
+    let ctx = TemporalContext::default();
+    let expected = one_by_one(&store, &tp, &rows, &ctx);
+    assert_eq!(expected.len(), 3);
+    assert_eq!(
+        eval(&store, &tp, &rows, &ctx, None).unwrap().unwrap(),
+        expected
+    );
 }
 
 #[test]

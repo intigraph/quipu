@@ -284,6 +284,11 @@ plain ROOT default graph. Explicit RDFS entailment keeps this expansion
 when the composed default includes ROOT. A named graph or a `FROM` dataset
 that excludes ROOT does not inherit the ROOT hierarchy.
 
+When earlier patterns already bind the subject, the engine checks class
+membership in batches. It splits large subclass lists across statements
+to stay within SQLite’s parameter limit. Each matching input row survives
+once, in input order, even if several subclasses match.
+
 Load these triples into ROOT:
 
 ```turtle

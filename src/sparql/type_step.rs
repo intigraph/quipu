@@ -3,7 +3,7 @@
 //! The pattern order can put a sparse pattern before the type. The type then
 //! tests the subjects of many rows, and one evaluation per row reads the class
 //! hierarchy and prepares its statements every time. Here the hierarchy is read
-//! once for the step, and one statement tests [`BATCH`] rows.
+//! once for the step, and each statement tests up to [`BATCH`] rows.
 //!
 //! The rows and their order are those of one evaluation per row.
 
@@ -24,6 +24,10 @@ use crate::types::Value;
 
 /// Rows whose subjects one statement tests.
 pub(super) const BATCH: usize = 512;
+
+/// One parameter per class, leaving room under SQLite's 32,766 variable
+/// limit for the subject list, predicate and temporal filters.
+const CLASS_BATCH: usize = 4096;
 
 /// Extend `rows` by the type pattern `tp`, or `None` when `tp` is not a type
 /// pattern that expands over subclasses here.
@@ -150,24 +154,29 @@ fn members_among(
     let list: Vec<String> = ids.iter().map(ToString::to_string).collect();
     let mut params: Vec<Box<dyn rusqlite::types::ToSql>> =
         vec![Box::new(format!("[{}]", list.join(","))), Box::new(type_id)];
-    let mut conditions = vec![
-        "e = subject.value".to_string(),
-        "a = ?2".to_string(),
-        sql_ref_in(class_ids, &mut params),
-        "op = 1".to_string(),
-        "g = 0".to_string(),
-    ];
-    push_visibility(ctx, &mut conditions, &mut params);
-    let sql = format!(
-        "SELECT DISTINCT e FROM json_each(?1) AS subject CROSS JOIN facts WHERE {}",
-        conditions.join(" AND ")
-    );
-    let refs: Vec<&dyn rusqlite::types::ToSql> =
-        params.iter().map(std::convert::AsRef::as_ref).collect();
-    let mut stmt = store.prepare_cached(&sql)?;
-    let mut found = stmt.query(refs.as_slice())?;
-    while let Some(row) = found.next()? {
-        members.insert(store.canonical_id(row.get(0)?)?);
+    // Union the matches before replaying input rows in their original order.
+    for classes in class_ids.chunks(CLASS_BATCH) {
+        check_eval_budget(ctx, 0, 0)?;
+        params.truncate(2); // Keep only the subjects and predicate.
+        let mut conditions = vec![
+            "e = subject.value".to_string(),
+            "a = ?2".to_string(),
+            sql_ref_in(classes, &mut params),
+            "op = 1".to_string(),
+            "g = 0".to_string(),
+        ];
+        push_visibility(ctx, &mut conditions, &mut params);
+        let sql = format!(
+            "SELECT DISTINCT e FROM json_each(?1) AS subject CROSS JOIN facts WHERE {}",
+            conditions.join(" AND ")
+        );
+        let refs: Vec<&dyn rusqlite::types::ToSql> =
+            params.iter().map(std::convert::AsRef::as_ref).collect();
+        let mut stmt = store.prepare_cached(&sql)?;
+        let mut found = stmt.query(refs.as_slice())?;
+        while let Some(row) = found.next()? {
+            members.insert(store.canonical_id(row.get(0)?)?);
+        }
     }
     Ok(members)
 }
