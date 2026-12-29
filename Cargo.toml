@@ -41,6 +41,10 @@ exclude = [
     "packaging/",
 ]
 
+[[bin]]
+name = "quipu-search-metrics"
+path = "src/bin/search_metrics.rs"
+
 [lib]
 name = "quipu"
 path = "src/lib.rs"
