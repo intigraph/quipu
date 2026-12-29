@@ -15,12 +15,13 @@ Start with an opt-in, read-only extension to `POST /search` and `quipu_search`. 
 unchanged. Ship one strict mode on SQLite and ROOT first. The release question is whether an agent can answer more
 tasks with verifiable evidence within the same token, tool-call and latency budgets.
 
-> **Implementation status (rechecked on current main).** Request validation is
-> built. Execution is not. `src/neighborhood.rs` parses and checks the request
-> described below, then `Plan::execute` refuses with `scoped ranking
-> unavailable`. No global ranking or lexical fallback runs in its place. A
-> request that passes every check still returns no rows. Treat the worked
-> example and the response fields as the target contract.
+> **Implementation status.** Strict neighborhood execution is implemented and
+> remains experimental, opt-in and disabled by default. It applies the bounded
+> ontology-aware walk, ranks keyword and semantic candidates only inside the
+> eligible neighborhood, retains replayable evidence, and withholds incomplete
+> or unverifiable context. See the
+> [strict neighborhood reference](../book/src/reference/neighborhood-search.md)
+> for the supported request and response contract.
 >
 > Before the validator accepts a request, all of these must hold:
 >
