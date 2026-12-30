@@ -180,14 +180,20 @@ fn searches_that_cannot_share_a_scan_are_not_counted() {
     let (_dir, store, graphs) = many_graphs();
     let shares = [[0, 1], [0, GRAPHS]];
     let hybrid = |alpha: f64| json!({"mode":"hybrid","alpha":alpha,"embedding":[1.0, 0.0]});
-    for extra in [json!({}), json!({"group_ids":[]}), hybrid(0.5)] {
+    for extra in [
+        json!({}),
+        json!({"group_ids":[]}),
+        json!({"fields":["title"]}),
+        hybrid(0.5),
+    ] {
         assert_eq!(counted(&store, &graphs, &extra), shares, "{extra}");
     }
     for extra in [
         json!({"valid_at":AT}),
         json!({"entity_type":"urn:type"}),
         json!({"group_ids":["group"]}),
-        json!({"fields":["title"]}),
+        json!({"fields":["title"],"valid_at":AT}),
+        json!({"fields":["title"],"entity_type":"urn:type"}),
         hybrid(1.0),
     ] {
         assert_eq!(counted(&store, &graphs, &extra), [[0; 2]; 2], "{extra}");

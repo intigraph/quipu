@@ -27,6 +27,8 @@ pub(super) type Hits<T = ()> = BTreeMap<i64, Vec<Winner<T>>>;
 #[derive(PartialEq)]
 pub(super) struct Key {
     pub canonical: bool,
+    // The assertions that selected fields admit, or None for every field.
+    pub predicates: Option<Vec<&'static str>>,
     pub expr: String,
     pub limit: usize,
     pub max: usize,
@@ -191,6 +193,7 @@ mod tests {
         let batch = Batch::new(&[0, 1]);
         let key = || Key {
             canonical: true,
+            predicates: None,
             expr: "needle".into(),
             limit: 1,
             max: 0,
