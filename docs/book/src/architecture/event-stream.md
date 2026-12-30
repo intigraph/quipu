@@ -71,3 +71,34 @@ fixed in the server, not configuration. See the
 Streaming is a source capability. Enabling a consumer, replaying production
 history, changing subscriptions or claiming scheduled acceptance requires its
 separate operational decision and measurements.
+
+## Recover from conflicting event cursors
+
+Suppose a ROOT consumer applied an `entity.lapsed` event and saved its SSE
+ID, `42`, in the same transaction. Its reconnect URL still contains an older
+offset, `41`, and the client sends the saved ID in a header.
+
+```http
+GET /events/stream?types=entity.lapsed&since=41 HTTP/1.1
+Host: localhost
+Last-Event-ID: 42
+```
+
+Quipu returns HTTP 400 with the plain-text body
+`since and Last-Event-ID disagree` before opening the stream. Remove the
+stale `since` parameter and retry with the same filter and only the saved ID.
+
+```http
+GET /events/stream?types=entity.lapsed HTTP/1.1
+Host: localhost
+Last-Event-ID: 42
+```
+
+Replay starts after offset 42. If offsets 43 through 98 belong to other
+event types, the next matching frame can carry `id: 99`. The filter leaves
+gaps in the log offsets, so use the ID from the frame instead of adding one.
+
+Receiving a frame or reconnecting leaves the server's durable consumer
+acknowledgement (ACK) unchanged. After applying event 99 and saving its ID
+atomically, consumers that track a durable ACK on the server can record 99
+separately with [`POST /events/commit`](../reference/rest-api.md#post-eventscommit).
