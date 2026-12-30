@@ -497,3 +497,91 @@ async fn mixed_subscribers_cost_one_store_read_per_commit() {
         }
     }
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_lagging_filtered_cursor_catches_up_without_replaying_its_live_peer() {
+    use super::super::Cursor;
+    use futures::FutureExt;
+    use std::sync::atomic::Ordering;
+
+    async fn next(cursor: &mut Cursor) -> i64 {
+        let frame = cursor.next_frame().await.unwrap();
+        assert_eq!(frame.event, "quipu.changes", "{}", frame.data);
+        frame.id.unwrap()
+    }
+
+    let shared = shared();
+    let hub = Hub::of(&shared);
+    settled(&shared, &hub).await;
+    let start = shared.read().latest_tx_id().unwrap();
+    let open = || {
+        let params = serde_json::from_value(serde_json::json!({
+            "since": start, "graph": BOARD
+        }))
+        .unwrap();
+        Cursor::open(shared.clone(), start, params, true, None)
+    };
+    let committed = || {
+        let store = shared.read();
+        let graph = store.lookup(BOARD).unwrap().unwrap();
+        store
+            .changes_after(start, 10, Capture::OldAndNewValues, Some(graph))
+            .unwrap()
+            .records
+            .iter()
+            .map(|record| record["tx"].as_i64().unwrap())
+            .collect::<Vec<_>>()
+    };
+    let catchups = || hub.catchup_reads.load(Ordering::Relaxed);
+    let (mut live, mut slow) = (open(), open());
+
+    // The first store page attaches each cursor to the shared reader.
+    write(&shared, BOARD, "urn:item:first");
+    settled(&shared, &hub).await;
+    let mut live_ids = vec![next(&mut live).await];
+    let mut slow_ids = vec![next(&mut slow).await];
+    let before = catchups();
+    for (graph, entity) in [
+        (BOARD, "urn:item:evicted"),
+        (OTHER, "urn:x:skip"),
+        (BOARD, "urn:item:retained"),
+    ] {
+        write(&shared, graph, entity);
+        settled(&shared, &hub).await;
+        if graph == BOARD {
+            live_ids.push(next(&mut live).await);
+        }
+        assert!(live.next_frame().now_or_never().is_none());
+    }
+
+    // Evict through the missed match without filling the entire byte budget.
+    {
+        let mut ring = hub.ring.lock().unwrap();
+        while ring.floor < live_ids[1] {
+            let old = ring.entries.pop_front().unwrap();
+            ring.bytes -= old.bytes;
+            ring.floor = old.tx;
+        }
+        assert!(slow.offset() < ring.floor && ring.floor < live.offset());
+    }
+    assert_eq!(catchups(), before);
+    slow_ids.push(next(&mut slow).await);
+    assert_eq!(catchups(), before + 1);
+    slow_ids.push(next(&mut slow).await);
+
+    for count in [3, 4] {
+        if count == 4 {
+            write(&shared, BOARD, "urn:item:after");
+            settled(&shared, &hub).await;
+            live_ids.push(next(&mut live).await);
+            slow_ids.push(next(&mut slow).await);
+        }
+        let expected = committed();
+        assert_eq!(expected.len(), count);
+        assert_eq!(live_ids, expected);
+        assert_eq!(slow_ids, expected);
+        assert!(live.next_frame().now_or_never().is_none());
+        assert!(slow.next_frame().now_or_never().is_none());
+        assert_eq!(catchups(), before + 1);
+    }
+}
