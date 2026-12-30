@@ -147,7 +147,7 @@ impl Sse {
 
 async fn assert_refused(addr: std::net::SocketAddr, query: &str, id: &str, reason: &str) {
     let (head, mut response) = Sse::request(addr, query, Some(id)).await;
-    assert!(head.starts_with("HTTP/1.0 400"), "{head}");
+    assert!(head.starts_with("HTTP/1.0 400 "), "{head}");
     tokio::time::timeout(
         Duration::from_secs(2),
         response.socket.read_to_string(&mut response.buffer),
@@ -181,6 +181,40 @@ async fn overflowing_last_event_id_is_refused_before_replay() {
             assert_eq!(resumed.ids(usize::MAX).await, log[1..]);
         }
     }
+}
+
+async fn retry_with_matching_markers(graph: Option<&str>) {
+    let (shared, addr) = serve().await;
+    for i in 0..5 {
+        write(&shared, None, &format!("urn:root:{i}"));
+        if i < 3 {
+            write(&shared, Some(BOARD), &format!("urn:board:{i}"));
+        }
+    }
+    let log = offsets(&shared, graph);
+    assert!(log.len() >= 3, "fixture: {log:?}");
+    let scope = graph.map_or(String::new(), |g| format!("&graph={g}"));
+    let query = format!("since={}{scope}", log[0]);
+    assert_refused(
+        addr,
+        &query,
+        &log[1].to_string(),
+        "since and Last-Event-ID disagree",
+    )
+    .await;
+
+    let mut resumed = Sse::open(addr, &query, Some(&log[0].to_string())).await;
+    assert_eq!(resumed.ids(log.len()).await, log[1..]);
+}
+
+#[tokio::test]
+async fn root_stream_rejects_conflicting_markers_then_resumes() {
+    retry_with_matching_markers(None).await;
+}
+
+#[tokio::test]
+async fn named_stream_rejects_conflicting_markers_then_resumes() {
+    retry_with_matching_markers(Some(BOARD)).await;
 }
 
 /// Read from `since` (by query or by `Last-Event-ID`), drop the connection
