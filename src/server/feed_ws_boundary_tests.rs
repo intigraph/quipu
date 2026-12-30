@@ -39,8 +39,7 @@ async fn stale_subscription_gets_the_pull_refusal_and_restarts_from_its_coordina
     let params = serde_json::from_value(json!({"since": old, "graph": BOARD})).unwrap();
     let pull = crate::feed::changes_get(State(shared.clone()), HeaderMap::new(), Query(params))
         .await
-        .err()
-        .expect("a pull across the boundary is refused")
+        .expect_err("a pull across the boundary is refused")
         .into_response();
     assert_eq!(pull.status(), StatusCode::CONFLICT);
     let pull = axum::body::to_bytes(pull.into_body(), 4096).await.unwrap();
