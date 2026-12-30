@@ -405,8 +405,8 @@ form apply that minimum while scoring. A bounded single-precision check skips
 rows that provably cannot reach it, and only the remaining rows are scored
 exactly, sorted, checked against moved graphs and cut to the limit. No text row
 is read. The ids, scores and order equal those of a full search filtered
-afterwards, so the time no longer grows with `top_k`. A batch is split across
-the same threads as a single search. Other backends run their normal search and
+afterwards. The time follows how many rows reach the minimum, not `top_k`. A
+batch is split across the same threads as a single search. Other backends run their normal search and
 filter its result.
 
 On a synthetic store of 500,000 vectors with 384 dimensions, with a threshold
