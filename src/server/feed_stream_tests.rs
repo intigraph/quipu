@@ -146,7 +146,7 @@ async fn idle_stream_wakes_on_real_commit_and_cancellation_releases_slot() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn cancelling_one_named_stream_releases_only_its_slot() {
-    let mut store = Store::open_in_memory().unwrap();
+    let store = Store::open_in_memory().unwrap();
     store.graph_create("urn:test:left").unwrap();
     let right = store.graph_create("urn:test:right").unwrap();
     let shared = Arc::new(super::super::handle::StoreHandle::writer_only(store));
