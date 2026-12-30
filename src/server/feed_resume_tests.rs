@@ -74,6 +74,16 @@ struct Sse {
 
 impl Sse {
     async fn open(addr: std::net::SocketAddr, query: &str, last_id: Option<i64>) -> Self {
+        let (head, sse) = Self::request(addr, query, last_id).await;
+        assert!(head.starts_with("HTTP/1.0 200"), "{head}");
+        sse
+    }
+
+    async fn request(
+        addr: std::net::SocketAddr,
+        query: &str,
+        last_id: Option<i64>,
+    ) -> (String, Self) {
         let mut socket = TcpStream::connect(addr).await.unwrap();
         let resume = last_id.map_or(String::new(), |id| format!("Last-Event-ID: {id}\r\n"));
         let request = format!("GET /events/stream?{query} HTTP/1.0\r\nHost: test\r\n{resume}\r\n");
@@ -83,8 +93,7 @@ impl Sse {
             buffer: String::new(),
         };
         let head = sse.block().await.expect("response head");
-        assert!(head.starts_with("HTTP/1.0 200"), "{head}");
-        sse
+        (head, sse)
     }
 
     /// The next `\n\n`-terminated block, or `None` at end or after 300 ms.
@@ -134,6 +143,44 @@ impl Sse {
         }
         ids
     }
+}
+
+async fn retry_with_matching_markers(graph: Option<&str>) {
+    let (shared, addr) = serve().await;
+    for i in 0..5 {
+        write(&shared, None, &format!("urn:root:{i}"));
+        if i < 3 {
+            write(&shared, Some(BOARD), &format!("urn:board:{i}"));
+        }
+    }
+    let log = offsets(&shared, graph);
+    assert!(log.len() >= 3, "fixture: {log:?}");
+    let scope = graph.map_or(String::new(), |g| format!("&graph={g}"));
+    let query = format!("since={}{scope}", log[0]);
+    let (head, mut rejected) = Sse::request(addr, &query, Some(log[1])).await;
+    assert!(head.starts_with("HTTP/1.0 400 "), "{head}");
+    // Include bytes already read with the headers and require EOF before retrying.
+    tokio::time::timeout(
+        Duration::from_secs(2),
+        rejected.socket.read_to_string(&mut rejected.buffer),
+    )
+    .await
+    .expect("the rejected request must close")
+    .unwrap();
+    assert_eq!(rejected.buffer, "since and Last-Event-ID disagree");
+
+    let mut resumed = Sse::open(addr, &query, Some(log[0])).await;
+    assert_eq!(resumed.ids(log.len()).await, log[1..]);
+}
+
+#[tokio::test]
+async fn root_stream_rejects_conflicting_markers_then_resumes() {
+    retry_with_matching_markers(None).await;
+}
+
+#[tokio::test]
+async fn named_stream_rejects_conflicting_markers_then_resumes() {
+    retry_with_matching_markers(Some(BOARD)).await;
 }
 
 /// Read from `since` (by query or by `Last-Event-ID`), drop the connection
