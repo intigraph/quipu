@@ -209,6 +209,52 @@ fn a_cut_pinned_before_a_retract_carries_the_fact_and_the_tail_closes_it() {
     assert_equal(&source, &replica, "after the tail");
 }
 
+#[test]
+fn a_cut_between_retraction_and_reassertion_restores_the_value_only_in_the_tail() {
+    let mut source = Store::open_in_memory().unwrap();
+    let g = source.graph_create(G).unwrap();
+    let host = source.intern("http://example.org/host").unwrap();
+    let peer = source.intern("http://example.org/peer").unwrap();
+    let cores = source.intern("http://example.org/cpuCores").unwrap();
+    let fact = |entity, ts, op| datum(entity, cores, Value::Int(4), ts, op);
+    source
+        .transact_to_graph(
+            &[fact(host, TS1, Op::Assert), fact(peer, TS1, Op::Assert)],
+            TS1,
+            None,
+            None,
+            g,
+        )
+        .unwrap();
+    let pinned = source
+        .transact_to_graph(&[fact(host, TS2, Op::Retract)], TS2, None, None, g)
+        .unwrap();
+    let at_cut = live_digest(&source);
+    assert_eq!(at_cut.len(), 1);
+    assert!(at_cut.iter().any(|f| f.contains("http://example.org/peer")));
+
+    source
+        .transact_to_graph(&[fact(host, TS3, Op::Assert)], TS3, None, None, g)
+        .unwrap();
+    let spool = tempfile::tempdir().unwrap();
+    let cut = cut(
+        &source,
+        &request(&source, Some(pinned)),
+        spool.path(),
+        &Limits::default(),
+    )
+    .unwrap();
+    assert_eq!(cut.manifest.watermark_tx, pinned);
+    let replica = bootstrap(&cut);
+    assert_eq!(live_digest(&replica), at_cut, "only the peer is live at T");
+
+    let replica = replay_onto(&source, cut.manifest.watermark_tx, replica);
+    let restored = live_digest(&replica);
+    assert_eq!(restored.len(), 2);
+    assert!(at_cut.is_subset(&restored), "the peer must stay unchanged");
+    assert_equal(&source, &replica, "after reassertion");
+}
+
 fn file_store(dir: &Path) -> (Store, String) {
     let path = dir.join("source.db").to_str().unwrap().to_string();
     (Store::open(&path).unwrap(), path)

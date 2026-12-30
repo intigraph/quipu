@@ -58,6 +58,28 @@ fn a_pruned_unrelated_event_is_a_legal_filter_gap() {
 }
 
 #[test]
+fn mixed_filters_report_loss_regardless_of_order_or_duplicates() {
+    let store = Store::open_in_memory().unwrap();
+    let since = 0;
+    append(&store, LAPSE, OLD);
+    let retained = ["entity.added", "entity.updated"];
+    let offsets = retained.map(|kind| append(&store, kind, "2026-12-01T00:00:00Z"));
+    assert_eq!(store.prune_events(CUTOFF).unwrap(), 1);
+
+    let disjoint = retained.map(String::from);
+    let kept = store
+        .events_after(since, 10, Some(&disjoint), None)
+        .unwrap();
+    assert_eq!(kept.iter().map(|r| r.offset).collect::<Vec<_>>(), offsets);
+
+    let mut mixed = [LAPSE, LAPSE, retained[0], retained[1]].map(String::from);
+    assert!(lost(&store, since, Some(&mixed)));
+    mixed.reverse();
+    assert!(lost(&store, since, Some(&mixed)));
+    assert!(!lost(&store, since, Some(&disjoint)));
+}
+
+#[test]
 fn no_prune_reports_no_loss() {
     let store = Store::open_in_memory().unwrap();
     for _ in 0..3 {
