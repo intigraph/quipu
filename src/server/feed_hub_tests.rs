@@ -426,6 +426,128 @@ async fn a_predicate_filter_keeps_only_its_records_and_a_subject_filter_only_its
     ));
 }
 
+/// End the title [`write`] gave `entity`, in its own transaction.
+fn retract_title(shared: &SharedStore, graph: &str, entity: &str) -> i64 {
+    let mut store = shared.lock();
+    let datum = Datum {
+        entity: store.lookup(entity).unwrap().unwrap(),
+        attribute: store.lookup("urn:p:title").unwrap().unwrap(),
+        value: Value::Str(format!("title of {entity}")),
+        valid_from: T.into(),
+        valid_to: None,
+        op: Op::Retract,
+    };
+    let g = store.registered_graph_id(graph).unwrap().unwrap();
+    store.transact_to_graph(&[datum], T, None, None, g).unwrap()
+}
+
+/// Every title change of `subject` a new subscriber at `cursor` is served from
+/// the ring, as `(next_tx, op, graph)`. Each page, and the empty one that ends
+/// the walk, must equal the committed store's page at the same cursor.
+fn title_changes(
+    shared: &SharedStore,
+    hub: &Hub,
+    graph: Option<&str>,
+    subject: &str,
+    mut cursor: i64,
+) -> Vec<(i64, String, String)> {
+    let filter = super::RecordFilter {
+        graph,
+        predicates: Some(["urn:p:title"].into()),
+        subjects: Some([subject].into()),
+        member: None,
+    };
+    let store = shared.read();
+    let id = |iri: &str| store.lookup(iri).unwrap().unwrap();
+    let scope = quipu::store::changes::TermScope {
+        attributes: Some(vec![id("urn:p:title")]),
+        entities: Some(vec![id(subject)]),
+    };
+    let mut scanned = 0;
+    let mut changes = Vec::new();
+    loop {
+        let want = store
+            .changes_after_scoped(cursor, 1, Capture::OldAndNewValues, graph.map(id), &scope)
+            .unwrap()
+            .to_json();
+        match hub.serve_filtered(cursor, &filter, &mut scanned) {
+            Serve::Page(page) => {
+                assert_eq!(stable(&page), stable(&want), "{graph:?} at {cursor}");
+                cursor = page["next_tx"].as_i64().unwrap();
+                for record in page["records"].as_array().unwrap() {
+                    let field = |key: &str| record[key].as_str().unwrap().to_string();
+                    changes.push((cursor, field("op"), field("graph")));
+                }
+            }
+            Serve::Wait => {
+                assert_eq!(want["records"], serde_json::json!([]), "{graph:?}");
+                assert_eq!(want["next_tx"], cursor, "{graph:?}");
+                return changes;
+            }
+            Serve::CatchUp => panic!("a cursor inside the ring must not catch up"),
+            Serve::Refused(body) => panic!("unexpected boundary: {body}"),
+        }
+    }
+}
+
+/// A fact asserted, retracted and asserted again keeps all three changes in
+/// the ring, each in its own graph, and a subscriber resuming past the retract
+/// sees neither the ended assert again nor the new one twice.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn filtered_ring_pages_match_the_store_across_a_retract_and_reassert() {
+    const ITEM: &str = "urn:item:cycle";
+    let shared = shared();
+    let hub = Hub::of(&shared);
+    settled(&shared, &hub).await;
+    let latest = || shared.read().latest_tx_id().unwrap();
+    let changes = |graph, cursor| title_changes(&shared, &hub, graph, ITEM, cursor);
+    let change = |tx: i64, op: &str, graph: &str| (tx, op.to_string(), graph.to_string());
+    let start = latest();
+
+    write(&shared, BOARD, ITEM);
+    let asserted = latest();
+    // The same fact in a second graph outlives BOARD's retract.
+    write(&shared, OTHER, ITEM);
+    let other_asserted = latest();
+    let retracted = retract_title(&shared, BOARD, ITEM);
+    // Another subject's title moves the head past the retract.
+    write(&shared, BOARD, "urn:item:bystander");
+    settled(&shared, &hub).await;
+    assert!(latest() > retracted);
+    for graph in [Some(BOARD), Some(OTHER), None] {
+        assert_eq!(changes(graph, retracted), [], "{graph:?}: resurrected");
+    }
+
+    // The reassert shares its transaction with a status the filter drops.
+    write_two(&shared, BOARD, ITEM, "open");
+    let reasserted = latest();
+    let other_retracted = retract_title(&shared, OTHER, ITEM);
+    settled(&shared, &hub).await;
+
+    let board = [
+        change(asserted, "assert", BOARD),
+        change(retracted, "retract", BOARD),
+        change(reasserted, "assert", BOARD),
+    ];
+    let other = [
+        change(other_asserted, "assert", OTHER),
+        change(other_retracted, "retract", OTHER),
+    ];
+    let mut both = [&board[..], &other[..]].concat();
+    both.sort();
+    for (graph, all) in [
+        (Some(BOARD), &board[..]),
+        (Some(OTHER), &other[..]),
+        (None, &both[..]),
+    ] {
+        // Resuming at any commit serves exactly the later changes, once.
+        for cursor in start..=other_retracted {
+            let later: Vec<_> = all.iter().filter(|c| c.0 > cursor).cloned().collect();
+            assert_eq!(changes(graph, cursor), later, "{graph:?} from {cursor}");
+        }
+    }
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn mixed_subscribers_cost_one_store_read_per_commit() {
     use super::RecordFilter;
