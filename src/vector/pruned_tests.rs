@@ -19,8 +19,8 @@ fn values(seed: &mut u64, dims: usize, scale: f32) -> Vec<f32> {
 
 /// A query whose k-th exact score is exactly `worst`.
 fn full_query(values: &[f32], worst: f64) -> Query<'_> {
-    let mut query = Query::new(values, 1);
-    query.top.offer(worst, 0, 1);
+    let mut query = Query::new(values, 1, None);
+    query.offer(worst, 0, 1);
     query
 }
 
@@ -66,9 +66,9 @@ fn dissimilar_rows_are_rejected_and_degenerate_rows_are_scored() {
     let pair = [1.0f32, 1.0, 0.0, 0.0];
     let overflowing = [f32::MAX, f32::MAX, 0.0, 0.0];
     assert!(full_query(&pair, 0.9).may_rank(&overflowing, 5e38));
-    assert!(Query::new(&query, 3).may_rank(&opposite, norm));
+    assert!(Query::new(&query, 3, None).may_rank(&opposite, norm));
     // A zero limit keeps nothing, so nothing is scored.
-    assert!(!Query::new(&query, 0).may_rank(&query, norm));
+    assert!(!Query::new(&query, 0, None).may_rank(&query, norm));
 }
 
 #[test]

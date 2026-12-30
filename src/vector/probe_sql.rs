@@ -15,6 +15,12 @@ pub(crate) const AS_OF_TEXT_SQL: &str = "SELECT text, valid_from, valid_to FROM 
      WHERE entity_id = ?1 AND valid_from <= ?2 AND (valid_to IS NULL OR valid_to > ?2) \
      ORDER BY valid_from DESC LIMIT 1";
 
+#[cfg(test)]
+thread_local! {
+    /// Text rows read for search results on this thread (cost regression tests).
+    pub(crate) static TEXT_ROWS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 impl Store {
     /// Text and validity for scored survivors, in the order given (same
     /// validity filter as the scan, so the row scored is the row read back).
@@ -33,6 +39,8 @@ impl Store {
         let mut text_stmt = self.conn.prepare(text_sql)?;
         let mut matches = Vec::with_capacity(scored.len());
         for (entity_id, score) in scored {
+            #[cfg(test)]
+            TEXT_ROWS.with(|c| c.set(c.get() + 1));
             let row = if let Some(vt) = valid_at {
                 text_stmt.query_row(params![entity_id, vt], |r| {
                     Ok((

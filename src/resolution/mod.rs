@@ -35,7 +35,6 @@ use serde::{Deserialize, Serialize};
 use crate::error::Result;
 use crate::namespace;
 use crate::store::Store;
-use crate::vector::VectorMatch;
 
 mod adjudication;
 pub(crate) mod cache;
@@ -58,6 +57,8 @@ mod reused_scope_tests;
 #[path = "reused_tests.rs"]
 mod reused_tests;
 mod selection;
+#[cfg(test)]
+mod threshold_tests;
 pub(crate) use index::LabelIndex;
 #[cfg(test)]
 pub(crate) use index::LabelProfile;
@@ -179,13 +180,13 @@ pub(crate) fn resolve_probe(
     if let Some(embedding) = store.embed_query(&text)? {
         crate::time::check_request_deadline()?;
         record(Event::Vector);
-        let matches =
-            store
-                .vector_store()
-                .vector_search_where(&embedding, top_k * 3, None, &mut |id| {
-                    Ok(!frozen.holds_only(store, id, None)?)
-                })?;
-        candidates = embedding_candidates(store, &matches, threshold)?;
+        let scores = store.vector_store().vector_scores_at_least(
+            &embedding,
+            top_k * 3,
+            threshold,
+            Some(&mut |id| Ok(!frozen.holds_only(store, id, None)?)),
+        )?;
+        candidates = embedding_candidates(store, &scores)?;
     }
     record(Event::Candidates);
     candidates.extend(index.candidates_where(name, threshold, |entry| {
@@ -200,18 +201,15 @@ pub(crate) fn resolve_probe(
     })
 }
 
-fn embedding_candidates(
-    store: &Store,
-    matches: &[VectorMatch],
-    threshold: f64,
-) -> Result<Vec<selection::Candidate>> {
+/// Candidates from `(entity_id, score)` pairs that already reach the threshold.
+fn embedding_candidates(store: &Store, scores: &[(i64, f64)]) -> Result<Vec<selection::Candidate>> {
     let mut candidates = Vec::new();
-    for m in matches.iter().filter(|m| m.score >= threshold) {
-        let iri = store.resolve(store.canonical_id(m.entity_id)?)?;
+    for &(entity_id, score) in scores {
+        let iri = store.resolve(store.canonical_id(entity_id)?)?;
         candidates.push(selection::Candidate::Known(EntityCandidate {
             iri,
-            score: m.score,
-            matched_on: format!("embedding:{:.2}", m.score),
+            score,
+            matched_on: format!("embedding:{score:.2}"),
         }));
     }
     Ok(candidates)
@@ -240,14 +238,15 @@ fn resolve_one(
     let embedding = store.embed_query(&text)?;
     crate::time::check_request_deadline()?;
     let matches = match embedding {
-        // Oversample to allow room after threshold filtering.
+        // Oversample: several matches can share one IRI or be excluded.
         Some(embedding) => {
             record(Event::Vector);
-            Some(
-                store
-                    .vector_store()
-                    .vector_search(&embedding, top_k * 3, None)?,
-            )
+            Some(store.vector_store().vector_scores_at_least(
+                &embedding,
+                top_k * 3,
+                threshold,
+                None,
+            )?)
         }
         None => None,
     };
@@ -262,19 +261,23 @@ fn resolve_one(
     )
 }
 
+/// `(entity_id, score)` of the entities one vector search found, best first.
+pub(crate) type VectorScores = Vec<(i64, f64)>;
+
 /// Phase 1 for a whole batch: embed every text, then ONE vector search call.
 ///
 /// Result `i` is what [`resolve_one`] would have searched for `texts[i]`:
 /// `None` where no embedding provider answers, else the same oversampled
-/// top-`top_k * 3` matches (aegis-nmuwsi).
+/// top-`top_k * 3` scores at or above `threshold`.
 ///
 /// # Errors
 /// Propagates embedding and store failures, and the request deadline.
 pub(crate) fn batch_vector_matches(
     store: &Store,
     texts: &[String],
+    threshold: f64,
     top_k: usize,
-) -> Result<Vec<Option<Vec<VectorMatch>>>> {
+) -> Result<Vec<Option<VectorScores>>> {
     let mut embeddings = Vec::with_capacity(texts.len());
     for text in texts {
         crate::time::check_request_deadline()?;
@@ -284,7 +287,7 @@ pub(crate) fn batch_vector_matches(
     let queries: Vec<&[f32]> = embeddings.iter().flatten().map(Vec::as_slice).collect();
     let mut searched = store
         .vector_store()
-        .vector_search_batch(&queries, top_k * 3, None)?
+        .vector_scores_at_least_batch(&queries, top_k * 3, threshold)?
         .into_iter();
     crate::time::check_request_deadline()?;
     Ok(embeddings
@@ -293,7 +296,8 @@ pub(crate) fn batch_vector_matches(
         .collect())
 }
 
-/// Everything after the vector search, given its matches (`None` = no provider).
+/// Everything after the vector search, given the scores it found at or above
+/// `threshold` (`None` = no provider).
 pub(crate) fn resolve_with_matches(
     store: &Store,
     index: &LabelIndex,
@@ -301,11 +305,10 @@ pub(crate) fn resolve_with_matches(
     threshold: f64,
     top_k: usize,
     excluded: &[String],
-    vector_matches: Option<&[VectorMatch]>,
+    vector_matches: Option<&[(i64, f64)]>,
 ) -> Result<ResolutionResult> {
     record(Event::Rank);
-    let mut candidates =
-        embedding_candidates(store, vector_matches.unwrap_or_default(), threshold)?;
+    let mut candidates = embedding_candidates(store, vector_matches.unwrap_or_default())?;
 
     // Phase 2: Canonical name matching (Jaro-Winkler), over the whole
     // composition rather than the local store alone.

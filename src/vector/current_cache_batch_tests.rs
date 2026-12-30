@@ -87,10 +87,10 @@ fn batch_uses_the_copy_and_reuses_it_unchanged() {
     let owned = queries();
     let refs: Vec<&[f32]> = owned.iter().map(Vec::as_slice).collect();
     BUILDS.with(|c| c.set(0));
-    assert!(store.cached_current_tops(&refs, 5).unwrap().is_some());
+    assert!(store.cached_current_tops(&refs, 5, None).unwrap().is_some());
     assert_eq!(BUILDS.with(std::cell::Cell::get), 1);
     BUILDS.with(|c| c.set(0));
-    let again = store.cached_current_tops(&refs, 5).unwrap().unwrap();
+    let again = store.cached_current_tops(&refs, 5, None).unwrap().unwrap();
     assert_eq!(
         BUILDS.with(std::cell::Cell::get),
         0,
@@ -104,7 +104,12 @@ fn disabled_copy_or_empty_batch_scans_nothing_from_memory() {
     let (mut store, _) = store(10);
     store.search_config_mut().shared_vector_copy = false;
     let query = vector(1, DIM);
-    assert!(store.cached_current_tops(&[&query], 3).unwrap().is_none());
+    assert!(
+        store
+            .cached_current_tops(&[&query], 3, None)
+            .unwrap()
+            .is_none()
+    );
     store.search_config_mut().shared_vector_copy = true;
     assert!(store.vector_search_batch(&[], 3, None).unwrap().is_empty());
 }

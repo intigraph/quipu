@@ -129,7 +129,7 @@ fn scan_phase_split() {
         });
         let slot = keeper.vector_cache_slot().unwrap();
         let score = concurrent(&path, readers, 9, false, |_| {
-            black_box(slot.read().as_ref().unwrap().score(&query).unwrap());
+            black_box(slot.read().as_ref().unwrap().score(&query, None).unwrap());
         });
         println!(
             "copy readers={readers} identities={check:.0} identities_cold={cold:.0} score={score:.0}"

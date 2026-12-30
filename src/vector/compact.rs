@@ -100,6 +100,15 @@ const DROP_SQL: &str = "DROP TRIGGER IF EXISTS vectors_current_ai; \
 /// Current-only scan over the mirror. Same columns as the legacy scan.
 pub(super) const SCAN_SQL: &str = "SELECT entity_id, embedding FROM vectors_current";
 
+/// The scan over every current row: the mirror's, or the authoritative table's.
+pub(super) fn current_sql(compact: bool) -> &'static str {
+    if compact {
+        SCAN_SQL
+    } else {
+        "SELECT entity_id, embedding FROM vectors WHERE valid_to IS NULL"
+    }
+}
+
 /// Ranking order for the compact scan: score descending, ties by `entity_id`.
 pub(super) fn rank(scored: &mut [(i64, f64)]) {
     scored.sort_by(|a, b| {

@@ -116,7 +116,8 @@ vector-scan command:
         neighborhood) cargo test --release --no-default-features --features owl --lib neighborhood_vector_profile -- --ignored --nocapture ;;
         graphs) cargo test --release --no-default-features --lib five_graph_vector_probe -- --ignored --nocapture ;;
         split) cargo test --release --no-default-features --lib scan_phase_split -- --ignored --nocapture ;;
-        *) echo 'Use: just vector-scan benchmark|shared|cold|neighborhood|graphs|split' >&2; exit 2 ;;
+        resolution) cargo test --release --no-default-features --lib resolution_vector_phase -- --ignored --nocapture --test-threads=1 ;;
+        *) echo 'Use: just vector-scan benchmark|shared|cold|neighborhood|graphs|split|resolution' >&2; exit 2 ;;
     esac
 
 # Offline replay controls: restart, deduplication, corruption and private files.

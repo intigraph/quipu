@@ -375,7 +375,16 @@ impl Store {
     /// Every current vector's `(entity_id, score)` in `SQL` scan order, from
     /// the shared copy. `None` means the caller scans `SQLite`.
     pub(super) fn cached_current_scores(&self, query: &[f32]) -> Result<Option<Vec<(i64, f64)>>> {
-        self.with_current_copy(|snapshot| snapshot.score(query))
+        self.with_current_copy(|snapshot| snapshot.score(query, None))
+    }
+
+    /// [`Self::cached_current_scores`] without the rows below `min_score`.
+    pub(super) fn cached_scores_at_least(
+        &self,
+        query: &[f32],
+        min_score: f64,
+    ) -> Result<Option<Vec<(i64, f64)>>> {
+        self.with_current_copy(|snapshot| snapshot.score(query, Some(min_score)))
     }
 
     /// Bring the shared copy up to date without scoring anything. Returns its
@@ -486,6 +495,8 @@ mod batch;
 
 #[path = "current_cache_score.rs"]
 mod score;
+#[cfg(test)]
+pub(super) use score::SCORE_THREADS;
 
 #[cfg(test)]
 #[path = "current_cache_tests.rs"]

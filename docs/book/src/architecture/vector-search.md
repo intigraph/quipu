@@ -397,6 +397,39 @@ synthetic production-shaped store (477k rows, 384 dimensions), this halved
 the ROOT `vector_search_where` call's median, from 294 ms to 142 ms. That
 measurement does not stand in for live acceptance.
 
+### Scores at or above a minimum
+
+[Entity resolution](entity-resolution.md) needs only the ids and scores of
+entities at or above its threshold. `vector_scores_at_least` and its batched
+form apply that minimum while scoring. A bounded single-precision check skips
+rows that provably cannot reach it, and only the remaining rows are scored
+exactly, sorted, checked against moved graphs and cut to the limit. No text row
+is read. The ids, scores and order equal those of a full search filtered
+afterwards. The time follows how many rows reach the minimum, not `top_k`. A
+batch is split across the same threads as a single search. Other backends run their normal search and
+filter its result.
+
+On a synthetic store of 500,000 vectors with 384 dimensions, with a threshold
+of 0.92, the median of 24 warm calls was:
+
+| Vector phase | `top_k` | Before | After | CPU before | CPU after |
+|---|---|---|---|---|---|
+| One entity | 10 | 180 ms | 135 ms | 327 ms | 245 ms |
+| One entity | 1000 | 241 ms | 155 ms | 381 ms | 243 ms |
+| One entity, moved graph | 10 | 122 ms | 96 ms | 326 ms | 236 ms |
+| One entity, moved graph | 1000 | 261 ms | 114 ms | 450 ms | 230 ms |
+| Episode of 8 new nodes | 10 | 420 ms | 168 ms | 396 ms | 368 ms |
+| Episode of 8 new nodes | 1000 | 1259 ms | 162 ms | 1227 ms | 349 ms |
+
+CPU is the mean over all threads. When the text rows were not yet in the page
+cache, one entity at `top_k` 1000 took 520 ms before and 176 ms after. The host
+was busy, so compare the columns and do not read them as a prediction. Most of
+the remaining time is the check that the shared copy matches the current rows.
+To repeat it, run `just vector-scan resolution` with
+`QUIPU_VECTOR_BENCH_SIZES=500000`.
+
+### Walking and profiling the ranking
+
 A ROOT search, the legacy default scope, walks the ranking and probes each
 candidate until it has enough ROOT-visible entities. The probe is one cached
 statement: a ROOT fact decides first, then a recorded named-only origin, then

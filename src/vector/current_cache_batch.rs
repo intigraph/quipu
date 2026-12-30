@@ -9,11 +9,12 @@
 //! **Exactness.** Each `(query, row)` score uses the same f64 operations in the
 //! same order as the `SQLite` batch scan, and rows are visited in the same scan
 //! order, so the bounded top-`k` keeps the same entities, scores and tie order.
+//! Large copies are split into row ranges as the single search splits them. Each
+//! range keeps its own top-`k`, and the best `k` of those are the best overall.
 //! A block is skipped for a query only when the bounded f32 pre-check in
 //! [`super::super::pruned`] proves none of its rows can enter that query's
 //! top-`k`, so skipping changes no reported score, entity or tie.
-use super::super::VectorMatch;
-use super::super::pruned::Query;
+use super::super::pruned::{Query, merge};
 use super::{BLOCK, Snapshot};
 use crate::{Error, Result, Store};
 
@@ -21,9 +22,10 @@ use crate::{Error, Result, Store};
 type Tops = Option<Vec<Vec<(i64, f64)>>>;
 
 impl Snapshot {
-    /// Each query's top `limit` `(entity_id, score)`, ties broken by scan order.
-    /// `None` means the copy cannot score and the caller scans `SQLite`.
-    fn top_many(&self, queries: &[&[f32]], limit: usize) -> Result<Tops> {
+    /// Each query's top `limit` `(entity_id, score)` at or above `floor`, ties
+    /// broken by scan order. `None` means the copy cannot score and the caller
+    /// scans `SQLite`.
+    fn top_many(&self, queries: &[&[f32]], limit: usize, floor: Option<f64>) -> Result<Tops> {
         if !self.usable {
             return Ok(None);
         }
@@ -39,38 +41,54 @@ impl Snapshot {
                 self.dims
             )));
         }
-        let mut ranked: Vec<(Query<'_>, Vec<f64>)> = queries
+        let wide: Vec<Vec<f64>> = queries
             .iter()
-            .map(|q| {
-                (
-                    Query::new(q, limit),
-                    q.iter().map(|x| f64::from(*x)).collect(),
-                )
-            })
+            .map(|q| q.iter().map(|x| f64::from(*x)).collect())
             .collect();
+        let parts = self.in_ranges(|start, end| {
+            let ranked = queries.iter().map(|q| Query::new(q, limit, floor));
+            self.top_range(ranked.zip(&wide).collect(), start, end)
+        })?;
+        let mut by_query: Vec<Vec<Query<'_>>> = queries.iter().map(|_| Vec::new()).collect();
+        for part in parts {
+            for (ranges, range) in by_query.iter_mut().zip(part) {
+                ranges.push(range);
+            }
+        }
+        Ok(Some(
+            by_query
+                .into_iter()
+                .map(|ranges| merge(ranges, limit))
+                .collect(),
+        ))
+    }
+
+    /// Rank the live rows `start..end` (a `BLOCK`-aligned `start`).
+    fn top_range<'q>(
+        &self,
+        mut ranked: Vec<(Query<'q>, &Vec<f64>)>,
+        start: usize,
+        end: usize,
+    ) -> Result<Vec<Query<'q>>> {
         let dims = self.dims.max(1);
-        let mut seq = 0usize;
         let mut wide = vec![0.0f64; dims * BLOCK];
         let mut wanted = vec![false; ranked.len()];
-        for (block_index, block) in self.data.chunks(dims * BLOCK).enumerate() {
+        for (block_index, block) in self.data[start * dims..end * dims]
+            .chunks(dims * BLOCK)
+            .enumerate()
+        {
             if block_index.is_multiple_of(256) {
                 crate::time::check_request_deadline()?;
             }
-            let base = block_index * BLOCK;
+            let base = start + block_index * BLOCK;
             let count = block.len() / dims;
-            // Scan order among live rows, as the `SQLite` scan numbers them.
-            let mut seqs = [None; BLOCK];
-            for (offset, slot) in seqs.iter_mut().enumerate().take(count) {
-                if self.live[base + offset] {
-                    *slot = Some(seq);
-                    seq += 1;
-                }
-            }
+            // Rows are in scan order, so a live row's index breaks its ties.
+            let live = &self.live[base..base + count];
             // A query takes the block's exact pass only when some live row
             // in it may still reach that query's top-k (see `pruned`).
             for ((query, _), want) in ranked.iter().zip(wanted.iter_mut()) {
-                *want = seqs.iter().enumerate().take(count).any(|(offset, slot)| {
-                    slot.is_some()
+                *want = live.iter().enumerate().any(|(offset, live)| {
+                    *live
                         && query.may_rank(
                             &block[offset * dims..(offset + 1) * dims],
                             self.norms[base + offset],
@@ -83,26 +101,18 @@ impl Snapshot {
             widen(block, dims, &mut wide);
             for ((query, query64), _) in ranked.iter_mut().zip(&wanted).filter(|(_, w)| **w) {
                 let dots = block_dots(query64, &wide);
-                for (offset, slot) in seqs.iter().enumerate().take(count) {
-                    let Some(seq) = *slot else { continue };
+                for (offset, _) in live.iter().enumerate().filter(|(_, live)| **live) {
                     let denominator = query.norm() * self.norms[base + offset];
                     let score = if denominator == 0.0 {
                         0.0
                     } else {
                         dots[offset] / denominator
                     };
-                    query
-                        .top
-                        .offer(score, seq, self.rows[base + offset].entity_id);
+                    query.offer(score, base + offset, self.rows[base + offset].entity_id);
                 }
             }
         }
-        Ok(Some(
-            ranked
-                .into_iter()
-                .map(|(query, _)| query.top.into_sorted())
-                .collect(),
-        ))
+        Ok(ranked.into_iter().map(|(query, _)| query).collect())
     }
 }
 
@@ -130,34 +140,15 @@ fn block_dots(query64: &[f64], wide: &[f64]) -> [f64; BLOCK] {
 }
 
 impl Store {
-    /// Each query's top `limit` current `(entity_id, score)` from the shared
-    /// copy, equal to the batched `SQLite` scan's. `None` means scan `SQLite`.
+    /// Each query's top `limit` current `(entity_id, score)` at or above
+    /// `floor` from the shared copy, equal to the batched `SQLite` scan's. `None` means scan `SQLite`.
     pub(in crate::vector) fn cached_current_tops(
         &self,
         queries: &[&[f32]],
         limit: usize,
+        floor: Option<f64>,
     ) -> Result<Tops> {
-        self.with_current_copy(|snapshot| snapshot.top_many(queries, limit))
-    }
-
-    /// The batched search's current matches from the shared copy, ranked
-    /// exactly like its `SQLite` scan. `None` means scan `SQLite`.
-    pub(in crate::vector) fn cached_batch_matches(
-        &self,
-        queries: &[&[f32]],
-        limit: usize,
-    ) -> Result<Option<Vec<Vec<VectorMatch>>>> {
-        let Some(tops) = self.cached_current_tops(queries, limit)? else {
-            return Ok(None);
-        };
-        let _metadata = crate::search_trace::phase(crate::search_trace::Phase::Metadata);
-        tops.into_iter()
-            .map(|top| {
-                crate::time::check_request_deadline()?;
-                self.fetch_vector_matches(top, None)
-            })
-            .collect::<Result<_>>()
-            .map(Some)
+        self.with_current_copy(|snapshot| snapshot.top_many(queries, limit, floor))
     }
 }
 

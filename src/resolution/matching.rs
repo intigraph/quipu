@@ -147,7 +147,7 @@ fn resolve_nodes_in(
         Vec::new()
     } else {
         let _span = reader_phase(Phase::ReaderVectorMatch);
-        super::batch_vector_matches(store, &texts, top_k)?
+        super::batch_vector_matches(store, &texts, threshold, top_k)?
     }
     .into_iter();
 

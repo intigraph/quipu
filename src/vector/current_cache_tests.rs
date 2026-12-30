@@ -418,7 +418,7 @@ fn batch_search_uses_the_copy_and_matches_the_sql_batch_scan() {
         }
     }
     BUILDS.with(|c| c.set(0));
-    let ranked = store.cached_current_tops(&refs, 7).unwrap().unwrap();
+    let ranked = store.cached_current_tops(&refs, 7, None).unwrap().unwrap();
     assert_eq!(ranked.len(), refs.len());
     assert_eq!(
         BUILDS.with(std::cell::Cell::get),
