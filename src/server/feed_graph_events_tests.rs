@@ -35,18 +35,24 @@ fn store_with_root_and_board_events() -> crate::SharedStore {
         )
         .unwrap();
         s.graph_create_recorded(BOARD, TS, None).unwrap();
-        let g = s.committed_graph_id(BOARD).unwrap().unwrap();
-        let d = quipu::store::Datum {
-            entity: s.intern("urn:board:item").unwrap(),
-            attribute: s.intern("urn:p:x").unwrap(),
-            value: quipu::Value::Ref(s.intern("urn:o:1").unwrap()),
-            valid_from: TS.into(),
-            valid_to: None,
-            op: quipu::Op::Assert,
-        };
-        s.transact_to_graph(&[d], TS, None, None, g).unwrap();
     }
-    Arc::new(handle)
+    let store = Arc::new(handle);
+    append_board_item(&store, "urn:board:item");
+    store
+}
+
+fn append_board_item(store: &crate::SharedStore, subject: &str) {
+    let mut s = store.lock();
+    let g = s.committed_graph_id(BOARD).unwrap().unwrap();
+    let d = quipu::store::Datum {
+        entity: s.intern(subject).unwrap(),
+        attribute: s.intern("urn:p:x").unwrap(),
+        value: quipu::Value::Ref(s.intern("urn:o:1").unwrap()),
+        valid_from: TS.into(),
+        valid_to: None,
+        op: quipu::Op::Assert,
+    };
+    s.transact_to_graph(&[d], TS, None, None, g).unwrap();
 }
 
 async fn get(s: &crate::SharedStore, graph_route: bool, q: Value) -> Result<Value, String> {
@@ -154,4 +160,66 @@ async fn a_graph_commit_never_moves_the_same_consumers_root_cursor() {
         .await
         .unwrap();
     assert_eq!(board["committed_offset"], 102, "{board}");
+}
+
+async fn assert_board_cursor(
+    s: &crate::SharedStore,
+    consumer: &str,
+    offset: i64,
+    expected: &[&str],
+) {
+    let batch = get(s, true, json!({"graph": BOARD, "consumer": consumer}))
+        .await
+        .unwrap();
+    assert_eq!(batch["committed_offset"], offset, "{consumer}: {batch}");
+    assert_eq!(subjects(&batch), expected, "{consumer}: {batch}");
+}
+
+#[tokio::test]
+async fn interleaved_consumers_resume_independently_on_the_same_graph() {
+    let s = store_with_root_and_board_events();
+    let items = [
+        "urn:board:item",
+        "urn:board:b",
+        "urn:board:c",
+        "urn:board:d",
+    ];
+    for subject in &items[1..] {
+        append_board_item(&s, subject);
+    }
+    let log = get(&s, true, json!({"graph": BOARD, "since": 0}))
+        .await
+        .unwrap();
+    assert_eq!(subjects(&log), items);
+    let offset = |seen: usize| match seen {
+        0 => 0,
+        n => log["events"][n - 1]["offset"].as_i64().unwrap(),
+    };
+
+    for (consumer, root_offset) in [("alice", 10), ("bob", 20)] {
+        commit(
+            &s,
+            false,
+            json!({"consumer_id": consumer, "offset": root_offset}),
+        )
+        .await
+        .unwrap();
+    }
+
+    for (consumer, position, alice, bob) in
+        [("alice", 1, 1, 0), ("bob", 2, 1, 2), ("alice", 3, 3, 2)]
+    {
+        commit(
+            &s,
+            true,
+            json!({"graph": BOARD, "consumer_id": consumer, "offset": offset(position)}),
+        )
+        .await
+        .unwrap();
+        for (reader, seen, root_offset) in [("alice", alice, 10), ("bob", bob, 20), ("new", 0, 0)] {
+            assert_board_cursor(&s, reader, offset(seen), &items[seen..]).await;
+            let root = get(&s, false, json!({"consumer": reader})).await.unwrap();
+            assert_eq!(root["committed_offset"], root_offset, "{reader}: {root}");
+        }
+    }
 }
