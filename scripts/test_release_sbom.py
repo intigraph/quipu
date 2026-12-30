@@ -2,7 +2,15 @@
 
 import importlib.util
 from pathlib import Path
+import os
+import shutil
+import subprocess
+import tarfile
+import tempfile
+import tomllib
 import unittest
+
+import yaml
 
 SCRIPT = Path(__file__).with_name("release-sbom.py")
 SPEC = importlib.util.spec_from_file_location("release_sbom", SCRIPT)
@@ -64,6 +72,65 @@ def build(meta=None, lock_text=None):
                         archive_sha256="c" * 64)
 
 
+ROOT = SCRIPT.resolve().parents[1]
+
+
+def workflow(name):
+    return yaml.safe_load((ROOT / f".github/workflows/{name}.yml").read_text())["jobs"]
+
+
+class ReleaseBundleTest(unittest.TestCase):
+    def test_native_builds_and_sbom_match_runtime_probe_features(self):
+        # The model-free bundled_runtime probe exercises Cargo defaults, including
+        # an empty cache, a corrupt core and an invalid explicit ORT_DYLIB_PATH.
+        defaults = tomllib.loads((ROOT / "Cargo.toml").read_text())["features"]["default"]
+        self.assertEqual(set(defaults), {"full", "bundled-onnx"})
+        self.assertEqual(MODULE.FEATURES, ("--no-default-features", "--features", "full,bundled-onnx"))
+        for job in (workflow("release")["artifacts"], workflow("windows-native")["windows-native"]):
+            builds = [step["run"] for step in job["steps"]
+                      if step.get("run", "").startswith("cargo build --release")]
+            self.assertEqual(len(builds), 1)
+            self.assertIn("--locked " + " ".join(MODULE.FEATURES) + " ", builds[0])
+            self.assertIn("--bin quipu --bin quipu-server", builds[0])
+
+    def test_package_pinned_targets_without_external_runtime(self):
+        job = workflow("release")["artifacts"]
+        package = next(s["run"] for s in job["steps"] if s.get("id") == "package")
+        catalogue = (ROOT / "build/onnx_catalogue.rs").read_text()
+        note = (ROOT / "packaging/FEATURES.txt").read_bytes()
+        for phrase in (b"bundled-onnx", b"CPU ONNX Runtime", b"ORT_DYLIB_PATH", b"model"):
+            self.assertIn(phrase, note)
+        targets = {entry["target"] for entry in job["strategy"]["matrix"]["include"]}
+        self.assertEqual(targets, {"x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu",
+                                   "x86_64-apple-darwin", "aarch64-apple-darwin",
+                                   "x86_64-pc-windows-msvc"})
+        for target in sorted(targets):
+            self.assertIn(f'"{target}" => Distribution {{', catalogue)
+            if "windows" in target:
+                self.assertIn("python scripts/ci/windows-release.py", package)
+                continue  # test-windows-release.py exercises the Windows packager.
+            with self.subTest(target=target), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                for file in ("README.md", "LICENSE"):
+                    shutil.copy(ROOT / file, root)
+                shutil.copytree(ROOT / "packaging", root / "packaging")
+                binaries = root / "target" / target / "release"
+                binaries.mkdir(parents=True)
+                for binary in ("quipu", "quipu-server"):
+                    (binaries / binary).write_bytes(binary.encode())
+                env = dict(PATH=os.environ["PATH"], TARGET=target, TAG="v1.0.0",
+                           RUNNER_OS="macOS" if "darwin" in target else "Linux",
+                           GITHUB_OUTPUT=str(root / "output"))
+                subprocess.run(["bash", "-c", package], cwd=root, env=env,
+                               check=True, stdout=subprocess.DEVNULL)
+                name = f"quipu-v1.0.0-{target}"
+                with tarfile.open(root / "dist" / f"{name}.tar.gz") as archive:
+                    for binary in ("quipu", "quipu-server"):
+                        self.assertEqual(archive.extractfile(f"{name}/{binary}").read(), binary.encode())
+                    self.assertEqual(archive.getmember(f"{name}/qp").linkname, "quipu")
+                    self.assertEqual(archive.extractfile(f"{name}/FEATURES.txt").read(), note)
+
+
 class ReleaseSbomTest(unittest.TestCase):
     def test_proc_macros_and_build_deps_are_excluded_runtime_required_dev_absent(self):
         scopes = {c["name"]: c["scope"] for c in build()["components"]}
@@ -112,7 +179,6 @@ class ReleaseSbomTest(unittest.TestCase):
     def test_main_records_the_archive_file_name_and_its_sha256(self):
         import hashlib
         import json
-        import tempfile
         from unittest import mock
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
@@ -121,14 +187,16 @@ class ReleaseSbomTest(unittest.TestCase):
             archive.write_bytes(b"archive bytes")
             out = tmp / "quipu-x.cdx.json"
             ran = mock.Mock(stdout=json.dumps(metadata()))
-            with mock.patch.object(MODULE.subprocess, "run", return_value=ran):
+            with mock.patch.object(MODULE.subprocess, "run", return_value=ran) as cargo:
                 self.assertEqual(MODULE.main(["--target", "x86_64-unknown-linux-gnu",
                                               "--archive-file", str(archive), "--out", str(out),
                                               "--manifest-dir", str(tmp)]), 0)
+            self.assertEqual(cargo.call_args.args[0][5:8], list(MODULE.FEATURES))
             top = json.loads(out.read_text())["metadata"]["component"]
             self.assertEqual(top["hashes"][0]["content"],
                              hashlib.sha256(b"archive bytes").hexdigest())
             properties = {p["name"]: p["value"] for p in top["properties"]}
+            self.assertEqual(properties["quipu:cargo-features"], " ".join(MODULE.FEATURES))
             self.assertEqual(properties["quipu:release-archive"], "quipu-x.tar.gz")
 
 

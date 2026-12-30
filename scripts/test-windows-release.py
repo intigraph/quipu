@@ -38,15 +38,16 @@ class WindowsReleaseTests(unittest.TestCase):
             root = Path(temporary)
             binaries = root / 'bin'
             binaries.mkdir()
-            for filename in ('quipu.exe', 'quipu-server.exe', 'README.md', 'LICENSE'):
+            for filename in ('quipu.exe', 'quipu-server.exe'):
                 (binaries / filename).write_bytes(filename.encode())
-            name, archive = release.package(binaries, binaries, 'v1.2.3', root / 'dist')
+            name, archive = release.package(ROOT, binaries, 'v1.2.3', root / 'dist')
             self.assertEqual(name, 'quipu-v1.2.3-x86_64-pc-windows-msvc')
             with tarfile.open(archive) as source:
                 for filename in ('quipu.exe', 'quipu-server.exe', 'qp.exe'):
                     self.assertTrue(source.getmember(f'{name}/{filename}').isfile())
                 self.assertEqual(source.extractfile(f'{name}/qp.exe').read(), b'quipu.exe')
-                self.assertIn(b'onnxruntime.dll', source.extractfile(f'{name}/FEATURES.txt').read())
+                self.assertEqual(source.extractfile(f'{name}/FEATURES.txt').read(),
+                                 (ROOT / 'packaging/FEATURES.txt').read_bytes())
             checksum = archive.with_name(archive.name + '.sha256').read_text()
             self.assertEqual(checksum, f'{hashlib.sha256(archive.read_bytes()).hexdigest()}  {archive.name}\n')
             release.verify_download(archive, name)

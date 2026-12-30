@@ -86,12 +86,18 @@ uses the directory. Do not remove the whole `~/.local` directory.
 
 ## Release archive
 
+Native archives built with `full,bundled-onnx` include the checksum-pinned CPU
+ONNX Runtime in both executables. Quipu extracts it to a private cache on first
+use. You still need a model, tokenizer and embedding configuration. A configured
+`ORT_DYLIB_PATH` takes precedence and an invalid path fails without fallback.
+Check `FEATURES.txt` for the requirements of older releases.
+
 The Windows release job downloads its published archive and checksum again,
 verifies the SHA-256 digest, and checks that both executables and the alias are present.
 
 Windows x64 release archives use the target `x86_64-pc-windows-msvc` and
 contain `quipu.exe`, `qp.exe` and `quipu-server.exe` together. Keep the server
-beside the CLI for `quipu mcp`. The Windows release CI builds the `full`
+beside the CLI for `quipu mcp`. The Windows release CI builds the `full,bundled-onnx`
 feature bundle and tests the extracted archive, including a write followed
 by MCP recall in a new process. Windows permits one writable store handle per
 database: a second writable open fails with `native writer lease` until the
@@ -100,8 +106,7 @@ refusal and a successful writable reopen after the holding process exits.
 Download the matching `.tar.gz` and `.sha256`
 from the release assets, verify with PowerShell `Get-FileHash -Algorithm SHA256`,
 and extract with `tar -xzf <archive>`. The shell installer above supports
-Linux and macOS; on Windows use the archive directly. ONNX embeddings also
-need `onnxruntime.dll`, model files and embedding configuration.
+Linux and macOS; on Windows use the archive directly.
 
 Use the archive matching your operating system and architecture. For Linux
 x86_64, with an explicit published version:
