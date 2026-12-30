@@ -1240,3 +1240,80 @@ fn scoped_shape_history_filters_before_signing_and_installation() {
     ));
     assert!(applier.relay_shapes_revision(&dst).unwrap().is_none());
 }
+
+#[test]
+fn relay_shape_mismatch_preserves_cursor_and_retry_advances_once() {
+    use crate::read_authorization::profile::ShapeScope::Graph;
+
+    let mut src = source();
+    src.load_shapes("rules", "<urn:a> <urn:p> <urn:b> .", T)
+        .unwrap();
+    let key = identity();
+    let connect = |src: &Store, since, name: &str| {
+        let (mut session, open) =
+            Session::open(src, &request(src, since), name.into(), key.clone()).unwrap();
+        session.include_scoped_shapes(
+            &[("rules".into(), Graph(BOARD.into()))].into(),
+            &[BOARD.into()].into(),
+            &Default::default(),
+        );
+        (session, open)
+    };
+    let (mut session, open) = connect(&src, 0, "initial");
+    let (mut dst, mut applier) = follower(&key, session.scope());
+    applier
+        .bind_relay(
+            &dst,
+            &src.store_id().unwrap(),
+            &key.public_key_hex(),
+            session.scope(),
+        )
+        .unwrap();
+    feed(&mut dst, &mut applier, &[open], 1);
+    let (frames, _) = session.poll(&src, 100, None).unwrap();
+    feed(&mut dst, &mut applier, &frames, 2);
+    let before = applier.coverage().unwrap();
+    let progress = applier.progress().unwrap().clone();
+    let revision = applier.relay_shapes_revision(&dst).unwrap().unwrap();
+    let installed = dst.list_shapes().unwrap();
+
+    // Advance only the coverage watermark so no fact frame can move the cursor.
+    write(&mut src, OTHER, "urn:x:new", "elsewhere");
+    src.load_shapes("rules", "<urn:a> <urn:p> <urn:c> .", "2026-10-25T00:00:00Z")
+        .unwrap();
+    let watermark = src.latest_tx_id().unwrap();
+    assert_eq!(watermark, before + 1);
+    let (mut frames, _) = session.poll(&src, 100, None).unwrap();
+    assert_eq!(frames.len(), 1);
+    let mut data: Json = serde_json::from_str(&frames[0].data).unwrap();
+    assert_ne!(data["shapes_v1"]["revision"], revision);
+    data["shapes_v1"]["revision"] = json!(revision);
+    frames[0].data = data.to_string();
+    assert!(matches!(
+        &feed(&mut dst, &mut applier, &frames, 3)[..],
+        [Outcome::Refused { reason }] if reason == "missing or mismatched shapes revision"
+    ));
+    assert_eq!(applier.coverage(), Some(before));
+    assert_eq!(dst.list_shapes().unwrap(), installed);
+    let persisted = Applier::open(&dst).unwrap();
+    assert_eq!(persisted.progress(), Some(&progress));
+    assert_eq!(persisted.coverage(), Some(before));
+
+    let (mut retry, open) = connect(&src, before, "retry");
+    feed(&mut dst, &mut applier, &[open], 4);
+    let (frames, _) = retry.poll(&src, 100, None).unwrap();
+    assert_eq!(
+        feed(&mut dst, &mut applier, &frames, 5),
+        vec![Outcome::CoverageAdvanced { watermark }]
+    );
+    assert_eq!(dst.list_shapes().unwrap(), src.list_shapes().unwrap());
+    assert_ne!(
+        applier.relay_shapes_revision(&dst).unwrap().unwrap(),
+        revision
+    );
+    assert_eq!(
+        feed(&mut dst, &mut applier, &frames, 6),
+        vec![Outcome::Resume { from: watermark }]
+    );
+    assert_eq!(Applier::open(&dst).unwrap().coverage(), Some(watermark));
+}
