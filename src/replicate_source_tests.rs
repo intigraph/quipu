@@ -1333,11 +1333,7 @@ fn relay_shape_mismatch_preserves_cursor_and_retry_advances_once() {
     assert_eq!(applier.progress(), Some(&progress));
     assert_eq!(applier.coverage(), Some(watermark));
     assert_eq!(dst.list_shapes().unwrap(), src.list_shapes().unwrap());
-    let persisted = applier.relay_shapes_revision(&dst).unwrap().unwrap();
-    assert_eq!(persisted, next);
     let history = crate::replicate_shapes::Snapshot::read(&dst).unwrap();
-    assert!(crate::replicate_shapes::matches(
-        &history.revision,
-        &persisted
-    ));
+    assert!(crate::replicate_shapes::matches(&history.revision, &next));
+    assert_eq!(applier.relay_shapes_revision(&dst).unwrap(), Some(next));
 }
