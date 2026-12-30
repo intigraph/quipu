@@ -130,6 +130,9 @@ before importing the archive with `quipu import <archive> --db repository.db`.
 This stages the graph in quarantine and leaves ROOT unchanged.
 Follow the [verified import workflow](https://intigraph.github.io/quipu/sharing/index.html).
 
+For HTTP outside numeric loopback, set `auth_token` under `[quipu.server]`
+before starting the server. See [network listeners](docs/book/src/getting-started/configuration.md#network-listeners).
+
 ## Wire it into your agent
 
 For Claude Code, connect the local MCP server to your database:

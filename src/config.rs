@@ -809,8 +809,11 @@ pub struct ServerConfig {
 
     /// Bearer token required on write endpoints (hq-azs). When set, a write
     /// must present `Authorization: Bearer <token>`. None (default) = open
-    /// writes, preserving today's LAN-trusted behaviour.
+    /// writes, restricted to loopback listeners by default.
     pub auth_token: Option<String>,
+
+    /// Explicitly permit an HTTP listener outside loopback without a write bearer.
+    pub allow_unauthenticated_non_loopback: bool,
 
     /// Opt-in authentication for ordinary reads; open preserves legacy behavior.
     pub read_auth: crate::http_auth::ReadAuth,
@@ -973,6 +976,7 @@ impl Default for ServerConfig {
             enabled: false,
             bind: "127.0.0.1:3030".to_string(),
             auth_token: None,
+            allow_unauthenticated_non_loopback: false,
             read_auth: crate::http_auth::ReadAuth::Open,
             read_auth_exempt_paths: vec!["/health".into(), "/version".into()],
             session_keys: crate::http_auth::SessionKeyPolicy::default(),

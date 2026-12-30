@@ -60,6 +60,56 @@ Rolling back Quipu does not undo a restore, stop a second writer or merge diverg
 
 **Required release approver:** Stiwi.
 
+## Network listeners require a write token by default
+
+**ID:** network-listener-write-token — **Status:** draft
+
+**Affected:** quipu (versions unknown)
+
+**Target platforms:** unknown (draft)
+
+quipu-server now exits before opening the store when a non-loopback or unverified HTTP listener lacks a nonblank write token. This includes wildcards, host names and read-only profiles. Numeric loopback and MCP stdio remain available without a token.
+
+**Source:** `https://github.com/intigraph/quipu/blob/main/docs/book/src/getting-started/configuration.md#network-listeners`
+
+### Detect
+
+Inspect the effective bind address including --bind on every instance. Unless it is a numeric loopback socket, check for a nonblank auth_token under &#91;quipu.server&#93;.
+
+### Correct
+
+Operation: configure-listener-auth/v1. Separate admission required.
+
+**Correction packet:** `not supplied (draft)` — SHA256: unknown.
+
+1. Bind local services to 127.0.0.1 or &#91;::1&#93; with a port. For network access, provision auth_token under &#91;quipu.server&#93; and configure clients to send the matching bearer.
+2. Only for deliberately open access, set allow_unauthenticated_non_loopback = true under &#91;quipu.server&#93; and verify the startup warning. Remote callers may write without credentials.
+3. Restart each server and verify its effective listener and write policy.
+
+### Prerequisites
+
+- Confirm affected releases and target platforms before release.
+- Inventory write clients and prepare private token storage.
+
+### Validate
+
+- Run quipu-server --check-config on the candidate file, then start with the intended arguments and verify /health.
+- On a token-protected writer, verify an anonymous write returns 401 and an authorized test write succeeds.
+
+### Roll back
+
+Revert the server upgrade while retaining the token or loopback binding.
+
+Keep the token or restrict network access before reverting. The old server permits open writes without a token.
+
+**Rollback packet:** `not supplied (draft)` — SHA256: unknown.
+
+**Data-loss limit:** No store format changes. Reverting cannot undo writes accepted during open access.
+
+**Release readiness:** incomplete: review_ref, approval_ref, status=ready, targets, affected exact versions, reviewed correction packet, reviewed rollback packet
+
+**Required release approver:** Stiwi.
+
 ## Upgrade the source before every pinned relay
 
 **ID:** scoped-relay-shapes-source-first — **Status:** draft
