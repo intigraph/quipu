@@ -21,6 +21,37 @@ TAG = 'quipu-ai-v0.15.0'
 VERSION = '0.15.0'
 TARGET = CONFIG['targets']['Linux:x86_64']
 
+FAKE_MODEL = """
+import json, os, sys
+from pathlib import Path
+if sys.argv[1:] == ['--version']:
+    print('quipu ' + VERSION)
+    sys.exit()
+root = Path(os.environ['FIXTURE_ROOT'])
+with (root / 'calls').open('a') as log:
+    print(json.dumps([sys.argv[1:], str(Path.cwd()), os.environ['HOME']]), file=log)
+assert sys.argv[1:4] == ['model', 'install', '--db'] and len(sys.argv) == 5
+db = Path(sys.argv[4])
+assert db.is_absolute() and db.parent == Path.cwd() and not db.exists()
+mode = os.environ.get('FIXTURE_MODE')
+if mode == 'unsupported':
+    sys.exit('unknown subcommand model')
+if mode == 'legacy':
+    print('usage: quipu')
+    sys.exit()
+cache = Path(os.environ['XDG_DATA_HOME']) / 'quipu/models/default'
+assert root in cache.parents
+if cache.exists():
+    if cache.read_text() != 'verified':
+        sys.exit('checksum mismatch')
+else:
+    cache.parent.mkdir(parents=True)
+    with (root / 'downloads').open('a') as log:
+        print('download', file=log)
+    cache.write_text('verified')
+print(json.dumps(dict(installed=True, directory=str(cache), revision='fixture', preparation=None)))
+"""
+
 
 class ReleaseInstall(unittest.TestCase):
     def setUp(self):
@@ -35,6 +66,10 @@ class ReleaseInstall(unittest.TestCase):
         self.existing.write_text('previous installed bytes')
         self.env = dict(os.environ, HOME=str(self.root / 'home'), STACK_VERSION=TAG,
                         STACK_INSTALL_ROOT=str(self.prefix), STACK_RELEASE_BASE_URL=self.release.as_uri())
+        for key in ('QUIPU_INSTALL_MODEL', 'LOCALAPPDATA', 'XDG_DATA_HOME', 'FIXTURE_MODE'):
+            self.env.pop(key, None)
+        self.env['FIXTURE_ROOT'] = str(self.root)
+        self.cache = self.root / 'home/.local/share/quipu/models/default'
         self.name = CONFIG['archive'].format(tag=TAG, version=VERSION, target=TARGET)
         self.archive = self.release / self.name
         self.fixture()
@@ -45,6 +80,8 @@ class ReleaseInstall(unittest.TestCase):
         with tarfile.open(self.archive, 'w:gz') as bundle:
             for command in CONFIG['commands']:
                 body = f'#!/bin/sh\necho "{command} {version}"\n'.encode()
+                if command == 'quipu':
+                    body = (f'#!{sys.executable}\nVERSION = {version!r}\n' + FAKE_MODEL).encode()
                 member = tarfile.TarInfo(str(Path(directory) / command))
                 member.size, member.mode = len(body), 0o755
                 bundle.addfile(member, io.BytesIO(body))
@@ -77,6 +114,7 @@ class ReleaseInstall(unittest.TestCase):
         return status, stdout.getvalue(), stderr.getvalue()
 
     def assert_preserved(self, result):
+        self.assertFalse((self.root / 'calls').exists())
         self.assertNotEqual(result[0], 0, result)
         self.assertEqual(self.existing.read_text(), 'previous installed bytes')
         self.assertFalse(self.existing.is_symlink())
@@ -104,6 +142,64 @@ class ReleaseInstall(unittest.TestCase):
         self.assertEqual(self.run_installer()[0], 0)
         result = self.run_installer()
         self.assertEqual(result[0], 0, result)
+        self.assertIn('Verified default model', result[1])
+        self.assertIn('ORT_DYLIB_PATH', result[1])
+        self.assertIn('quipu doctor search', result[1])
+        self.assertEqual(self.cache.read_text(), 'verified')
+        self.assertEqual((self.root / 'downloads').read_text().splitlines(), ['download'])
+        calls = (self.root / 'calls').read_text().splitlines()
+        self.assertEqual(len(calls), 2)
+        for call in calls:
+            args, cwd, home = json.loads(call)
+            self.assertEqual(args[:3], ['model', 'install', '--db'])
+            self.assertEqual(home, cwd)
+            self.assertFalse(Path(cwd).exists())
+
+    def test_preprovisioned_xdg_cache_and_custom_config_are_preserved(self):
+        self.env['XDG_DATA_HOME'] = str(self.root / 'shared data')
+        cache = self.root / 'shared data/quipu/models/default'
+        cache.parent.mkdir(parents=True)
+        cache.write_text('verified')
+        config = self.root / 'home/.config/bobbin/config.toml'
+        config.parent.mkdir(parents=True)
+        contents = '[quipu.embedding]\nmodel_path = "custom.onnx"\n'
+        config.write_text(contents)
+        result = self.run_installer()
+        self.assertIn('Verified default model', result[1], result)
+        self.assertFalse((self.root / 'downloads').exists())
+        self.assertEqual(config.read_text(), contents)
+
+    def test_binary_only_opt_out(self):
+        self.env['QUIPU_INSTALL_MODEL'] = '0'
+        result = self.run_installer()
+        self.assertEqual(result[0], 0, result)
+        self.assertIn('Skipping', result[1])
+        self.assertFalse((self.root / 'calls').exists())
+        self.assertFalse(self.cache.exists())
+
+    def test_invalid_opt_out_never_starts_a_download(self):
+        self.env['QUIPU_INSTALL_MODEL'] = 'off'
+        self.assert_preserved(self.run_installer())
+
+    def test_missing_support_and_unconfirmed_success_warn(self):
+        for mode in ('unsupported', 'legacy'):
+            with self.subTest(mode=mode):
+                self.env['FIXTURE_MODE'] = mode
+                result = self.run_installer()
+                self.assertEqual(result[0], 0, result)
+                self.assertTrue(self.existing.is_symlink())
+                self.assertNotIn('Verified default model', result[1])
+                self.assertIn('quipu model install', result[2])
+                self.assertIn('full', result[2])
+
+    def test_bad_cache_is_preserved_and_diagnosed(self):
+        self.cache.parent.mkdir(parents=True)
+        self.cache.write_text('broken')
+        result = self.run_installer()
+        self.assertEqual(result[0], 0, result)
+        self.assertIn('checksum mismatch', result[2])
+        self.assertNotIn('Verified default model', result[1])
+        self.assertEqual(self.cache.read_text(), 'broken')
 
     def test_tampered_existing_bundle_cannot_claim_verified_success(self):
         self.assertEqual(self.run_installer()[0], 0)
