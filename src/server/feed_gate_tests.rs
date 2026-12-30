@@ -205,6 +205,72 @@ async fn a_revoked_grant_ends_the_subscription_before_its_next_frame() {
     assert_eq!(frame(&mut resumed).await.unwrap().id, Some(withheld));
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn revoked_event_subscription_resumes_at_the_last_delivered_graph_offset() {
+    async fn expect_event(sub: &mut Cursor, row: &quipu::store::events::EventRow) {
+        let delivered = frame(sub).await.unwrap();
+        assert_eq!(delivered.event, "quipu.events");
+        assert_eq!(delivered.id, Some(row.offset));
+        let page: Json = serde_json::from_str(&delivered.data).unwrap();
+        assert_eq!(page["events"], json!([row.to_json()]));
+        assert_eq!(page["next_offset"], row.offset);
+        assert_eq!(sub.offset(), row.offset);
+    }
+
+    let mut fixture = Fixture::new();
+    let store = shared();
+    // Advance the transaction sequence without advancing the named graph log.
+    {
+        let mut writer = store.lock();
+        let root = Datum {
+            entity: writer.intern("urn:root:only").unwrap(),
+            attribute: writer.intern("urn:p:title").unwrap(),
+            value: Value::Str("root".into()),
+            valid_from: T.into(),
+            valid_to: None,
+            op: Op::Assert,
+        };
+        writer.transact(&[root], T, None, None).unwrap();
+    }
+    let subscribe = |since| cursor(&store, since, json!({"graph": GRANTED}), false);
+    let log = |since| {
+        store
+            .read()
+            .events_after_in(since, 10, None, None, Some(GRANTED))
+            .unwrap()
+    };
+    let start = store.read().latest_event_offset_in(Some(GRANTED)).unwrap();
+    write(&store, GRANTED, "urn:granted:first");
+    let first = log(start);
+    assert_eq!(first.len(), 1);
+    assert_ne!(first[0].offset, first[0].tx_id);
+    let mut sub = subscribe(start);
+    assert_eq!(sub.authorize(&fixture.scope()).await, Ok(()));
+    expect_event(&mut sub, &first[0]).await;
+    let saved = sub.offset();
+
+    fixture.set_revoked(true);
+    write(&store, GRANTED, "urn:granted:second");
+    write(&store, WITHHELD, "urn:withheld:other");
+    write(&store, GRANTED, "urn:granted:third");
+    assert_eq!(frame(&mut sub).await, Some(FeedFrame::error(REVOKED)));
+    assert_eq!(sub.offset(), saved);
+    assert_eq!(frame(&mut sub).await, None);
+    assert_eq!(
+        subscribe(saved).authorize(&fixture.scope()).await,
+        Err(DENIED)
+    );
+
+    fixture.set_revoked(false);
+    let mut resumed = subscribe(saved);
+    assert_eq!(resumed.authorize(&fixture.scope()).await, Ok(()));
+    let expected = log(saved);
+    assert_eq!(expected.len(), 2);
+    for row in &expected {
+        expect_event(&mut resumed, row).await;
+    }
+}
+
 /// Both transports apply the same admission: SSE answers 403 before any
 /// frame, and the WebSocket refuses that one subscription.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

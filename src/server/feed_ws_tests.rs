@@ -243,6 +243,131 @@ async fn resuming_from_the_last_cursor_loses_nothing() {
     assert_eq!(got, txs);
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn filtered_subscriptions_resume_independently_on_one_socket() {
+    const ITEM: &str = "urn:item:a";
+    const STATUS: &str = "urn:p:status";
+    const TITLE: &str = "urn:p:title";
+
+    let (shared, url) = serve().await;
+    let commit = |graph: &str, rows: &[(&str, &str, &str)]| {
+        let mut store = shared.lock();
+        let graph = store.registered_graph_id(graph).unwrap().unwrap();
+        let data: Vec<_> = rows
+            .iter()
+            .map(|&(entity, attribute, value)| Datum {
+                entity: store.intern(entity).unwrap(),
+                attribute: store.intern(attribute).unwrap(),
+                value: Value::Str(value.into()),
+                valid_from: T.into(),
+                valid_to: None,
+                op: Op::Assert,
+            })
+            .collect();
+        store
+            .transact_to_graph(&data, T, None, None, graph)
+            .unwrap()
+    };
+    let filtered = |field: &str, iri: &str, since| {
+        let mut request = subscribe(field, since, BOARD);
+        request[field] = json!([iri]);
+        request
+    };
+
+    async fn delta(socket: &mut Socket) -> (String, i64, Json) {
+        let frame = next(socket, Duration::from_secs(5))
+            .await
+            .expect("missing delta");
+        assert_eq!(frame["event"], "quipu.changes", "{frame}");
+        let tx: i64 = frame["id"].as_str().unwrap().parse().unwrap();
+        let page: Json = serde_json::from_str(frame["data"].as_str().unwrap()).unwrap();
+        assert_eq!(page["next_tx"], tx);
+        let records = page["records"].as_array().unwrap();
+        assert_eq!(records.len(), 1, "{frame}");
+        let r = &records[0];
+        assert_eq!(r["tx"], tx);
+        assert_eq!(r["graph"], BOARD);
+        assert_eq!(r["op"], "assert");
+        (
+            frame["sub"].as_str().unwrap().to_owned(),
+            tx,
+            json!([r["entity"], r["attribute"], r["value"]]),
+        )
+    }
+
+    let start = shared.read().latest_tx_id().unwrap();
+    let first = commit(BOARD, &[(ITEM, TITLE, "first")]);
+    let both = commit(BOARD, &[(ITEM, STATUS, "open")]);
+    let mut socket = connect(&url).await;
+    // Apply the shared transaction only on the predicate subscription.
+    // Resuming both at the higher cursor would silently skip it on subject.
+    send(&mut socket, filtered("predicate", STATUS, start)).await;
+    let (sub, predicate, row) = delta(&mut socket).await;
+    assert_eq!(
+        (sub.as_str(), predicate, row),
+        ("predicate", both, json!([ITEM, STATUS, "open"]))
+    );
+    send(&mut socket, filtered("subject", ITEM, start)).await;
+    let (sub, subject, row) = delta(&mut socket).await;
+    assert_eq!(
+        (sub.as_str(), subject, row),
+        ("subject", first, json!([ITEM, TITLE, "first"]))
+    );
+    assert!(subject < predicate);
+    drop(socket);
+
+    let title = commit(BOARD, &[(ITEM, TITLE, "second")]);
+    commit(OTHER, &[(ITEM, STATUS, "wrong graph")]);
+    let status = commit(BOARD, &[("urn:item:b", STATUS, "pending")]);
+    commit(BOARD, &[("urn:item:c", TITLE, "irrelevant")]);
+    let mut socket = connect(&url).await;
+    send(&mut socket, filtered("subject", ITEM, subject)).await;
+    send(&mut socket, filtered("predicate", STATUS, predicate)).await;
+
+    // Preserve order within each subscription, allowing any interleaving.
+    let mut subjects = Vec::new();
+    let mut predicates = Vec::new();
+    for _ in 0..3 {
+        let (sub, tx, row) = delta(&mut socket).await;
+        match sub.as_str() {
+            "subject" => subjects.push((tx, row)),
+            "predicate" => predicates.push((tx, row)),
+            _ => panic!("unexpected subscription {sub}"),
+        }
+    }
+    assert_eq!(
+        subjects,
+        [
+            (both, json!([ITEM, STATUS, "open"])),
+            (title, json!([ITEM, TITLE, "second"]))
+        ]
+    );
+    assert_eq!(
+        predicates,
+        [(status, json!(["urn:item:b", STATUS, "pending"]))]
+    );
+
+    // Both subscriptions have replayed. Each sees a different slice of one live commit.
+    let live = commit(
+        BOARD,
+        &[(ITEM, TITLE, "third"), ("urn:item:b", STATUS, "closed")],
+    );
+    let mut frames = [delta(&mut socket).await, delta(&mut socket).await];
+    frames.sort_by(|a, b| a.0.cmp(&b.0));
+    assert_eq!(
+        frames,
+        [
+            (
+                "predicate".into(),
+                live,
+                json!(["urn:item:b", STATUS, "closed"])
+            ),
+            ("subject".into(), live, json!([ITEM, TITLE, "third"])),
+        ]
+    );
+    assert_eq!(next(&mut socket, Duration::from_millis(250)).await, None);
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_refused_message_leaves_the_connection_open() {
     let (shared, url) = serve().await;
@@ -592,3 +717,6 @@ async fn a_finished_subscription_frees_its_place_without_another_message() {
     }
     assert_eq!(count(), 0, "an aborted subscription releases its place");
 }
+
+#[path = "feed_ws_sub_name_tests.rs"]
+mod sub_name;

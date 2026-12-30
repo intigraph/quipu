@@ -404,3 +404,62 @@ async fn scoped_shapes_obey_both_switches_and_revocation() {
     assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
     assert_eq!(body(response).await["reason"], "shapes_revision_unknown");
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn editing_a_granted_shared_shape_invalidates_the_old_pin() {
+    let mut source = Scoped::configured(true).await;
+    source
+        .master
+        .lock()
+        .load_shapes("shared", "<urn:shared> <urn:p> <urn:before> .", T)
+        .unwrap();
+    source.grant.store_wide_shapes = ["shared".into()].into();
+    source.grant.revision += 1;
+    source.authority.apply(&source.grant, "named").unwrap();
+
+    let (store, relay) = source.relay(BOARD, Some(true));
+    let follow = crate::relay::start(store.clone(), relay.clone());
+    let initial = ready(&store, None).await;
+    let old = initial["shapes_revision"].as_str().unwrap();
+    let response = read(&store, BOARD, Some(old)).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()["x-quipu-shapes-revision"], old);
+    assert_eq!(body(response).await["count"], 1);
+
+    // Keep the grant fixed and advance the watermark past the shape edit.
+    let head = {
+        let mut master = source.master.lock();
+        master
+            .load_shapes(
+                "shared",
+                "<urn:shared> <urn:p> <urn:after> .",
+                "2026-10-27T00:00:00Z",
+            )
+            .unwrap();
+        write(&mut master, "urn:item:2", "two");
+        master.latest_tx_id().unwrap()
+    };
+    source.master.commit_wake.send_replace(());
+    assert!(relay.fresh_proof(Duration::from_secs(5)).await.unwrap() >= head);
+    let refreshed = ready(&store, None).await;
+    let current = refreshed["shapes_revision"].as_str().unwrap();
+    assert_ne!(current, old);
+
+    let response = read(&store, BOARD, Some(old)).await;
+    assert_eq!(response.status(), StatusCode::CONFLICT);
+    assert_eq!(response.headers()["x-quipu-shapes-revision"], current);
+    let error = body(response).await;
+    assert_eq!(error["reason"], "shapes_revision_mismatch");
+    assert!(error.get("rows").is_none(), "{error}");
+
+    let response = read(&store, BOARD, Some(current)).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()["x-quipu-shapes-revision"], current);
+    assert_eq!(body(response).await["count"], 2);
+    assert_eq!(
+        read(&store, OTHER, Some(current)).await.status(),
+        StatusCode::FORBIDDEN
+    );
+    follow.abort();
+    let _ = follow.await;
+}
