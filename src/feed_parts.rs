@@ -81,7 +81,7 @@ impl PartBuilder {
             bytes: 0,
             session: None,
         };
-        builder.size = builder.empty_len();
+        builder.size = builder.empty_len(0);
         builder
     }
 
@@ -91,7 +91,7 @@ impl PartBuilder {
     #[must_use]
     pub fn in_session(mut self, session: &str, first_seq: u64) -> Self {
         self.session = Some((session.to_string(), first_seq));
-        self.size = self.empty_len();
+        self.size = self.empty_len(self.index);
         self
     }
 
@@ -99,7 +99,7 @@ impl PartBuilder {
     /// `{"source_tx", "index", "digest_before", "records"}`: keys sorted, compact,
     /// each record exactly as given. `before` is lowercase hex and needs no
     /// escaping. Writing it directly spares re-serializing every record.
-    fn part_data(&self, chunk: &[String], before: &str) -> String {
+    fn part_data(&self, index: usize, chunk: &[String], before: &str) -> String {
         let records: usize = chunk.iter().map(|r| r.len() + 1).sum();
         let mut out = String::with_capacity(records + 128);
         out.push_str("{\"digest_before\":\"");
@@ -107,10 +107,10 @@ impl PartBuilder {
         out.push('"');
         if let Some((_, first)) = &self.session {
             out.push_str(",\"frame_seq\":");
-            out.push_str(&(first + self.index as u64).to_string());
+            out.push_str(&(first + index as u64).to_string());
         }
         out.push_str(",\"index\":");
-        out.push_str(&self.index.to_string());
+        out.push_str(&index.to_string());
         out.push_str(",\"records\":[");
         for (i, record) in chunk.iter().enumerate() {
             if i > 0 {
@@ -133,12 +133,12 @@ impl PartBuilder {
 
     /// The empty part, sized with a placeholder digest of the final length,
     /// so the real part can never be larger than the one that was measured.
-    fn empty_len(&self) -> usize {
+    fn empty_len(&self, index: usize) -> usize {
         // With a session, the frame_seq is sized at its widest (u64::MAX).
         let widest = self.session.as_ref().map_or(0, |(_, first)| {
-            u64::MAX.to_string().len() - (first + self.index as u64).to_string().len()
+            u64::MAX.to_string().len() - (first + index as u64).to_string().len()
         });
-        self.part_data(&[], &"0".repeat(64)).len() + widest
+        self.part_data(index, &[], &"0".repeat(64)).len() + widest
     }
 
     /// Add one record. Returns the part this record closed, if the record did
@@ -147,6 +147,7 @@ impl PartBuilder {
     /// # Errors
     ///
     /// [`RecordTooLarge`] when the record alone exceeds a part.
+    /// The builder is unchanged on error.
     pub fn push(&mut self, record: &Value) -> Result<Option<String>, RecordTooLarge> {
         self.push_line(record.to_string())
     }
@@ -157,20 +158,30 @@ impl PartBuilder {
     /// # Errors
     ///
     /// [`RecordTooLarge`] when the record alone exceeds a part.
+    /// The builder is unchanged on error.
     pub fn push_line(&mut self, record: String) -> Result<Option<String>, RecordTooLarge> {
         // Sizes add exactly: an array serializes as `[`, the items joined by
         // `,`, and `]`, so a part is its empty frame plus each record plus a
         // comma.
         let text = record.len();
-        let mut closed = None;
-        if !self.chunk.is_empty() && self.size + text + 1 > self.max_len {
-            closed = Some(self.close());
-        }
         let len = text + usize::from(!self.chunk.is_empty());
-        if self.size + len > self.max_len {
-            return Err(RecordTooLarge);
-        }
-        self.size += len;
+        let closed = if self.size + len <= self.max_len {
+            self.size += len;
+            None
+        } else {
+            // Check the next index (which may gain a digit) before closing:
+            // an error cannot return the closed part to the caller.
+            if self.chunk.is_empty() {
+                return Err(RecordTooLarge);
+            }
+            let next_size = self.empty_len(self.index + 1) + text;
+            if next_size > self.max_len {
+                return Err(RecordTooLarge);
+            }
+            let part = self.close();
+            self.size = next_size;
+            Some(part)
+        };
         self.records += 1;
         self.chunk.push(record);
         Ok(closed)
@@ -179,11 +190,10 @@ impl PartBuilder {
     fn close(&mut self) -> String {
         let before = hex::encode(self.hasher.clone().finalize());
         let chunk = std::mem::take(&mut self.chunk);
-        let data = self.part_data(&chunk, &before);
+        let data = self.part_data(self.index, &chunk, &before);
         self.hasher.update(data.as_bytes());
         self.bytes += data.len();
         self.index += 1;
-        self.size = self.empty_len();
         data
     }
 
@@ -238,6 +248,54 @@ mod tests {
                 data
             })
             .collect()
+    }
+
+    #[test]
+    fn oversized_record_preserves_the_accepted_prefix() {
+        let records = [json!({"id": 1}), json!({"id": 2}), json!({"id": 3})];
+        let budget = reference_parts(7, usize::MAX, &records[..1])[0].len();
+        let check = |builder: PartBuilder, mut parts: Vec<String>, accepted: &[Value]| {
+            let (last, summary) = builder.finish();
+            parts.extend(last);
+            let expected = reference_parts(7, budget, accepted);
+            assert_eq!(parts, expected);
+            assert_eq!(summary.parts, expected.len());
+            assert_eq!(summary.records, accepted.len());
+            let data = expected.concat();
+            assert_eq!(summary.bytes, data.len());
+            assert_eq!(summary.digest, hex::encode(Sha256::digest(data)));
+        };
+
+        let mut builder = PartBuilder::with_max_len(7, budget);
+        assert_eq!(builder.push(&records[0]), Ok(None));
+        let first = builder.push(&records[1]).unwrap().unwrap();
+        // One byte too large even in an otherwise empty part.
+        assert_eq!(builder.push(&json!({"id": 10})), Err(RecordTooLarge));
+        check(builder, vec![first], &records[..2]);
+
+        let mut retry = PartBuilder::with_max_len(7, budget);
+        let mut parts = Vec::new();
+        for record in &records {
+            parts.extend(retry.push(record).unwrap());
+        }
+        check(retry, parts, &records);
+    }
+
+    #[test]
+    fn rejection_accounts_for_a_wider_next_index() {
+        let row = json!({"id": 1});
+        let budget = reference_parts(7, usize::MAX, std::slice::from_ref(&row))[0].len();
+        let mut builder = PartBuilder::with_max_len(7, budget);
+        let mut parts = Vec::new();
+        let records = vec![row; 10];
+        for record in &records {
+            parts.extend(builder.push(record).unwrap());
+        }
+        assert_eq!(builder.push(&records[0]), Err(RecordTooLarge));
+        let (last, summary) = builder.finish();
+        parts.extend(last);
+        assert_eq!(parts, reference_parts(7, budget, &records));
+        assert_eq!(summary.records, records.len());
     }
 
     /// Writing the part text directly is byte-identical to `serde_json`'s
