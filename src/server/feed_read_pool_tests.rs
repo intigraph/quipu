@@ -36,21 +36,28 @@ where
         )
         .unwrap();
     }
-    let shared: crate::SharedStore = Arc::new(handle);
+    while_writer_held(Arc::new(handle), call).await
+}
+
+async fn while_writer_held<F, Fut>(shared: crate::SharedStore, call: F) -> Fut::Output
+where
+    F: FnOnce(crate::SharedStore) -> Fut,
+    Fut: std::future::Future,
+{
     let (ready_tx, ready_rx) = std::sync::mpsc::channel();
     let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
     let held = shared.clone();
     let holder = std::thread::spawn(move || {
         let _writer = held.lock();
         ready_tx.send(()).unwrap();
-        let _ = release_rx.recv();
+        release_rx.recv_timeout(Duration::from_secs(5))
     });
     ready_rx.recv().unwrap();
     let outcome = tokio::time::timeout(Duration::from_secs(1), call(shared)).await;
     // Release the holder even when the timeout caught a regression.
-    release_tx.send(()).unwrap();
-    holder.join().unwrap();
-    matches!(outcome, Ok(true))
+    let _ = release_tx.send(());
+    holder.join().unwrap().expect("writer release timed out");
+    outcome.expect("feed handler queued behind a held writer")
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -86,6 +93,61 @@ async fn events_poll_by_consumer_does_not_wait_on_the_writer() {
     .await;
     assert!(ok, "GET /events?consumer= queued behind a held writer");
     recorded_wait("feed-consumer", "/events");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn graph_events_poll_by_consumer_does_not_wait_on_the_writer() {
+    const GRAPH: &str = "https://example.org/graph/feed";
+    const OTHER: &str = "https://example.org/graph/other";
+    const TS: &str = "2026-01-01T00:00:00Z";
+
+    let (_dir, handle) = crate::tests::pooled_handle(2);
+    let (committed, next) = {
+        let mut store = handle.lock();
+        for graph in [GRAPH, OTHER] {
+            store.graph_create_recorded(graph, TS, None).unwrap();
+        }
+        let append = |store: &mut quipu::Store, graph: &str, subject: &str| {
+            let id = store.committed_graph_id(graph).unwrap().unwrap();
+            let datum = quipu::store::Datum {
+                entity: store.intern(subject).unwrap(),
+                attribute: store.intern("urn:feed:value").unwrap(),
+                value: quipu::Value::Str("present".into()),
+                valid_from: TS.into(),
+                valid_to: None,
+                op: quipu::Op::Assert,
+            };
+            store
+                .transact_to_graph(&[datum], TS, None, None, id)
+                .unwrap();
+            store.latest_event_offset_in(Some(graph)).unwrap()
+        };
+        let committed = append(&mut store, GRAPH, "urn:feed:seen");
+        assert!(committed > 0);
+        store
+            .commit_consumer_in("reader", Some(GRAPH), committed, TS)
+            .unwrap();
+        let next = append(&mut store, GRAPH, "urn:feed:new");
+        assert!(next > committed);
+        assert!(append(&mut store, OTHER, "urn:feed:other") > committed);
+        (committed, next)
+    };
+
+    let params = serde_json::from_value(json!({"graph": GRAPH, "consumer": "reader"})).unwrap();
+    let body = while_writer_held(Arc::new(handle), |s| {
+        feed::events_graph_get(State(s), headers("feed-graph"), Query(params))
+    })
+    .await
+    .unwrap()
+    .0;
+    assert_eq!(body["committed_offset"], committed);
+    assert_eq!(body["next_offset"], next);
+    assert_eq!(body["lag"], 0);
+    let rows = body["events"].as_array().unwrap();
+    assert_eq!(rows.len(), 1, "{body}");
+    assert_eq!(rows[0]["graph"], GRAPH);
+    assert_eq!(rows[0]["subject"], "urn:feed:new");
+    assert_eq!(rows[0]["offset"], next);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

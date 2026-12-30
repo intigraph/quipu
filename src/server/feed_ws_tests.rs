@@ -717,3 +717,6 @@ async fn a_finished_subscription_frees_its_place_without_another_message() {
     }
     assert_eq!(count(), 0, "an aborted subscription releases its place");
 }
+
+#[path = "feed_ws_sub_name_tests.rs"]
+mod sub_name;
