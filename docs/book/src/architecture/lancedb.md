@@ -105,7 +105,8 @@ cargo build --features lancedb
 Both backends implement this trait (defined in `src/vector.rs`). The listing
 shows the required methods; the trait also has default methods with
 overridable behaviour, including `vector_search_batch`, `vector_search_where`,
-`vector_search_among` and `current_embedding_text`:
+`vector_search_among`, `vector_scores_at_least`,
+`vector_scores_at_least_batch` and `current_embedding_text`:
 
 ```rust
 pub trait KnowledgeVectorStore {

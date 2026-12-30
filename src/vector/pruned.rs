@@ -126,6 +126,18 @@ impl<'a> Query<'a> {
     }
 }
 
+/// The top `limit` over all of one query's ranges, given each range's top
+/// `limit`. The ranges number their rows in one common scan order.
+pub(super) fn merge(ranges: Vec<Query<'_>>, limit: usize) -> Vec<(i64, f64)> {
+    let mut all = TopK::new(0);
+    for range in ranges {
+        all.items.extend(range.top.items);
+    }
+    let mut merged = all.into_sorted();
+    merged.truncate(limit);
+    merged
+}
+
 /// Bounded top-`k` by score, ties broken by scan order (earlier wins).
 ///
 /// Equivalent to collecting every `(score, seq)`, stable-sorting by score

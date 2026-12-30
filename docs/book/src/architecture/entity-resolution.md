@@ -50,6 +50,8 @@ results:
    one text, embedded, and searched against the existing vector index (SQLite
    or LanceDB — the same index `/search` uses, no separate store). Only runs
    when an embedding provider is configured.
+   The search returns entity ids and scores at or above the threshold, up to
+   three times `top_k` of them.
 2. **Canonical name matching** — the name is compared against every current
    `rdfs:label` value. A case-insensitive exact match scores `1.0`; otherwise
    Jaro-Winkler string similarity applies, which catches typos and case

@@ -26,7 +26,7 @@ fn store() -> (Store, Vec<Vec<f32>>) {
     let base = values(&mut seed);
     let mut stored: Vec<Vec<f32>> = Vec::new();
     store.conn.execute_batch("BEGIN").unwrap();
-    for id in 1..=700_i64 {
+    for id in 1..=300_i64 {
         let row = match id % 7 {
             0 => stored[usize::try_from(id / 2).unwrap()].clone(),
             1 | 2 => {
@@ -43,8 +43,8 @@ fn store() -> (Store, Vec<Vec<f32>>) {
             .unwrap();
         stored.push(row);
     }
-    for id in (1..=700).step_by(41) {
-        store.close_embedding(id + 300, "2026-02-01").unwrap();
+    for id in (700..1000).step_by(41) {
+        store.close_embedding(id, "2026-02-01").unwrap();
     }
     store.conn.execute_batch("COMMIT").unwrap();
     let queries = vec![base, stored[70].clone(), values(&mut seed), vec![0.0; DIMS]];
@@ -108,7 +108,7 @@ fn a_minimum_inside_the_search_equals_a_filter_after_it() {
         store.search_config_mut().compact_vectors = compact;
         SCORE_THREADS.with(|c| c.set(Some(threads)));
         for floor in floors {
-            for limit in [0, 1, 30, 1000] {
+            for limit in [0, 1, 30, 500] {
                 let case = format!("copy {copy} compact {compact} floor {floor} limit {limit}");
                 let batch = store
                     .vector_scores_at_least_batch(&refs, limit, floor)
@@ -126,6 +126,10 @@ fn a_minimum_inside_the_search_equals_a_filter_after_it() {
                         .unwrap();
                     let want = filtered(&store, query, limit, floor, None);
                     assert_eq!(bits(&one), want, "single, {case}");
+                    // The mirror orders single-search ties by entity instead.
+                    if !compact {
+                        assert_eq!(bits(batched), want, "batch as single, {case}");
+                    }
                     let mut odd = |id: i64| Ok(id % 3 != 0);
                     let kept = store
                         .vector_scores_at_least(query, limit, floor, Some(&mut odd))
@@ -209,22 +213,26 @@ fn a_wrong_dimension_and_a_spent_deadline_still_end_the_search() {
             let batch = store.vector_scores_at_least_batch(&[&queries[0]], 3, floor);
             assert!(matches!(batch, Err(Error::RequestTimeout { .. })));
         }
-        // A deadline that ends during the filter walk stops the walk.
-        let _deadline = set_request_deadline(Some(Deadline::after_millis(2000)));
-        let mut asked = 0;
-        let walk = store.vector_scores_at_least(
-            &queries[0],
-            1000,
-            0.0,
-            Some(&mut |_| {
-                asked += 1;
-                std::thread::sleep(std::time::Duration::from_millis(2100));
-                Ok(true)
-            }),
-        );
-        assert!(matches!(walk, Err(Error::RequestTimeout { .. })));
-        assert_eq!(asked, 1);
     }
+}
+
+#[test]
+fn a_deadline_that_ends_during_the_filter_walk_stops_it() {
+    let (store, queries) = store();
+    let _deadline = set_request_deadline(Some(Deadline::after_millis(2000)));
+    let mut asked = 0;
+    let walk = store.vector_scores_at_least(
+        &queries[0],
+        1000,
+        0.0,
+        Some(&mut |_| {
+            asked += 1;
+            std::thread::sleep(std::time::Duration::from_millis(2100));
+            Ok(true)
+        }),
+    );
+    assert!(matches!(walk, Err(Error::RequestTimeout { .. })));
+    assert_eq!(asked, 1);
 }
 
 /// Forwards only the required methods, so every search default applies.

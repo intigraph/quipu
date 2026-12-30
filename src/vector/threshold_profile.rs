@@ -6,6 +6,7 @@ use std::time::Instant;
 use super::{Shape, centers, fixture, ms, percentiles, queries, sizes};
 use crate::Store;
 use crate::vector::KnowledgeVectorStore;
+use crate::vector::current_cache::SCORE_THREADS;
 use crate::vector::threshold::at_least;
 
 const MOVED: &str = "urn:bench:g";
@@ -109,10 +110,13 @@ fn resolution_vector_phase_split() {
 
 /// The vector phase before and after the minimum score moved into the search,
 /// alternating per query in one process. `cpu` is the mean per search over all
-/// threads; the medians are wall time.
+/// threads; the medians are wall time. `QUIPU_VECTOR_BENCH_CALLS` distinct
+/// calls (default 3) repeat; the first pass over them warms the file's pages
+/// and is not counted. With 24 of them, each search reads new rows.
 #[test]
 #[ignore = "explicit offline release benchmark on synthetic production-shaped data"]
 fn resolution_vector_phase_before_and_after() {
+    let distinct = std::env::var("QUIPU_VECTOR_BENCH_CALLS").map_or(3, |n| n.parse().unwrap());
     let centers = centers();
     let dir = tempfile::tempdir().unwrap();
     for rows in sizes() {
@@ -149,13 +153,19 @@ fn resolution_vector_phase_before_and_after() {
                 let mut wall: [Vec<f64>; 2] = Default::default();
                 let mut cpu = [0.0; 2];
                 let mut found = 0;
-                for (round, call) in refs.chunks(per_call).cycle().take(24).enumerate() {
+                let calls: Vec<_> = refs.chunks(per_call).take(distinct).collect();
+                let warming = if distinct < 24 { calls.len() } else { 0 };
+                for (round, call) in calls.iter().cycle().take(warming + 24).enumerate() {
+                    let counted = round >= warming;
                     let mut answers: [Vec<Vec<(i64, f64)>>; 2] = Default::default();
                     for arm in [round % 2, 1 - round % 2] {
                         let mut keep =
                             |id| Ok(!frozen.as_ref().unwrap().holds_only(&store, id, None)?);
                         let filter: Option<&mut dyn FnMut(i64) -> crate::Result<bool>> =
                             frozen.is_some().then_some(&mut keep as _);
+                        // A batch was ranked on the calling thread before.
+                        let serial = arm == 0 && per_call > 1;
+                        SCORE_THREADS.with(|c| c.set(serial.then_some(1)));
                         let (cpu_start, start) = (cpu_ms(), Instant::now());
                         answers[arm] = match (arm, per_call) {
                             (0, 1) => {
@@ -182,11 +192,15 @@ fn resolution_vector_phase_before_and_after() {
                                 .vector_scores_at_least_batch(call, limit, threshold)
                                 .unwrap(),
                         };
-                        wall[arm].push(ms(start));
-                        cpu[arm] += cpu_ms() - cpu_start;
+                        if counted {
+                            wall[arm].push(ms(start));
+                            cpu[arm] += cpu_ms() - cpu_start;
+                        }
                     }
                     assert_eq!(answers[0], answers[1], "both arms must answer alike");
-                    found += answers[0].iter().map(Vec::len).sum::<usize>();
+                    if counted {
+                        found += answers[0].iter().map(Vec::len).sum::<usize>();
+                    }
                 }
                 let calls = wall[0].len();
                 for (arm, label) in ["before", "after"].iter().enumerate() {

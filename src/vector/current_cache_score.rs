@@ -1,4 +1,5 @@
-//! Scoring the shared copy for one query, split across a few threads.
+//! Scoring the shared copy for one query, split across a few threads. The
+//! batched ranking uses the same split.
 //!
 //! A full-store semantic search scores every current vector. On a
 //! production-size store that loop dominated the vector phase while the
@@ -89,6 +90,25 @@ impl Snapshot {
             norm: squared_norm(query).sqrt(),
             floor: floor.map(|floor| (floor, Precheck::new(query))),
         };
+        let parts = self.in_ranges(|start, end| self.score_range(&scan, start, end))?;
+        let mut out = Vec::with_capacity(if floor.is_some() {
+            0
+        } else {
+            self.rows.len() - self.dead
+        });
+        for part in parts {
+            out.extend(part);
+        }
+        members::count_scored_rows(out.len());
+        Ok(Some(out))
+    }
+
+    /// `work` over contiguous [`BLOCK`]-aligned row ranges covering the copy, on
+    /// a few threads when it is large. Results are in row order.
+    pub(super) fn in_ranges<T: Send>(
+        &self,
+        work: impl Fn(usize, usize) -> Result<T> + Sync,
+    ) -> Result<Vec<T>> {
         let total = self.rows.len();
         let threads = thread_count(total - self.dead);
         let per = total.div_ceil(threads).next_multiple_of(BLOCK);
@@ -97,8 +117,8 @@ impl Snapshot {
             .map(|start| (start, (start + per).min(total)))
             .collect();
         let deadline = crate::time::request_deadline();
-        let (scan, this) = (&scan, self);
-        let parts: Vec<Result<Scores>> = std::thread::scope(|scope| {
+        let work = &work;
+        std::thread::scope(|scope| {
             let spawned: Vec<_> = ranges
                 .iter()
                 .skip(1)
@@ -107,36 +127,24 @@ impl Snapshot {
                         .name("quipu-vector-score".into())
                         .spawn_scoped(scope, move || {
                             let _deadline = crate::time::set_request_deadline(deadline);
-                            this.score_range(scan, start, end)
+                            work(start, end)
                         });
                     (start, end, worker.ok())
                 })
                 .collect();
-            let head = ranges
-                .first()
-                .map_or_else(|| Ok(Vec::new()), |&(s, e)| self.score_range(scan, s, e));
-            std::iter::once(head)
+            let head = ranges.first().map(|&(start, end)| work(start, end));
+            head.into_iter()
                 .chain(spawned.into_iter().map(|(start, end, worker)| {
                     match worker {
                         Some(handle) => handle
                             .join()
                             .unwrap_or_else(|panic| std::panic::resume_unwind(panic)),
-                        // A thread that could not start: score its range here.
-                        None => self.score_range(scan, start, end),
+                        // A thread that could not start: do its range here.
+                        None => work(start, end),
                     }
                 }))
                 .collect()
-        });
-        let mut out = Vec::with_capacity(if floor.is_some() {
-            0
-        } else {
-            total - self.dead
-        });
-        for part in parts {
-            out.extend(part?);
-        }
-        members::count_scored_rows(out.len());
-        Ok(Some(out))
+        })
     }
 
     /// Live rows `start..end` (a `BLOCK`-aligned `start`) with their scores.

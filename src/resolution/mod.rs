@@ -261,6 +261,9 @@ fn resolve_one(
     )
 }
 
+/// `(entity_id, score)` of the entities one vector search found, best first.
+pub(crate) type VectorScores = Vec<(i64, f64)>;
+
 /// Phase 1 for a whole batch: embed every text, then ONE vector search call.
 ///
 /// Result `i` is what [`resolve_one`] would have searched for `texts[i]`:
@@ -274,7 +277,7 @@ pub(crate) fn batch_vector_matches(
     texts: &[String],
     threshold: f64,
     top_k: usize,
-) -> Result<Vec<Option<Vec<(i64, f64)>>>> {
+) -> Result<Vec<Option<VectorScores>>> {
     let mut embeddings = Vec::with_capacity(texts.len());
     for text in texts {
         crate::time::check_request_deadline()?;
