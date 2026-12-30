@@ -34,7 +34,8 @@ AGGREGATES |= {job + '-bypass' for job in TWINS}
 # Owns the required context `Test (shacl)`: passes only when both suites did, and
 # reports the bypass itself, so that context needs no twin.
 AGGREGATES.add('test-shacl-verdict')
-SUITES = {'test-shacl': ('SHACL', ['cargo test --no-default-features --features shacl',
+SUITES = {'test-shacl': ('SHACL', ['python3 scripts/ci/pendant-merge-check.py --preflight',
+              'cargo test --no-default-features --features shacl',
               'cargo test --no-default-features --features shacl --features ha-read-profile --lib ha_read::',
               'cargo test --no-default-features --features shacl --features ha-read-profile --lib read_authorization::',
               'cargo build --locked --features shacl --bin quipu',

@@ -608,6 +608,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      - name: Preflight pendant Git history
+        run: python3 scripts/ci/pendant-merge-check.py --preflight
       - uses: dtolnay/rust-toolchain@stable
       - uses: actions/cache@v4
         with:
