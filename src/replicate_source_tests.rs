@@ -1240,3 +1240,131 @@ fn scoped_shape_history_filters_before_signing_and_installation() {
     ));
     assert!(applier.relay_shapes_revision(&dst).unwrap().is_none());
 }
+
+#[test]
+fn relay_shape_proof_is_reverified_after_mismatch_retry_and_reopen() {
+    use crate::read_authorization::profile::ShapeScope::Graph;
+
+    let mut src = source();
+    src.load_shapes("rules", "<urn:a> <urn:p> <urn:b> .", T)
+        .unwrap();
+    let key = identity();
+    let connect = |src: &Store, since, name: &str| {
+        let (mut session, open) =
+            Session::open(src, &request(src, since), name.into(), key.clone()).unwrap();
+        session.include_scoped_shapes(
+            &[("rules".into(), Graph(BOARD.into()))].into(),
+            &[BOARD.into()].into(),
+            &Default::default(),
+        );
+        (session, open)
+    };
+    let (mut session, open) = connect(&src, 0, "initial");
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("relay.db");
+    let store_id = src.store_id().unwrap();
+    let open_relay = |scope: &str| {
+        let dst = Store::open(path.to_str().unwrap()).unwrap();
+        let mut applier = Applier::open(&dst).unwrap();
+        applier.trust_stream(&key.public_key_hex(), scope);
+        applier
+            .bind_relay(&dst, &store_id, &key.public_key_hex(), scope)
+            .unwrap();
+        (dst, applier)
+    };
+    let (mut dst, mut applier) = open_relay(session.scope());
+    feed(&mut dst, &mut applier, &[open], 1);
+    let (frames, _) = session.poll(&src, 100, None).unwrap();
+    feed(&mut dst, &mut applier, &frames, 2);
+    let before = applier.coverage().unwrap();
+    let progress = applier.progress().unwrap().clone();
+    let revision = applier.relay_shapes_revision(&dst).unwrap().unwrap();
+    let installed = dst.list_shapes().unwrap();
+
+    // A shape-only transaction advances coverage without sending a fact frame.
+    src.load_shapes("rules", "<urn:a> <urn:p> <urn:c> .", "2026-10-25T00:00:00Z")
+        .unwrap();
+    let watermark = src.latest_tx_id().unwrap();
+    assert_eq!(watermark, before + 1);
+    let (mut frames, _) = session.poll(&src, 100, None).unwrap();
+    assert_eq!(frames.len(), 1);
+    let mut data: Json = serde_json::from_str(&frames[0].data).unwrap();
+    let next = data["shapes_v1"]["revision"].as_str().unwrap().to_owned();
+    assert_ne!(next, revision);
+    // Keep the signed revision intact but supply history that disagrees with it.
+    data["shapes_v1"]["rows"][0]["turtle"] = json!("<urn:a> <urn:p> <urn:wrong> .");
+    frames[0].data = data.to_string();
+    assert!(matches!(
+        &feed(&mut dst, &mut applier, &frames, 3)[..],
+        [Outcome::Refused { reason }] if reason == "missing or mismatched shapes revision"
+    ));
+    assert_eq!(applier.coverage(), Some(before));
+    assert_eq!(dst.list_shapes().unwrap(), installed);
+    drop((applier, dst));
+
+    let (mut dst, mut applier) = open_relay(session.scope());
+    assert_eq!(applier.progress(), Some(&progress));
+    assert_eq!(applier.coverage(), Some(before));
+    assert_eq!(applier.relay_shapes_revision(&dst).unwrap(), None);
+    assert_eq!(dst.list_shapes().unwrap(), installed);
+    let local = crate::replicate_shapes::revision(&dst).unwrap();
+    assert!(crate::replicate_shapes::matches(&local, &revision));
+
+    let (mut retry, open) = connect(&src, applier.coverage().unwrap(), "retry");
+    feed(&mut dst, &mut applier, &[open], 4);
+    let (frames, _) = retry.poll(&src, 100, None).unwrap();
+    assert_eq!(
+        feed(&mut dst, &mut applier, &frames, 5),
+        vec![Outcome::CoverageAdvanced { watermark }]
+    );
+    assert_eq!(dst.list_shapes().unwrap(), src.list_shapes().unwrap());
+    assert_eq!(
+        applier.relay_shapes_revision(&dst).unwrap().as_ref(),
+        Some(&next)
+    );
+    assert_eq!(
+        feed(&mut dst, &mut applier, &frames, 6),
+        vec![Outcome::Resume { from: watermark }]
+    );
+    drop((applier, dst));
+
+    let (mut dst, mut applier) = open_relay(retry.scope());
+    // Only coverage moves for a shape-only transaction.
+    assert_eq!(applier.progress(), Some(&progress));
+    assert_eq!(applier.coverage(), Some(watermark));
+    assert_eq!(dst.list_shapes().unwrap(), src.list_shapes().unwrap());
+    let history = crate::replicate_shapes::Snapshot::read(&dst).unwrap();
+    assert!(crate::replicate_shapes::matches(&history.revision, &next));
+    // The history is durable, but its proof belongs to the closed session.
+    assert_eq!(applier.relay_shapes_revision(&dst).unwrap(), None);
+
+    // A signed reference to the matching history cannot replace a full table.
+    let since = progress.source_tx;
+    let (mut reference, open) = connect(&src, since, "reference");
+    feed(&mut dst, &mut applier, &[open], 7);
+    assert_eq!(applier.relay_shapes_revision(&dst).unwrap(), None);
+    let (mut frames, _) = reference.poll(&src, 100, None).unwrap();
+    assert_eq!(frames.len(), 1);
+    let mut data: Json = serde_json::from_str(&frames[0].data).unwrap();
+    assert_eq!(data["shapes_v1"]["revision"], next);
+    data["shapes_v1"].as_object_mut().unwrap().remove("rows");
+    frames[0].data = data.to_string();
+    assert!(matches!(
+        &feed(&mut dst, &mut applier, &frames, 8)[..],
+        [Outcome::Refused { reason }] if reason == "missing or mismatched shapes revision"
+    ));
+    assert_eq!(applier.relay_shapes_revision(&dst).unwrap(), None);
+    assert_eq!(applier.coverage(), Some(watermark));
+
+    // A fresh full table proves the same revision without moving the cursor.
+    let (mut fresh, open) = connect(&src, since, "fresh");
+    feed(&mut dst, &mut applier, &[open], 9);
+    let (frames, _) = fresh.poll(&src, 100, None).unwrap();
+    assert_eq!(
+        feed(&mut dst, &mut applier, &frames, 10),
+        vec![Outcome::CoverageAdvanced { watermark }]
+    );
+    assert_eq!(applier.relay_shapes_revision(&dst).unwrap(), Some(next));
+    assert_eq!(applier.progress(), Some(&progress));
+    assert_eq!(applier.coverage(), Some(watermark));
+}
