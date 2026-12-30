@@ -243,8 +243,8 @@ impl Policy {
     }
 }
 
-/// Fusion preserves the semantic leg in similarity, even when a keyword
-/// literal supplies the snippet. Neither score nor evidence_score is a cosine.
+/// Fusion preserves the semantic leg in `similarity`, even when a keyword
+/// literal supplies the snippet. Neither `score` nor `evidence_score` is a cosine.
 fn cosine(row: &Value, rule: Option<&str>) -> Option<f64> {
     if rule == Some(KEYWORD_RULE) || row["evidence_mode"] == "lexical" {
         return None;
