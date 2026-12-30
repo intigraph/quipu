@@ -67,7 +67,9 @@ fn mixed_filters_report_loss_regardless_of_order_or_duplicates() {
     assert_eq!(store.prune_events(CUTOFF).unwrap(), 1);
 
     let disjoint = retained.map(String::from);
-    let kept = store.events_after(since, 10, Some(&disjoint), None).unwrap();
+    let kept = store
+        .events_after(since, 10, Some(&disjoint), None)
+        .unwrap();
     assert_eq!(kept.iter().map(|r| r.offset).collect::<Vec<_>>(), offsets);
 
     let mut mixed = [LAPSE, LAPSE, retained[0], retained[1]].map(String::from);
