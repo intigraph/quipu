@@ -296,6 +296,50 @@ async fn a_connection_holds_at_most_thirty_two_subscriptions() {
     assert_eq!(frame["id"], tx.to_string());
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn reusing_a_subscription_name_switches_only_its_own_graph() {
+    const WAIT: Duration = Duration::from_secs(5);
+    async fn expect_change(socket: &mut Socket, tx: i64) {
+        let frame = next(socket, WAIT).await.expect("expected a change");
+        assert_eq!(frame["sub"], "items", "{frame}");
+        assert_eq!(frame["event"], "quipu.changes", "{frame}");
+        assert_eq!(frame["id"], tx.to_string(), "{frame}");
+    }
+
+    let (shared, url) = serve().await;
+    let since = shared.read().latest_tx_id().unwrap();
+    let mut socket = connect(&url).await;
+    let mut peer = connect(&url).await;
+    send(&mut socket, subscribe("items", since, BOARD)).await;
+    send(&mut peer, subscribe("items", since, BOARD)).await;
+    let first = write(&shared, BOARD, "urn:board:first");
+    expect_change(&mut socket, first).await;
+    expect_change(&mut peer, first).await;
+
+    // Success is silent. The ordered refusal confirms removal before any more writes.
+    let remove = json!({"op": "unsubscribe", "sub": "items"});
+    send(&mut socket, remove.clone()).await;
+    send(&mut socket, remove).await;
+    let refusal = next(&mut socket, WAIT).await.expect("second unsubscribe");
+    assert_eq!(refusal["event"], "quipu.error", "{refusal}");
+    assert_eq!(refusal["sub"], "items");
+    assert_eq!(refusal["data"], "no such subscription");
+
+    let board = write(&shared, BOARD, "urn:board:gap");
+    let other = write(&shared, OTHER, "urn:other:gap");
+    send(&mut socket, subscribe("items", first, OTHER)).await;
+    expect_change(&mut socket, other).await;
+    expect_change(&mut peer, board).await;
+
+    // Each next expected frame follows a write outside its scope.
+    let board_live = write(&shared, BOARD, "urn:board:live");
+    let other_live = write(&shared, OTHER, "urn:other:live");
+    expect_change(&mut socket, other_live).await;
+    expect_change(&mut peer, board_live).await;
+    let board_last = write(&shared, BOARD, "urn:board:last");
+    expect_change(&mut peer, board_last).await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn idle_subscriptions_cost_no_reads() {
     let (shared, url) = serve().await;
