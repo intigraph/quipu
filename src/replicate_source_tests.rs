@@ -1262,12 +1262,13 @@ fn relay_shape_mismatch_preserves_cursor_and_retry_advances_once() {
     let (mut session, open) = connect(&src, 0, "initial");
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("relay.db");
+    let store_id = src.store_id().unwrap();
     let open_relay = |scope: &str| {
         let dst = Store::open(path.to_str().unwrap()).unwrap();
         let mut applier = Applier::open(&dst).unwrap();
         applier.trust_stream(&key.public_key_hex(), scope);
         applier
-            .bind_relay(&dst, &src.store_id().unwrap(), &key.public_key_hex(), scope)
+            .bind_relay(&dst, &store_id, &key.public_key_hex(), scope)
             .unwrap();
         (dst, applier)
     };
