@@ -19,6 +19,19 @@ use crate::feed;
 const BOARD: &str = "https://example.org/graph/board";
 const TS: &str = "2026-10-24T00:00:00Z";
 
+fn add_item(s: &mut quipu::Store, graph: &str, subject: &str) {
+    let g = s.committed_graph_id(graph).unwrap().unwrap();
+    let d = quipu::store::Datum {
+        entity: s.intern(subject).unwrap(),
+        attribute: s.intern("urn:p:x").unwrap(),
+        value: quipu::Value::Ref(s.intern("urn:o:1").unwrap()),
+        valid_from: TS.into(),
+        valid_to: None,
+        op: quipu::Op::Assert,
+    };
+    s.transact_to_graph(&[d], TS, None, None, g).unwrap();
+}
+
 fn store_with_root_and_board_events() -> crate::SharedStore {
     let (_dir, handle) = crate::tests::pooled_handle(0);
     std::mem::forget(_dir);
@@ -35,24 +48,9 @@ fn store_with_root_and_board_events() -> crate::SharedStore {
         )
         .unwrap();
         s.graph_create_recorded(BOARD, TS, None).unwrap();
+        add_item(&mut s, BOARD, "urn:board:item");
     }
-    let store = Arc::new(handle);
-    append_board_item(&store, "urn:board:item");
-    store
-}
-
-fn append_board_item(store: &crate::SharedStore, subject: &str) {
-    let mut s = store.lock();
-    let g = s.committed_graph_id(BOARD).unwrap().unwrap();
-    let d = quipu::store::Datum {
-        entity: s.intern(subject).unwrap(),
-        attribute: s.intern("urn:p:x").unwrap(),
-        value: quipu::Value::Ref(s.intern("urn:o:1").unwrap()),
-        valid_from: TS.into(),
-        valid_to: None,
-        op: quipu::Op::Assert,
-    };
-    s.transact_to_graph(&[d], TS, None, None, g).unwrap();
+    Arc::new(handle)
 }
 
 async fn get(s: &crate::SharedStore, graph_route: bool, q: Value) -> Result<Value, String> {
@@ -162,6 +160,81 @@ async fn a_graph_commit_never_moves_the_same_consumers_root_cursor() {
     assert_eq!(board["committed_offset"], 102, "{board}");
 }
 
+#[tokio::test]
+async fn one_consumer_resumes_two_named_graphs_independently() {
+    const OTHER: &str = "https://example.org/graph/other";
+    const BOARD_ITEMS: [&str; 3] = ["urn:b:1", "urn:b:2", "urn:b:3"];
+    const OTHER_ITEMS: [&str; 3] = ["urn:o:1", "urn:o:2", "urn:o:3"];
+
+    let (_dir, handle) = crate::tests::pooled_handle(0);
+    let s = Arc::new(handle);
+    {
+        let mut store = s.lock();
+        store.graph_create_recorded(BOARD, TS, None).unwrap();
+        store.graph_create_recorded(OTHER, TS, None).unwrap();
+        for (board, other) in BOARD_ITEMS.into_iter().zip(OTHER_ITEMS) {
+            add_item(&mut store, BOARD, board);
+            add_item(&mut store, OTHER, other);
+        }
+    }
+
+    async fn resume(s: &crate::SharedStore, graph: &str, offset: i64, expected: &[&str]) -> i64 {
+        let batch = get(s, true, json!({"graph": graph, "consumer": "reader"}))
+            .await
+            .unwrap();
+        assert_eq!(batch["committed_offset"], offset, "{batch}");
+        let events = batch["events"].as_array().unwrap();
+        assert_eq!(events.len(), expected.len(), "{batch}");
+        for (event, subject) in events.iter().zip(expected) {
+            assert_eq!(event["graph"], graph);
+            assert_eq!(event["subject"], *subject);
+        }
+        events[0]["offset"].as_i64().unwrap()
+    }
+
+    async fn advance(s: &crate::SharedStore, graph: &str, offset: i64) {
+        let reply = commit(
+            s,
+            true,
+            json!({"consumer_id": "reader", "graph": graph, "offset": offset}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(reply["graph"], graph);
+        assert_eq!(reply["committed_offset"], offset);
+    }
+
+    let b1 = resume(&s, BOARD, 0, &BOARD_ITEMS).await;
+    let o1 = resume(&s, OTHER, 0, &OTHER_ITEMS).await;
+    advance(&s, BOARD, b1).await;
+    let b2 = resume(&s, BOARD, b1, &BOARD_ITEMS[1..]).await;
+    resume(&s, OTHER, 0, &OTHER_ITEMS).await;
+
+    advance(&s, OTHER, o1).await;
+    resume(&s, BOARD, b1, &BOARD_ITEMS[1..]).await;
+    resume(&s, OTHER, o1, &OTHER_ITEMS[1..]).await;
+
+    advance(&s, BOARD, b2).await;
+    let b3 = resume(&s, BOARD, b2, &BOARD_ITEMS[2..]).await;
+    resume(&s, OTHER, o1, &OTHER_ITEMS[1..]).await;
+
+    let error = commit(
+        &s,
+        true,
+        json!({
+            "consumer_id": "reader", "graph": "https://example.org/graph/unregistered", "offset": b3
+        }),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        error.contains("not a registered committed named graph"),
+        "{error}"
+    );
+    resume(&s, BOARD, b2, &BOARD_ITEMS[2..]).await;
+    resume(&s, OTHER, o1, &OTHER_ITEMS[1..]).await;
+}
+
 async fn assert_board_cursor(
     s: &crate::SharedStore,
     consumer: &str,
@@ -185,7 +258,7 @@ async fn interleaved_consumers_resume_independently_on_the_same_graph() {
         "urn:board:d",
     ];
     for subject in &items[1..] {
-        append_board_item(&s, subject);
+        add_item(&mut s.lock(), BOARD, subject);
     }
     let log = get(&s, true, json!({"graph": BOARD, "since": 0}))
         .await

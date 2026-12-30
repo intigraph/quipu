@@ -190,6 +190,49 @@ async fn a_resumed_subscription_neither_loses_nor_repeats_a_change() {
     );
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn resumed_sum_matches_uninterrupted_playback_across_interleaved_graphs() {
+    let withheld = "urn:fluent:withheld";
+    let store = shared();
+    let start = store.read().latest_tx_id().unwrap();
+    let mut control = cursor(&store, start, GRANTED, COUNT);
+    let mut reader = cursor(&store, start, GRANTED, COUNT);
+
+    add(&store, WITHHELD, withheld, "other-first", 100);
+    let first = add(&store, GRANTED, COUNT, "first", 3);
+    assert_eq!(change(&frame(&mut control).await, COUNT), (first, sum(3)));
+    let (last, value) = change(&frame(&mut reader).await, COUNT);
+    assert_eq!((last, value), (first, sum(3)));
+    drop(reader);
+
+    add(&store, WITHHELD, withheld, "other-second", 200);
+    add(&store, GRANTED, COUNT, "zero", 0);
+    let second = add(&store, GRANTED, COUNT, "second", 4);
+    add(&store, WITHHELD, withheld, "other-third", 300);
+    let third = add(&store, GRANTED, COUNT, "third", -2);
+    let playback = [
+        change(&frame(&mut control).await, COUNT),
+        change(&frame(&mut control).await, COUNT),
+    ];
+    assert_eq!(playback, [(second, sum(7)), (third, sum(5))]);
+
+    let mut resumed = cursor(&store, last, GRANTED, COUNT);
+    for expected in playback {
+        assert_eq!(change(&frame(&mut resumed).await, COUNT), expected);
+    }
+
+    add(&store, WITHHELD, withheld, "other-live", 400);
+    let live = add(&store, GRANTED, COUNT, "live", 6);
+    for sub in [&mut control, &mut resumed] {
+        assert_eq!(change(&frame(sub).await, COUNT), (live, sum(11)));
+    }
+    // A distinct next frame exposes a repeated live update without a quiet timeout.
+    let next = add(&store, GRANTED, COUNT, "next", 1);
+    for sub in [&mut control, &mut resumed] {
+        assert_eq!(change(&frame(sub).await, COUNT), (next, sum(12)));
+    }
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_scoped_caller_follows_only_its_granted_graph_until_revoked() {
     let mut fixture = Fixture::new();

@@ -492,3 +492,6 @@ async fn member_scope_and_a_streams_frames() {
         "the cursor's lease is released"
     );
 }
+
+#[path = "feed_member_resume_tests.rs"]
+mod resume;
