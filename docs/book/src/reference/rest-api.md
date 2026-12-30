@@ -4184,9 +4184,9 @@ whether its graphs shared one lexical ranking scan. A search can return HTTP
 
 The last two count only searches that can share a scan: current keyword
 ranking, alone or in a hybrid search, over several graphs of one database.
-Historical searches (`valid_at`) and searches filtered by `entity_type`,
-`group_ids` or `fields` rank
-each graph separately, so they are not counted. Searches without keyword
+A search with `fields` shares its scan in the same way.
+Historical searches (`valid_at`) and searches filtered by `entity_type` or
+`group_ids` rank each graph separately, so they are not counted. Searches without keyword
 ranking, such as semantic searches or a hybrid search with `alpha` 1, are not
 counted either.
 

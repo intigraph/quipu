@@ -245,10 +245,10 @@ impl Store {
                 stream
             }
         };
-        // The shared scan ranks current, unfiltered rows. Count only rankings
-        // that could use it.
-        let shareable =
-            graphs.len() == 1 && allowed.is_none() && valid_at.is_none() && query.1.is_none();
+        // The shared scan ranks the current rows of every entity, within the
+        // selected fields if any. Count only rankings that could use it.
+        let shareable = graphs.len() == 1 && allowed.is_none() && valid_at.is_none();
+        let selected = query.1.map(|_| predicates.as_slice());
         let _counted = shareable.then(crate::metrics::search_shards::fanout::ranking);
         if shareable
             && let [graph] = graphs
@@ -256,6 +256,7 @@ impl Store {
             && let Some(hits) = batch.take(
                 shared::Key {
                     canonical,
+                    predicates: selected.map(<[_]>::to_vec),
                     expr: expr.clone(),
                     max,
                     limit,
@@ -269,7 +270,7 @@ impl Store {
                         None,
                         None,
                         ids,
-                        None,
+                        selected,
                         true,
                         |_| Ok(()),
                     )
@@ -285,7 +286,7 @@ impl Store {
             valid_at,
             allowed,
             graphs,
-            query.1.map(|_| predicates.as_slice()),
+            selected,
             false,
             evidence,
         )?;
