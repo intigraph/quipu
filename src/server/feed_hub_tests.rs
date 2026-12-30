@@ -425,3 +425,75 @@ async fn a_predicate_filter_keeps_only_its_records_and_a_subject_filter_only_its
         Serve::Wait
     ));
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn mixed_subscribers_cost_one_store_read_per_commit() {
+    use super::RecordFilter;
+
+    let shared = shared();
+    let hub = Hub::of(&shared);
+    settled(&shared, &hub).await;
+    quiet(&hub).await;
+    let start = shared.read().latest_tx_id().unwrap();
+    let subject = RecordFilter {
+        subjects: Some(["urn:item:b"].into()),
+        ..Default::default()
+    };
+    let predicate = RecordFilter {
+        predicates: Some(["urn:p:status"].into()),
+        ..Default::default()
+    };
+    let other = RecordFilter {
+        graph: Some(OTHER),
+        ..Default::default()
+    };
+    let filters = [RecordFilter::default(), subject, predicate, other];
+    let mut positions = [(start, 0); 4];
+    let reads = || hub.reads.load(std::sync::atomic::Ordering::Relaxed);
+    let both = &["urn:p:status", "urn:p:title"][..];
+    let title = &["urn:p:title"][..];
+    let status = &["urn:p:status"][..];
+    // Expected attributes for all records, subject b, status and OTHER.
+    for (graph, entity, state, expected) in [
+        (BOARD, "urn:item:a", Some("open"), [both, &[], status, &[]]),
+        (BOARD, "urn:item:b", None, [title, title, &[], &[]]),
+        (OTHER, "urn:item:c", Some("open"), [both, &[], status, both]),
+    ] {
+        let before = reads();
+        match state {
+            Some(value) => write_two(&shared, graph, entity, value),
+            None => write(&shared, graph, entity),
+        }
+        settled(&shared, &hub).await;
+        quiet(&hub).await;
+        let tx = shared.read().latest_tx_id().unwrap();
+        assert_eq!(reads() - before, 1, "commit {tx}");
+        for ((filter, (cursor, scanned)), want) in filters.iter().zip(&mut positions).zip(expected)
+        {
+            if !want.is_empty() {
+                let Serve::Page(page) = hub.serve_filtered(*cursor, filter, scanned) else {
+                    panic!("missing page for {filter:?} at {tx}");
+                };
+                assert_eq!(page["since"], *cursor);
+                assert_eq!(page["next_tx"], tx);
+                let mut attributes = Vec::new();
+                for record in page["records"].as_array().unwrap() {
+                    assert_eq!(record["entity"], entity);
+                    assert_eq!(record["graph"], graph);
+                    attributes.push(record["attribute"].as_str().unwrap());
+                }
+                attributes.sort_unstable();
+                assert_eq!(attributes, want, "{filter:?} at {tx}");
+                *cursor = tx;
+            }
+            for _ in 0..2 {
+                assert!(matches!(
+                    hub.serve_filtered(*cursor, filter, scanned),
+                    Serve::Wait
+                ));
+                assert_eq!(*scanned, tx);
+                assert_eq!(reads() - before, 1, "{filter:?} at {tx}");
+            }
+        }
+    }
+}
