@@ -242,3 +242,17 @@ async fn native_http_attribution_preflight_requires_allowed_origin() {
         }
     }
 }
+
+#[test]
+fn native_query_pause_is_isolated_to_one_published_tool() {
+    let tools = crate::tool_definitions();
+    let callers: Vec<_> = tools
+        .iter()
+        .map(|tool| tool["name"].as_str().unwrap())
+        .filter(|name| endpoint(name).1 == "/query")
+        .collect();
+    assert_eq!(callers, ["quipu_query"]);
+    assert_eq!(endpoint("quipu_query").0, Method::POST);
+    assert_eq!(endpoint("quipu_ask").1, "/ask");
+    assert_eq!(endpoint("quipu_search").1, "/search");
+}

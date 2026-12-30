@@ -210,3 +210,29 @@ fn header_helpers_read_the_class_and_fall_back_to_the_agent() {
     assert_eq!(declared_class(&headers).as_deref(), Some("worker-task"));
     assert_eq!(metrics_agent_for(&headers).as_deref(), Some("worker-task"));
 }
+
+#[test]
+fn native_query_totals_cannot_identify_the_slow_request() {
+    fn window(first_status: u16, second_status: u16) -> String {
+        let metrics = AgentQueryMetrics::default();
+        let client = crate::request_usage::NATIVE_MCP_CLIENT;
+        for i in 0..MAX_AGENTS - 1 {
+            metrics.observe(client, "/query", Some(&format!("reader{i}")), 200, 0.0);
+        }
+        metrics.observe(client, "/query", Some("first"), first_status, 8.0);
+        metrics.observe(client, "/query", Some("second"), second_status, 2.0);
+        metrics.observe(client, "/ask", Some("second"), 408, 20.0);
+        let mut out = String::new();
+        metrics.render(&mut out);
+        out
+    }
+
+    let slow_timeout = window(408, 200);
+    assert!(slow_timeout.contains(
+        "quipu_http_agent_query_seconds_total{client=\"native-mcp\",agent=\"other\"} 10\n"
+    ));
+    assert!(slow_timeout.contains(
+        "quipu_http_agent_query_outcomes_total{client=\"native-mcp\",agent=\"other\",outcome=\"timeout\"} 1\n"
+    ));
+    assert_eq!(slow_timeout, window(200, 408));
+}
