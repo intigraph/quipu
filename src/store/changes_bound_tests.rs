@@ -119,6 +119,56 @@ fn the_bound_counts_the_metadata_every_record_repeats() {
 }
 
 #[test]
+fn the_bound_covers_escaped_metadata_on_scoped_retract_and_assert() {
+    let mut store = Store::open_in_memory().unwrap();
+    let g = store.graph_create("urn:graph:target").unwrap();
+    let other = store.graph_create("urn:graph:other").unwrap();
+    let mut old = datum(&store, "urn:e:1", Value::Int(1), Op::Assert);
+    store
+        .transact_to_graph(std::slice::from_ref(&old), T, None, None, g)
+        .unwrap();
+    old.op = Op::Retract;
+    let new = datum(&store, "urn:e:1", Value::Int(2), Op::Assert);
+    let control = datum(
+        &store,
+        "urn:e:2",
+        Value::Str("x".repeat(100_000)),
+        Op::Assert,
+    );
+    let actor = format!("Zoë\"\\{}", "\u{1}".repeat(2_000));
+    let source = format!("東京\n{}", "\u{2}".repeat(2_000));
+    let tx = store
+        .transact_graphs_atomic(
+            &[(g, vec![old, new]), (other, vec![control])],
+            T,
+            Some(&actor),
+            Some(&source),
+        )
+        .unwrap();
+
+    let page = store
+        .changes_in_graphs(tx - 1, 1, Capture::OldAndNewValues, &[g])
+        .unwrap();
+    assert_eq!(page.records.len(), 2);
+    assert_eq!(page.records[0]["op"], "retract");
+    assert_eq!(page.records[1]["op"], "assert");
+    for record in &page.records {
+        assert_eq!(record["tx"], tx);
+        assert_eq!(record["graph"], "urn:graph:target");
+        assert_eq!(record["actor"], actor);
+        assert_eq!(record["source"], source);
+    }
+    let (bound, actual) = bound_and_actual(&store, tx, g);
+    assert!(bound >= actual, "bound {bound} < actual {actual}");
+    // The other graph's record alone exceeds the entire scoped estimate.
+    let (_, other_actual) = bound_and_actual(&store, tx, other);
+    assert!(
+        bound < other_actual,
+        "bound {bound} includes unrelated data"
+    );
+}
+
+#[test]
 fn counting_stops_once_the_bound_passes_the_cap() {
     let mut store = Store::open_in_memory().unwrap();
     let g = store.graph_create("urn:graph:b").unwrap();
