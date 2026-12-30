@@ -64,10 +64,13 @@ The CLI, server and native MCP discover the cache at startup under
 provides the data root). Run them with the same data root. Explicit model
 and tokenizer paths still take precedence. Ordinary opens never download.
 
-If setup fails, the binaries stay installed and the installer warns you.
-Retry with a current full release and network access. Semantic search also
-requires ONNX Runtime. For releases using an external runtime, put the library
-on the loader path or set `ORT_DYLIB_PATH` to its full path before launch.
+If model setup fails, the binaries stay installed and the installer warns you.
+Retry with network access and a release that has `quipu model install` (0.18.0
+or later). Older pinned releases install without a model, so use
+`QUIPU_INSTALL_MODEL=0` with them.
+
+Semantic search also runs on ONNX Runtime. Whether you must supply it depends
+on the release. See [runtime and model by release](#runtime-and-model-by-release).
 Check `quipu doctor search --db graph.db` for provider readiness and vector
 count. Existing data needs a separate [backfill](../concepts/embeddings.md).
 
@@ -106,11 +109,8 @@ uses the directory. Do not remove the whole `~/.local` directory.
 
 ## Release archive
 
-Native archives built with `full,bundled-onnx` include the checksum-pinned CPU
-ONNX Runtime in both executables. Quipu extracts it to a private cache on first
-use. You still need a model, tokenizer and embedding configuration. A configured
-`ORT_DYLIB_PATH` takes precedence and an invalid path fails without fallback.
-Check `FEATURES.txt` for the requirements of older releases.
+Before you use semantic search, check
+[runtime and model by release](#runtime-and-model-by-release).
 
 The Windows release job downloads its published archive and checksum again,
 verifies the SHA-256 digest, and checks that both executables and the alias are present.
@@ -178,6 +178,25 @@ Do not extract a new archive over a running installation.
 and any archive/checksum files you separately retained. The example above
 cleans its temporary downloads automatically. No service is installed by
 extraction. Database removal is independent.
+
+### Runtime and model by release
+
+Semantic search needs a CPU runtime and a model. `FEATURES.txt` in the archive,
+or in `PREFIX/lib/quipu/TAG` after using the installer, shows which runtime
+the release has.
+
+| `FEATURES.txt` | ONNX Runtime | Default model |
+|----------------|--------------|---------------|
+| Lists `bundled-onnx` | Included in both executables. Quipu extracts it to a private cache on first use. | Set up by the installer, or run `quipu model install`. |
+| Does not list it (older releases) | Install it yourself. Put the library on the loader path or set `ORT_DYLIB_PATH` to its full path before launch. | The same from 0.18.0. Earlier releases have no `quipu model install`. |
+
+An explicit `ORT_DYLIB_PATH` always takes precedence, and an invalid path fails
+without falling back to the included runtime.
+
+Extracting an archive yourself never downloads a model. Run
+`quipu model install --db graph.db` once. If `graph.db` exists, this also
+[prepares vectors in it](../concepts/embeddings.md). The default model needs no
+embedding configuration. A custom model needs both paths set.
 
 ## Homebrew
 
@@ -297,7 +316,8 @@ then compressed into the executables. Default CPU startup never downloads a
 runtime. The optional GPU acquisition API verifies pinned downloads when
 explicitly requested after device eligibility checks.
 The default bundle supports Linux GNU x86-64/arm64, macOS x86-64/arm64 and
-Windows x86-64. A model and tokenizer are still separate inputs.
+Windows x86-64. Cargo does not install a model. Run `quipu model install` to add
+the default one.
 
 An explicit `ORT_DYLIB_PATH` remains authoritative, including for a matched GPU
 runtime. It must be selected before ONNX initialization; a failed explicit path

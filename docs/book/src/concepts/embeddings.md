@@ -16,7 +16,8 @@ with the setting omitted creates no keyword tables or write triggers.
 Quipu answers two different kinds of question. **Lexical** retrieval (SPARQL,
 `CONTAINS`, exact match) needs nothing but the fact log. **Semantic** retrieval
 (`/context`, `quipu_hybrid_search`, `/search` with `mode: "semantic"`) needs vectors, and vectors need
-an embedding provider. Explicit model installation supplies a pinned default.
+an embedding provider. The release installer sets up a pinned default model, and
+`quipu model install` does the same for other installations.
 With a fresh unindexed local store,
 plain-text `quipu_search` and `quipu_hybrid_search` instead return bounded lexical
 matches. No Bobbin service or model download is required for that fallback.
@@ -36,14 +37,18 @@ an empty successful answer. The response's candidate ceiling is not a claim of
 complete corpus or embedding coverage.
 
 Automatic embedding is enabled by default when a provider is configured.
-No model is downloaded automatically. To install the default explicitly:
+The [release installer](../getting-started/installation.md#release-installer)
+downloads the default model during installation unless you set
+`QUIPU_INSTALL_MODEL=0`. It never opens your database. Quipu itself never
+downloads a model when it opens a store or runs a search. If you skipped that
+step, extracted an archive yourself or used Cargo, install the model with:
 
 ```bash
 quipu model install --db graph.db
 quipu doctor search --db graph.db
 ```
 
-The installer pins `sentence-transformers/all-MiniLM-L6-v2` at revision
+The command pins `sentence-transformers/all-MiniLM-L6-v2` at revision
 `1110a243fdf4706b3f48f1d95db1a4f5529b4d41`, verifies the exact ONNX and tokenizer
 SHA-256 digests, and publishes verified files atomically. The files occupy about
 91 MB under `$XDG_DATA_HOME/quipu/models` (or `~/.local/share/quipu/models`;
@@ -52,11 +57,12 @@ An existing corrupt cache is refused and preserved. New CLI/server opens discove
 the installed default when both explicit model paths are unset; explicit paths
 remain authoritative. `auto_embed = false` disables automatic vector writes,
 including with a discovered model, while explicit semantic queries still work.
-The installer needs a build with `remote`; inference needs `onnx` and its runtime.
-A full build includes both features. Runtime distribution is separate from model
-installation.
+The command needs a build with `remote`; inference needs `onnx` and its runtime.
+A full build includes both features. Release archives whose `FEATURES.txt` lists
+`bundled-onnx` include the CPU runtime. Older archives need an external one. See
+[runtime and model by release](../getting-started/installation.md#runtime-and-model-by-release).
 
-If `graph.db` already exists, installation also prepares up to 1,024 ROOT
+If `graph.db` already exists, `quipu model install` also prepares up to 1,024 ROOT
 subjects in at most 32 passes of 32. The JSON `preparation` field reports
 completion, embedded count, concurrent skips, and a resume cursor. The command
 does not create a database when the selected path does not exist; it then
@@ -239,10 +245,11 @@ A loaded pendant alone must not be presented as browser semantic readiness.
 Two things are required, and having one without the other is the common
 failure:
 
-1. **The runtime.** Build with `--features onnx`. This supplies the ONNX
-   runtime *only*. It does not supply a model, and a build with the feature on
-   is not a build that can embed.
-2. **A model on disk, plus the paths to it** in `.bobbin/config.toml`:
+1. **The runtime.** Build with `--features bundled-onnx` to include the CPU
+   runtime, or with `--features onnx` to load an external one. Neither supplies
+   a model, so a build with the feature on is not yet a build that can embed.
+2. **A model on disk.** The installed default needs no configuration. For a
+   custom model, set the paths to it in `.bobbin/config.toml`:
 
 ```toml
 [quipu.embedding]
@@ -252,7 +259,7 @@ tokenizer_path = "models/all-MiniLM-L6-v2/tokenizer.json"
 dimension = 384
 ```
 
-The model files are fetched separately (for example from the
+Custom model files are fetched separately (for example from the
 `sentence-transformers/all-MiniLM-L6-v2` repository on Hugging Face). Sandboxed
 environments may not have network access to a model host, in which case the
 files have to be provisioned into the image or volume ahead of time.
@@ -260,7 +267,7 @@ files have to be provisioned into the image or volume ahead of time.
 `dimension` must match the model. For a custom model, set both `model_path`
 and `tokenizer_path`. Setting only one is a partial configuration and an
 error, as is an invalid one. Omitting both uses the installed default model
-if one was installed explicitly (see above). Otherwise it produces a visible
+if one is installed (see above). Otherwise it produces a visible
 unavailable status. The same setup is used by native CLI loaders and
 the server.
 
