@@ -213,6 +213,88 @@ fn out_of_order_timestamps_are_still_all_pruned() {
     assert_eq!(count(&store, "graph_events"), 5);
 }
 
+/// Every retained `(table, offset, ts)`, in the order a prune visits rows
+/// that share one instant: ROOT first, then named graphs, each by offset.
+fn retained(store: &Store) -> Vec<(&'static str, i64, String)> {
+    let mut out = Vec::new();
+    for table in ["events", "graph_events"] {
+        let mut stmt = store
+            .conn
+            .prepare(&format!(
+                "SELECT \"offset\", ts FROM {table} ORDER BY \"offset\""
+            ))
+            .unwrap();
+        let rows = stmt
+            .query_map([], |r| Ok((table, r.get(0)?, r.get(1)?)))
+            .unwrap();
+        out.extend(rows.map(Result::unwrap));
+    }
+    out
+}
+
+#[test]
+fn batches_smaller_than_a_group_of_equal_instants_converge_on_one_large_pass() {
+    // One expired instant, 2026-06-30T22:00:00Z, in spellings whose text
+    // order differs from their offset order. One spelling repeats, so a
+    // delete keyed on `ts` rather than on the row would overshoot.
+    const TIED: [&str; 6] = [
+        "2026-07-01T03:30:00+05:30",
+        "2026-06-30T22:00:00Z",
+        "2026-06-30T22:00:00Z",
+        "2026-06-30T17:00:00-05:00",
+        "2026-07-01T00:00:00+02:00",
+        "2026-06-30T22:00:00+00:00",
+    ];
+    // 04:00Z, inside the window although its text sorts before the cutoff.
+    const FRESH: &str = "2026-06-30T23:00:00-05:00";
+    let seeded = || {
+        let store = Store::open_in_memory().unwrap();
+        for table in ["events", "graph_events"] {
+            for (i, ts) in TIED.into_iter().enumerate() {
+                if i == 2 {
+                    insert_raw(&store, table, FRESH, 1);
+                }
+                insert_raw(&store, table, ts, 1);
+            }
+        }
+        store
+    };
+    let expired = 2 * TIED.len();
+
+    let single = seeded();
+    let before = retained(&single);
+    assert_eq!(before.len(), expired + 2);
+    assert_eq!(single.prune_events_batch(CUTOFF, 100).unwrap(), expired);
+    let expected = retained(&single);
+    let kept: Vec<_> = expected.iter().map(|(t, _, ts)| (*t, &**ts)).collect();
+    assert_eq!(kept, [("events", FRESH), ("graph_events", FRESH)]);
+
+    // Limits that do and do not divide the group, all smaller than it.
+    for limit in 1..TIED.len() {
+        let store = seeded();
+        assert_eq!(retained(&store), before);
+        let mut deleted = 0;
+        // A drain needs every full batch plus the short one that ends it.
+        for call in 0..=expired / limit {
+            let n = store.prune_events_batch(CUTOFF, limit).unwrap();
+            assert_eq!(n, limit.min(expired - deleted), "limit {limit} call {call}");
+            deleted += n;
+            // Exactly the first `deleted` tied rows are gone, no others.
+            let mut seen = 0;
+            let mut want = before.clone();
+            want.retain(|row| {
+                let tied = row.2 != FRESH;
+                seen += usize::from(tied);
+                !tied || seen > deleted
+            });
+            assert_eq!(retained(&store), want, "limit {limit} call {call}");
+        }
+        assert_eq!(deleted, expired, "limit {limit} did not drain the group");
+        assert_eq!(retained(&store), expected, "limit {limit}");
+        assert_eq!(store.prune_events_batch(CUTOFF, limit).unwrap(), 0);
+    }
+}
+
 #[test]
 fn a_graph_consumer_still_holds_its_uncommitted_rows() {
     let store = Store::open_in_memory().unwrap();
