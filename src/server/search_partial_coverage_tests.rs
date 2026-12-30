@@ -249,7 +249,7 @@ async fn timed_out_graph_with_no_rows_never_reads_as_a_genuine_empty_result() {
 
 #[tokio::test]
 async fn unsupported_candidate_stays_withheld_when_its_supporting_graph_times_out() {
-    let input = json!({"mode":"semantic","query":"quillmark scheduler allocation",
+    let input = json!({"mode":"semantic","query":"https://example.org/named-note scheduler allocation",
         "embedding":[1.0,0.0],"verbose":true});
     let (rest, mcp) = both(&fixture(false, false), &input).await;
     for out in [&rest, &mcp] {
@@ -263,7 +263,7 @@ async fn unsupported_candidate_stays_withheld_when_its_supporting_graph_times_ou
     for out in [&rest, &mcp] {
         assert_coverage(out, true);
         assert_eq!(out["context"]["outcome"], "NO CONTEXT", "{out}");
-        assert_eq!(out["context"]["reason"], "subject_not_covered", "{out}");
+        assert_eq!(out["context"]["reason"], "identifier_not_covered", "{out}");
         assert_eq!(out["context"]["coverage_partial"], true, "{out}");
         assert_eq!(out["insufficient_context"], true, "{out}");
         assert_eq!(out["context_results"], json!([]), "{out}");
@@ -344,7 +344,7 @@ async fn zero_rows_count_as_empty_only_when_every_graph_answered() {
 async fn partial_hits_and_rejected_candidates_keep_their_own_outcomes() {
     for (query, outcome, admitted) in [
         ("scheduler allocation notes", Outcome::Hits, 1),
-        ("quillmark scheduler allocation", Outcome::NoContext, 0),
+        ("quillmark-42 scheduler allocation", Outcome::NoContext, 0),
     ] {
         let stalled = fixture(true, false);
         let input = json!({"mode":"semantic","query":query,"embedding":[1.0,0.0],"verbose":true});

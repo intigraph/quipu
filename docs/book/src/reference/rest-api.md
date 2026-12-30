@@ -2614,7 +2614,7 @@ For `quipu-context/v1`, a refusal to admit ranked candidates looks like this:
   "context": {
     "contract": "quipu-context/v1",
     "outcome": "NO CONTEXT",
-    "reason": "subject_not_covered",
+    "reason": "no_result_above_floor",
     "similarity_floor": 0.52,
     "minimum_term_coverage": 0.5,
     "subject_term": "unrecordedsubject",
@@ -2632,14 +2632,14 @@ is UNKNOWN in these consumers, even when the server reports no context.
 
 Within a single ranking, hybrid results use the explicit `context.admission: "hybrid-ranked-terms/v1"`
 rule. An admitted row must have `ranking_reason: "hybrid"`, a finite fused
-`score` in `(0, 1]`, and `fusion_rank` from 1 through 20. It must also cover the
-query subject, every required identifier and the existing distinct-term
-threshold (half the query terms, rounded up, capped at three). An
-uncorroborated top result still refuses the entire context. A fused score is
-never compared with the cosine floor; raw `similarity` remains nullable and
-diagnostic. `query_terms` and `fusion_rank_limit` accompany this rule so native
-MCP projection and outcome accounting validate the same evidence. Unknown
-admission rules remain UNKNOWN. Pure semantic admission keeps its cosine floor.
+`score` in `(0, 1]`, and `fusion_rank` from 1 through 20. A row can qualify
+through either a raw `similarity` at or above the cosine floor or lexical
+evidence. A missing, null or weak cosine gives no semantic support. The
+lexical path requires the first non-stopword query term as a complete word
+and half the distinct non-stopword terms, rounded up and capped at three.
+Both paths require every explicit identifier. The fused score never counts
+as cosine. Native MCP projection and outcome accounting use the same rule
+with `query_terms` and `fusion_rank_limit`. Unknown rules remain UNKNOWN.
 
 A parallel graph search that merges multiple shards with RRF uses
 `context.admission: "parallel-ranked-evidence/v1"`. The merged RRF `score`
@@ -2655,7 +2655,7 @@ measures rank, not cosine similarity. Admission checks each row's
 For example, if the top hit is semantic and has `shard_rank: 1` but lacks
 `similarity`, the response is **NO CONTEXT** with reason
 `invalid_parallel_rank_or_evidence`. No merged score can supply the missing
-cosine. The subject, identifier and term-coverage checks still apply.
+cosine. Literal matches still require subject and term coverage.
 
 For `quipu-context/v1` without a shard merge, keyword results
 (`ranking: "keyword"`) use `context.admission: "keyword-ranked-terms/v1"` instead of reporting
@@ -2663,7 +2663,7 @@ For `quipu-context/v1` without a shard merge, keyword results
 "keyword"`, a finite non-negative BM25-derived `score`, and `keyword_rank`
 from 1 through 20 (every keyword result now carries its 1-based
 `keyword_rank`). The subject, required-identifier and distinct-term rules are
-the same as for hybrid, and an uncorroborated top result still refuses the
+the same as for the lexical path in hybrid search, and an uncorroborated top result still refuses the
 whole context. A BM25 score is never compared with the cosine floor. A keyword
 NO CONTEXT is still not evidence of absence: literal matching may miss a
 paraphrase.
@@ -2686,10 +2686,11 @@ limits `results` and `count` to admitted rows. Unsupported context responses are
 MCP errors marked UNKNOWN. REST retains the diagnostic candidate view.
 
 Pure semantic admission requires the top candidate's raw `similarity` to
-reach the floor. All admission rules require the first non-stopword query
-term to occur as a complete word and every explicit identifier to occur
-exactly. The minimum term count is half the distinct non-stopword query
-terms, rounded up and capped at three. Matching is case-insensitive.
+reach the floor. A passing cosine allows a paraphrase with zero shared
+words in semantic, hybrid and parallel search. For example, “automobile
+repairs” can admit “fixing cars”. Subject and term coverage remain diagnostic
+for these rows. Every path requires exact, case-insensitive matches for
+explicit identifiers.
 Identifier boundaries preserve hostnames, unit names, item IDs, IRIs/paths
 and hexadecimal identifiers of seven or more characters. An uncorroborated top candidate produces NO CONTEXT even
 if a lower candidate appears usable. Admitted rows preserve source and valid-time
@@ -2700,12 +2701,8 @@ with only a 0.023 separation margin. `context_similarity_floor` may explicitly
 select a finite floor in `[0,1]` over REST; it does not change ranking. A floor
 below 0.52 is a REST diagnostic only: consumers report its context as UNKNOWN,
 so native MCP `quipu_search` refuses it as an invalid argument before dispatch
-and advertises `[0.52, 1]`. Coverage and subject
-checks are conservative heuristics, not a calibrated answerability probability.
-The first-subject rule is order-sensitive; an entity-first query is clearest.
-A high score alone is insufficient: a nonsense subject with domain vocabulary
-can exceed the floor. Re-evaluate thresholds against positive and truly absent
-controls before changing policy.
+and advertises `[0.52, 1]`. A high cosine can also occur for an unrelated
+subject in the same domain. Admission does not verify an answer.
 
 Without query terms, context admission refuses with an explicit reason. On the
 semantic rule, a row without a finite raw cosine also refuses

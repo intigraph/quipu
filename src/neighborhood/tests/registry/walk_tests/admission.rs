@@ -14,10 +14,10 @@ fn fixture() -> (Store, Value) {
             ("urn:rejected", RDFS_LABEL, "unrelated diagnostic"),
         ],
     );
-    for name in ["urn:decision", "urn:rejected"] {
+    for (name, vector) in [("urn:decision", [1., 0.]), ("urn:rejected", [0., 1.])] {
         let id = store.intern(name).unwrap();
         let text = crate::embedding::root_text_at(&store, id, None).unwrap();
-        store.embed_entity(id, &text, &[1., 0.], START).unwrap();
+        store.embed_entity(id, &text, &vector, START).unwrap();
     }
     let mut i = input();
     i["ontology"]["types"] = json!(["urn:parent"]);
@@ -87,9 +87,9 @@ fn neighborhood_proof_replays_after_retraction() {
 #[test]
 fn neighborhood_partial_timeout_and_no_hits_differ() {
     let (mut store, mut i) = fixture();
-    i["query"] = json!("engine costs");
+    i["query"] = json!("engine-42 costs");
     let out = crate::tool_search(&store, &i).unwrap();
-    assert_eq!(out["context"]["reason"], "subject_not_covered");
+    assert_eq!(out["context"]["reason"], "identifier_not_covered");
     i["query"] = json!("costs");
     fanout(&mut store, "urn:decision", "urn:other", 151);
     let partial = crate::tool_search(&store, &i).unwrap();

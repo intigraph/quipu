@@ -21,9 +21,7 @@ pub(crate) fn projectable_floor(value: &Value) -> Option<f64> {
 }
 const MIN_COVERAGE: f64 = 0.5;
 const HYBRID_RULE: &str = "hybrid-ranked-terms/v1";
-/// Keyword-only results carry BM25, not cosine. They are admitted by the same
-/// rank + subject + identifier + term-coverage rule as fused results, so a
-/// lexical hit is never compared with the cosine floor (aegis-k4uz).
+/// Keyword-only results always require lexical corroboration.
 const KEYWORD_RULE: &str = "keyword-ranked-terms/v1";
 const PARALLEL_RULE: &str = "parallel-ranked-evidence/v1";
 const HYBRID_RANK_LIMIT: u64 = 20;
@@ -207,14 +205,9 @@ impl Policy {
         rule: Option<&str>,
         subject: Subject,
     ) -> Evaluation {
-        let similarity = row["similarity"]
-            .as_f64()
-            .filter(|s| s.is_finite() && (-1.0..=1.0).contains(s));
-        let text = format!(
-            "{} {}",
-            row["entity"].as_str().unwrap_or(""),
-            row["text"].as_str().unwrap_or("")
-        );
+        let similarity = cosine(row, rule);
+        let semantic = similarity.is_some_and(|s| s >= self.floor);
+        let text = row_text(row);
         let words: BTreeSet<_> = words(&text).into_iter().collect();
         let covered = terms.iter().filter(|term| words.contains(*term)).count();
         let coverage = if terms.is_empty() {
@@ -223,7 +216,7 @@ impl Policy {
             covered as f64 / terms.len() as f64
         };
         let reason = match similarity {
-            _ if rule == Some(PARALLEL_RULE) && !valid_parallel_evidence(row, self.floor) => {
+            _ if rule == Some(PARALLEL_RULE) && !valid_parallel_evidence(row, semantic) => {
                 "invalid_parallel_rank_or_evidence"
             }
             _ if rule == Some(HYBRID_RULE) && !valid_fused_score(row) => {
@@ -234,7 +227,8 @@ impl Policy {
             }
             None if rule.is_none() => "similarity_unavailable",
             Some(s) if rule.is_none() && s < self.floor => "below_similarity_floor",
-            _ if subject == Subject::FirstTerm
+            _ if !semantic
+                && subject == Subject::FirstTerm
                 && !terms.first().is_some_and(|term| words.contains(term)) =>
             {
                 "subject_not_covered"
@@ -242,11 +236,27 @@ impl Policy {
             _ if !identifiers.iter().all(|id| exact_identifier(&text, id)) => {
                 "identifier_not_covered"
             }
-            _ if covered < required_terms(terms.len()) => "insufficient_term_coverage",
+            _ if !semantic && covered < required_terms(terms.len()) => "insufficient_term_coverage",
             _ => "sufficient_context",
         };
         Evaluation { reason, coverage }
     }
+}
+
+/// Fusion preserves the semantic leg in similarity, even when a keyword
+/// literal supplies the snippet. Neither score nor evidence_score is a cosine.
+fn cosine(row: &Value, rule: Option<&str>) -> Option<f64> {
+    if rule == Some(KEYWORD_RULE) || row["evidence_mode"] == "lexical" {
+        return None;
+    }
+    match row["ranking_reason"].as_str() {
+        Some("hybrid") if matches!(rule, Some(HYBRID_RULE | PARALLEL_RULE)) => {}
+        Some("semantic" | "contentless_artifact") | None => {}
+        _ => return None,
+    }
+    row["similarity"]
+        .as_f64()
+        .filter(|s| (-1.0..=1.0).contains(s))
 }
 
 fn valid_fused_score(row: &Value) -> bool {
@@ -269,7 +279,7 @@ fn valid_keyword_score(row: &Value) -> bool {
             .is_some_and(|score| score.is_finite() && score >= 0.0)
 }
 
-fn valid_parallel_evidence(row: &Value, floor: f64) -> bool {
+fn valid_parallel_evidence(row: &Value, semantic: bool) -> bool {
     let mut evidence = row.clone();
     evidence["score"] = row["evidence_score"].clone();
     row["shard_rank"]
@@ -281,14 +291,15 @@ fn valid_parallel_evidence(row: &Value, floor: f64) -> bool {
             Some("literal_substring") => {
                 row["evidence_mode"] == "lexical" && row.get("similarity").is_none()
             }
-            _ => row["similarity"]
-                .as_f64()
-                .is_some_and(|s| s.is_finite() && (floor..=1.0).contains(&s)),
+            _ => semantic,
         }
 }
 
 /// Shared admission validation for projection and logical outcome accounting.
 pub(crate) fn valid_admitted_row(context: &Value, row: &Value) -> bool {
+    let Some(floor) = projectable_floor(&context["similarity_floor"]) else {
+        return false;
+    };
     if context.get("admission").is_some() {
         let Some(rule) = [HYBRID_RULE, KEYWORD_RULE, PARALLEL_RULE]
             .into_iter()
@@ -313,26 +324,37 @@ pub(crate) fn valid_admitted_row(context: &Value, row: &Value) -> bool {
             return false;
         };
         return !terms.is_empty()
-            && Policy {
-                floor: context["similarity_floor"]
-                    .as_f64()
-                    .unwrap_or(DEFAULT_FLOOR)
-                    .max(DEFAULT_FLOOR),
-            }
-            .evaluate(row, &terms, &ids, Some(rule))
-            .reason
+            && Policy { floor }
+                .evaluate(row, &terms, &ids, Some(rule))
+                .reason
                 == "sufficient_context";
     }
-    projectable_floor(&context["similarity_floor"]).is_some_and(|floor| {
-        row["similarity"]
-            .as_f64()
-            .is_some_and(|s| s.is_finite() && (floor..=1.0).contains(&s))
+    if !cosine(row, None).is_some_and(|s| s >= floor) {
+        return false;
+    }
+    // Older semantic envelopes can omit the identifier list.
+    context.get("required_identifiers").is_none_or(|ids| {
+        let text = row_text(row);
+        ids.as_array().is_some_and(|ids| {
+            ids.iter().all(|id| {
+                id.as_str()
+                    .is_some_and(|id| !id.is_empty() && exact_identifier(&text, id))
+            })
+        })
     })
 }
 
 struct Evaluation {
     reason: &'static str,
     coverage: f64,
+}
+
+fn row_text(row: &Value) -> String {
+    format!(
+        "{} {}",
+        row["entity"].as_str().unwrap_or(""),
+        row["text"].as_str().unwrap_or("")
+    )
 }
 
 fn words(text: &str) -> Vec<String> {
@@ -355,7 +377,7 @@ fn identifier_char(c: char) -> bool {
 }
 
 /// A plain hyphenated word ("read-only", "follow-up", a kebab-case label) is
-/// prose, not an identifier: its parts are still required as ordinary terms.
+/// prose. Its parts participate in lexical coverage as ordinary terms.
 /// Requiring the exact hyphenated form refused held knowledge whose text used
 /// a different join or spacing.
 fn hyphenated_prose(token: &str) -> bool {
