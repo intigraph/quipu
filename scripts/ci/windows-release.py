@@ -24,11 +24,7 @@ def package(root, binaries, tag, dist):
     shutil.copy2(directory / 'quipu.exe', directory / 'qp.exe')
     for filename in ('README.md', 'LICENSE'):
         shutil.copy2(root / filename, directory / filename)
-    (directory / 'FEATURES.txt').write_text(
-        'Built with full: shacl, owl, onnx, reactive-reasoner.\n'
-        'ONNX embeddings require onnxruntime.dll (ORT_DYLIB_PATH), model files\n'
-        'and embedding configuration. Other features need no ONNX runtime.\n',
-        encoding='utf-8')
+    shutil.copy2(root / 'packaging/FEATURES.txt', directory / 'FEATURES.txt')
     archive = dist / f'{name}.tar.gz'
     with tarfile.open(archive, 'w:gz') as output:
         output.add(directory, arcname=name)
