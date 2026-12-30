@@ -38,7 +38,7 @@ fn response(query: &str, rows: &[Value]) -> Value {
 }
 
 #[test]
-fn three_arms_separate_domain_vocabulary_from_subject_evidence() {
+fn semantic_admission_uses_cosine_even_without_the_subject() {
     // Measured score shapes, deliberately small controlled text fixtures.
     // These are not claims about today's whole live graph. Synthetic subjects
     // are constructed so indexing this source cannot manufacture their evidence.
@@ -47,7 +47,7 @@ fn three_arms_separate_domain_vocabulary_from_subject_evidence() {
             concat!("quaffle", "plex service restart loop journal evidence"),
             "Service restart journal evidence",
             0.566286257,
-            "subject_not_covered",
+            "sufficient_context",
         ),
         (
             concat!("Cassan", "dra nodetool status replication factor"),
@@ -135,18 +135,18 @@ fn floor_is_inclusive_and_fused_scores_cannot_stand_in_for_cosine() {
 }
 
 #[test]
-fn coverage_and_top_hit_must_both_pass_and_provenance_survives() {
-    let weak = candidate("memory", 0.9);
+fn top_hit_must_pass_and_provenance_survives() {
+    let weak = candidate("memory", 0.4);
     let strong = candidate("memory scheduler allocation budget", 0.8);
     let out = response(
         "memory scheduler allocation budget",
         &[weak, strong.clone()],
     );
-    assert_eq!(out["context"]["reason"], "insufficient_term_coverage");
+    assert_eq!(out["context"]["reason"], "top_result_below_floor");
     assert_eq!(out["context_results"], json!([]));
     let out = response(
         "memory scheduler allocation budget",
-        &[strong.clone(), candidate("other", 0.7)],
+        &[strong.clone(), candidate("other", 0.4)],
     );
     assert_eq!(out["context_results"], json!([strong]));
     assert_eq!(out["context_results"][0]["valid_from"], "2026-01-01");
@@ -177,7 +177,7 @@ fn required_terms_is_the_plain_fraction_up_to_six_terms_then_capped() {
 }
 
 #[test]
-fn long_question_admits_corroborated_rows_k4uz() {
+fn long_question_admits_semantic_rows_even_below_the_lexical_minimum() {
     // Probe-B shape (aegis-k4uz): a nine-term question whose relevant rows
     // carry the subject plus a few terms. Synthetic words keep indexing this
     // source from manufacturing evidence.
@@ -186,35 +186,39 @@ fn long_question_admits_corroborated_rows_k4uz() {
     let four = candidate(&format!("w3x {subject} sitting baseline circle"), 0.745);
     let three = candidate(&format!("w3x {subject} circle roster"), 0.570);
     let two = candidate(&format!("w3x {subject} unrelated"), 0.9);
-    let out = response(&query, &[four.clone(), three.clone(), two]);
+    let out = response(&query, &[four.clone(), three.clone(), two.clone()]);
     assert_eq!(out["context"]["reason"], "sufficient_context");
-    assert_eq!(out["context_results"], json!([four, three]));
+    assert_eq!(out["context_results"], json!([four, three, two]));
     // Before the cap, 4/9 and 3/9 fell under the 0.5 fraction.
     assert!(out["context"]["top_term_coverage"].as_f64().unwrap() < MIN_COVERAGE);
 }
 
 #[test]
-fn short_queries_keep_the_exact_fraction_and_refusals_hold_on_long_ones() {
-    // Up to six terms, behaviour is unchanged: 2 of 5 terms still refuses.
-    let out = response(
-        "memory scheduler allocation budget fairness",
-        &[candidate("memory scheduler", 0.9)],
-    );
-    assert_eq!(out["context"]["reason"], "insufficient_term_coverage");
+fn lexical_coverage_and_subject_still_apply_to_keyword_rows() {
+    let input = json!({"query":"memory scheduler allocation budget fairness"});
+    let policy = Policy::parse(&input).unwrap();
+    for (text, reason) in [
+        ("memory scheduler", "insufficient_term_coverage"),
+        ("scheduler allocation budget", "subject_not_covered"),
+        ("memory scheduler allocation", "sufficient_context"),
+    ] {
+        let mut out = json!({"ranking":"keyword","results":[{
+            "text":text,"ranking_reason":"keyword","keyword_rank":1,"score":0.99
+        }]});
+        policy.annotate(&input, &mut out).unwrap();
+        assert_eq!(out["context"]["reason"], reason);
+    }
+}
+
+#[test]
+fn long_semantic_queries_keep_floor_and_identifier_checks() {
     let subject = concat!("zor", "gleplex");
     let query = format!("w3x {subject} commons circle sitting breakaway timetable kort cagel");
-    // Floor, subject and identifier refusals are untouched by the cap.
     let below = response(
         &query,
         &[candidate(&format!("w3x {subject} circle sitting"), 0.51)],
     );
     assert_eq!(below["context"]["reason"], "no_result_above_floor");
-    // The admission subject is the first query term ("w3x"), not the rarest.
-    let no_subject = response(
-        &query,
-        &[candidate(&format!("{subject} commons circle sitting"), 0.9)],
-    );
-    assert_eq!(no_subject["context"]["reason"], "subject_not_covered");
     let id_query = format!("w3x {subject} commons circle sitting breakaway aegis-zz99");
     let no_id = response(
         &id_query,
@@ -258,7 +262,7 @@ fn actual_search_carries_context_contract_without_rewriting_ranking() {
     assert_eq!(out["context_results"], out["results"]);
     let missing = crate::tool_search(
         &store,
-        &json!({"query":concat!("quaffle", "plex scheduler allocation"),"embedding":[1.0,0.0]}),
+        &json!({"query":"missing-42 scheduler allocation","embedding":[1.0,0.0]}),
     )
     .unwrap();
     assert_eq!(missing["insufficient_context"], true);
@@ -307,7 +311,7 @@ fn six_historical_score_arrays_project_to_the_provisional_floor() {
     }
 }
 #[test]
-fn hybrid_context_uses_rank_and_terms_not_cosine() {
+fn hybrid_context_without_strong_cosine_requires_rank_and_terms() {
     let input = json!({"query":"holon definition"});
     let policy = Policy::parse(&input).unwrap();
     for cosine in [json!(0.1), Value::Null] {

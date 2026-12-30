@@ -74,7 +74,8 @@ The suite (`schema: "quipu-admission-replay/v1"`) holds, per query, the search
 `relevance` grades (0–3) keyed by candidate entity. The replay re-runs the real
 admission code for every variant over the same rows. Variants are which row
 decides (the top row, as served, or the first passing row in the top 3, 5 or 20)
-and the subject rule (the first query term, as served, or term coverage alone).
+and the lexical subject rule (the first query term, as served, or term coverage alone).
+Rows with a passing cosine need no term overlap in either variant.
 A capture whose stored `context.reason` is a string that the served rule does
 not reproduce is refused. The check runs only when `context.reason` is present
 as a string: a capture without it, or with an edit elsewhere that leaves the
