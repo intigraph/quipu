@@ -835,6 +835,31 @@ Read the verified `X-Quipu-Shapes-Revision` response header or
 (503 `shapes_revision_unknown` or `bootstrap_incomplete`). A revision
 identifies the covered snapshot. Check readiness separately for freshness.
 
+**Retry a pinned query after a relay restart.** Suppose your last successful
+`POST /query` used `SELECT * FROM <urn:graph:board> WHERE { ?s ?p ?o }`
+and you saved its verified revision as `$PIN`. Signed fact coverage and
+shape history can survive a restart. The proof that the local history matches
+the revision covering every applied fact belongs to the stream session.
+
+1. Check `request_shapes` under `[quipu.server.relay]`. With `false`, a
+   facts-only relay can report `ready: true` with `shapes_revision: null`.
+   A pinned query then returns 409 `shapes_revision_mismatch`. Stop here.
+   Reconnecting in this mode cannot establish a shape pin.
+2. With shapes enabled, a restarted relay with a stored cursor can return
+   503 `shapes_revision_unknown` on both `GET /replica/ready` and the query.
+   Let the relay reconnect and verify a fresh full `shapes_v1` frame in
+   signed coverage. Check `GET /replica/ready` again. Wait for HTTP 200
+   with `ready: true` and compare `shapes_revision` with `$PIN`.
+3. Only if they match, repeat the same query with the original
+   `X-Quipu-Require-Shapes-Revision: $PIN` header. This also catches a
+   change between the readiness check and the read. If the revision differs
+   or the retry returns 409 `shapes_revision_mismatch`, stop and review the
+   change. Never drop or replace the pin to make the retry succeed.
+
+If the source denies the scoped stream (403) or the relay rejects the query
+with 403 `outside_replica_scope`, stop and check the requested graph and
+shape access with the grant owner. Keep the existing grants intact.
+
 Use `/query` with explicit `FROM`, `FROM NAMED` or the JSON `graph` field.
 Only configured data graphs are admitted. Every graph must be in scope,
 including nested patterns. Bind variable graphs with `FROM NAMED`.
