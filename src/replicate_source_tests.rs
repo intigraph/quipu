@@ -1277,8 +1277,7 @@ fn relay_shape_mismatch_preserves_cursor_and_retry_advances_once() {
     let revision = applier.relay_shapes_revision(&dst).unwrap().unwrap();
     let installed = dst.list_shapes().unwrap();
 
-    // Advance only the coverage watermark so no fact frame can move the cursor.
-    write(&mut src, OTHER, "urn:x:new", "elsewhere");
+    // A shape-only transaction advances coverage without sending a fact frame.
     src.load_shapes("rules", "<urn:a> <urn:p> <urn:c> .", "2026-10-25T00:00:00Z")
         .unwrap();
     let watermark = src.latest_tx_id().unwrap();
@@ -1286,8 +1285,10 @@ fn relay_shape_mismatch_preserves_cursor_and_retry_advances_once() {
     let (mut frames, _) = session.poll(&src, 100, None).unwrap();
     assert_eq!(frames.len(), 1);
     let mut data: Json = serde_json::from_str(&frames[0].data).unwrap();
-    assert_ne!(data["shapes_v1"]["revision"], revision);
-    data["shapes_v1"]["revision"] = json!(revision);
+    let next = data["shapes_v1"]["revision"].as_str().unwrap().to_owned();
+    assert_ne!(next, revision);
+    // Keep the signed revision intact but supply history that disagrees with it.
+    data["shapes_v1"]["rows"][0]["turtle"] = json!("<urn:a> <urn:p> <urn:wrong> .");
     frames[0].data = data.to_string();
     assert!(matches!(
         &feed(&mut dst, &mut applier, &frames, 3)[..],
@@ -1307,10 +1308,7 @@ fn relay_shape_mismatch_preserves_cursor_and_retry_advances_once() {
         vec![Outcome::CoverageAdvanced { watermark }]
     );
     assert_eq!(dst.list_shapes().unwrap(), src.list_shapes().unwrap());
-    assert_ne!(
-        applier.relay_shapes_revision(&dst).unwrap().unwrap(),
-        revision
-    );
+    assert_eq!(applier.relay_shapes_revision(&dst).unwrap(), Some(next));
     assert_eq!(
         feed(&mut dst, &mut applier, &frames, 6),
         vec![Outcome::Resume { from: watermark }]
