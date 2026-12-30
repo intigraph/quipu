@@ -720,3 +720,6 @@ async fn a_finished_subscription_frees_its_place_without_another_message() {
 
 #[path = "feed_ws_sub_name_tests.rs"]
 mod sub_name;
+
+#[path = "feed_ws_boundary_tests.rs"]
+mod boundary;
