@@ -1,6 +1,6 @@
 //! The change feed's shared reader: one store read per committed transaction
 //! whatever the number of subscribers, pages identical to a filtered store
-//! read, catch-up behind the ring, and an emptied ring on a new log epoch.
+//! read, catch-up behind the ring, and filtered delivery across a log epoch change.
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -79,6 +79,15 @@ pub(super) fn stable(page: &Json) -> Json {
     })
 }
 
+fn store_page(shared: &SharedStore, cursor: i64, graph: Option<&str>) -> Json {
+    let store = shared.read();
+    let g = graph.map(|iri| store.lookup(iri).unwrap().unwrap());
+    store
+        .changes_after(cursor, 1, Capture::OldAndNewValues, g)
+        .unwrap()
+        .to_json()
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn ten_subscribers_cost_one_store_read_per_commit() {
     let shared = shared();
@@ -124,12 +133,7 @@ async fn a_ring_page_equals_the_filtered_store_page() {
         let mut scanned = 0;
         loop {
             let served = hub.serve(cursor, graph, &mut scanned);
-            let store = shared.read();
-            let g = graph.map(|iri| store.lookup(iri).unwrap().unwrap());
-            let want = store
-                .changes_after(cursor, 1, Capture::OldAndNewValues, g)
-                .unwrap()
-                .to_json();
+            let want = store_page(&shared, cursor, graph);
             match served {
                 Serve::Page(page) => {
                     assert_eq!(stable(&page), stable(&want), "graph {graph:?} at {cursor}");
@@ -184,6 +188,7 @@ async fn a_new_log_epoch_empties_the_ring() {
     settled(&shared, &hub).await;
     let cursor = shared.read().latest_tx_id().unwrap();
     write(&shared, BOARD, "urn:item:1");
+    write(&shared, OTHER, "urn:x:old");
     settled(&shared, &hub).await;
     let mut scanned = 0;
     assert!(matches!(
@@ -201,6 +206,36 @@ async fn a_new_log_epoch_empties_the_ring() {
         matches!(hub.serve(cursor, Some(BOARD), &mut scanned), Serve::CatchUp),
         "a page of the old epoch was served from memory"
     );
+
+    // The reset starts the ring at the observed head. Resume there in the new epoch.
+    let start = shared.read().latest_tx_id().unwrap();
+    let board = ["urn:item:3", "urn:item:4"];
+    let other = ["urn:x:1", "urn:x:2"];
+    for (item, x) in board.into_iter().zip(other) {
+        write(&shared, BOARD, item);
+        write(&shared, OTHER, x);
+    }
+    settled(&shared, &hub).await;
+
+    for (graph, expected) in [(BOARD, board), (OTHER, other)] {
+        let mut cursor = start;
+        let mut scanned = 0;
+        for entity in expected {
+            let Serve::Page(page) = hub.serve(cursor, Some(graph), &mut scanned) else {
+                panic!("expected {entity} from the ring after {cursor}");
+            };
+            let want = store_page(&shared, cursor, Some(graph));
+            assert_eq!(stable(&page), stable(&want), "{graph} at {cursor}");
+            let records = page["records"].as_array().unwrap();
+            assert_eq!(records.len(), 1);
+            assert_eq!(records[0]["entity"], entity);
+            cursor = page["next_tx"].as_i64().unwrap();
+        }
+        assert!(matches!(
+            hub.serve(cursor, Some(graph), &mut scanned),
+            Serve::Wait
+        ));
+    }
 }
 
 /// A real `/changes/stream` subscriber; its frames, as `(event, id)`.
