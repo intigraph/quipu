@@ -83,6 +83,56 @@ async fn filtered_ranges_advance_only_after_matching_transaction_delivery() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn resuming_quiet_progress_delivers_the_next_match_once() {
+    let shared = shared();
+    let hub = Hub::of(&shared);
+    settled(&shared, &hub).await;
+    let head = shared.read().latest_tx_id().unwrap();
+    let mut uninterrupted = cursor(&shared, head);
+    let mut interrupted = cursor(&shared, head);
+
+    super::tests::write(&shared, OTHER, "urn:filtered:1");
+    super::tests::write(&shared, OTHER, "urn:filtered:2");
+    settled(&shared, &hub).await;
+    let marker = frame(&mut interrupted).await;
+    assert_eq!(marker.event, "quipu.changes.progress");
+    let proof: Value = serde_json::from_str(&marker.data).unwrap();
+    let checkpoint = proof["next_tx"].as_i64().unwrap();
+    assert_eq!(checkpoint, shared.read().latest_tx_id().unwrap());
+    assert!(checkpoint > head);
+    assert_eq!(marker.id, Some(checkpoint));
+    assert_eq!(proof["records"], json!([]));
+    drop(interrupted);
+
+    let live_marker = frame(&mut uninterrupted).await;
+    assert_eq!(live_marker.event, marker.event);
+    assert_eq!(live_marker.id, marker.id);
+    super::tests::write(&shared, BOARD, "urn:matching");
+    settled(&shared, &hub).await;
+    let tx = shared.read().latest_tx_id().unwrap();
+    let mut resumed = cursor(&shared, checkpoint);
+
+    let matching = frame(&mut uninterrupted).await;
+    assert_eq!(matching.event, "quipu.changes");
+    assert_eq!(matching.id, Some(tx));
+    assert_eq!(frame(&mut resumed).await, matching);
+    let page: Value = serde_json::from_str(&matching.data).unwrap();
+    assert_eq!(page["since"], checkpoint);
+    assert_eq!(page["next_tx"], tx);
+    let records = page["records"].as_array().unwrap();
+    assert_eq!(records.len(), 1);
+    assert_eq!(records[0]["tx"], tx);
+    assert_eq!(records[0]["graph"], BOARD);
+    assert_eq!(records[0]["entity"], "urn:matching");
+
+    for c in [&mut uninterrupted, &mut resumed] {
+        let progress = frame(c).await;
+        assert_eq!(progress.event, "quipu.changes.progress");
+        assert_eq!(progress.id, Some(tx));
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn incomplete_ring_and_changed_identity_never_attest_progress() {
     let shared = shared();
     let hub = Hub::of(&shared);
