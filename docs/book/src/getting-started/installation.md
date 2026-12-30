@@ -51,11 +51,31 @@ curl --fail --show-error --location \
 sh install-quipu.sh
 ```
 
+After verifying the release, the installer runs that release's
+`quipu model install` against a nonexistent database in a temporary directory.
+It downloads about 91 MB from Hugging Face on first use and verifies the pinned
+MiniLM model and tokenizer. It never opens or backfills your database.
+Repeat installs verify and reuse the same revision, including assets provisioned
+by Tambo. For binaries only, run `QUIPU_INSTALL_MODEL=0 sh install-quipu.sh`.
+This leaves any existing model in place.
+
+The CLI, server and native MCP discover the cache at startup under
+`$XDG_DATA_HOME/quipu/models` (otherwise `$LOCALAPPDATA` or `~/.local/share`
+provides the data root). Run them with the same data root. Explicit model
+and tokenizer paths still take precedence. Ordinary opens never download.
+
+If setup fails, the binaries stay installed and the installer warns you.
+Retry with a current full release and network access. Semantic search also
+requires ONNX Runtime. For releases using an external runtime, put the library
+on the loader path or set `ORT_DYLIB_PATH` to its full path before launch.
+Check `quipu doctor search --db graph.db` for provider readiness and vector
+count. Existing data needs a separate [backfill](../concepts/embeddings.md).
+
 Set variables on the **receiving shell**, not on curl, for a pinned release or
 custom prefix:
 
 ```sh
-STACK_VERSION=quipu-ai-v0.15.0 STACK_INSTALL_ROOT="$HOME/.local" sh install-quipu.sh
+QUIPU_INSTALL_MODEL=0 STACK_VERSION=quipu-ai-v0.15.0 STACK_INSTALL_ROOT="$HOME/.local" sh install-quipu.sh
 "$HOME/.local/bin/quipu" --version
 "$HOME/.local/bin/qp" --version
 "$HOME/.local/bin/quipu-server" --version

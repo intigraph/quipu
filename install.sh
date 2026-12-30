@@ -87,7 +87,44 @@ def bundle_identity(root):
     return result
 
 
+def provision_model(executable, work):
+    # Keep the native cache selection but isolate both project and user config.
+    # An existing --db would also trigger preparation of its subjects.
+    scratch = work.resolve() / 'model-setup'
+    scratch.mkdir(mode=0o700)
+    env = os.environ.copy()
+    data = env.get('XDG_DATA_HOME') or env.get('LOCALAPPDATA')
+    if not data:
+        data = str(Path.home() / '.local/share')
+    env.update(HOME=str(scratch), XDG_DATA_HOME=data)
+    db = scratch / 'absent.db'
+    print('Verifying default model (about 91 MB to download on first install)...', flush=True)
+    try:
+        result = subprocess.run(
+            [str(executable), 'model', 'install', '--db', str(db)],
+            cwd=scratch, env=env, stdin=subprocess.DEVNULL, capture_output=True, timeout=660)
+        if result.stderr:
+            print(result.stderr.decode(errors='replace').rstrip(), file=sys.stderr)
+        result.check_returncode()
+        receipt = json.loads(result.stdout)
+        if (not isinstance(receipt, dict) or receipt.get('installed') is not True
+                or not receipt.get('revision') or not receipt.get('directory')
+                or receipt.get('preparation') is not None or db.exists()):
+            raise ValueError('unexpected model install result')
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        print(f'Warning: default model not verified ({error}). Semantic search may be unavailable. '
+              'Retry this installer with a current full release supporting quipu model install, '
+              'or set QUIPU_INSTALL_MODEL=0 for binaries only.', file=sys.stderr)
+        return
+    print('Verified default model in ' + str(receipt['directory']))
+    print('Semantic search also needs ONNX Runtime. For external runtimes set ORT_DYLIB_PATH '
+          'to the shared library. Check with quipu doctor search --db <your-database>.')
+
+
 def install():
+    install_model = os.environ.get('QUIPU_INSTALL_MODEL', '1')
+    if install_model not in ('0', '1'):
+        raise ValueError('set QUIPU_INSTALL_MODEL to 1 (default) or 0 (binaries only)')
     if len(sys.argv) > 1:
         raise ValueError('configure STACK_INSTALL_ROOT and STACK_VERSION through the environment; no positional arguments')
     system, machine = platform.system(), platform.machine()
@@ -174,6 +211,10 @@ def install():
                         os.unlink(staged)
             print(output.strip())
             print('Installed verified ' + tag + ' in ' + str(destination))
+            if install_model == '1':
+                provision_model(destination / 'quipu', work)
+            else:
+                print('Skipping default model setup (QUIPU_INSTALL_MODEL=0).')
             print('Add ' + str(binaries) + ' to PATH. Previous release directories are retained for rollback.')
         finally:
             lock.rmdir()

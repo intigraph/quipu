@@ -71,7 +71,9 @@ curl -fsSL https://raw.githubusercontent.com/intigraph/quipu/main/install.sh | s
 ```
 
 Linux and macOS, x86_64 and arm64; requires Python 3.9+ and curl.
-The installer verifies the published archive checksum and executable version.
+The installer verifies the archive and executable version, then installs the
+pinned semantic search model (about 91 MB). For binaries only, replace `| sh`
+with `| QUIPU_INSTALL_MODEL=0 sh`. Semantic search also needs ONNX Runtime.
 Then run `quipu --version`. [Install, upgrade or remove Quipu](https://intigraph.github.io/quipu/getting-started/installation.html).
 For the whole stack, use [Tambo's guided onboarding](https://github.com/intigraph/tambo).
 
