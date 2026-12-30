@@ -277,3 +277,16 @@ fn inline_upstream_token_configuration_is_refused() {
     }));
     assert!(result.is_err());
 }
+
+#[test]
+fn epoch_transition_probe_only_passes_a_complete_opening() {
+    let session = "event: quipu.replicate.session\ndata: {}\n\n";
+    let tx = "event: quipu.replicate.tx\ndata: {}\n\n";
+    let page = format!("{session}{tx}");
+    assert_eq!(
+        super::probe_session(page.as_bytes()).as_deref(),
+        Some(session)
+    );
+    assert!(super::probe_session(tx.as_bytes()).is_none());
+    assert!(super::probe_session(session.trim_end().as_bytes()).is_none());
+}

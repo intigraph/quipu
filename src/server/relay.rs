@@ -388,31 +388,28 @@ impl Upstream for HttpUpstream {
                     request = request.set("Authorization", &header);
                 }
                 let send = |body: &StreamRequest| {
-                    request.clone().send_string(
-                        &serde_json::to_string(body).expect("serializable stream request"),
-                    )
+                    // Keep only the status. An error body may reflect credentials.
+                    let json = serde_json::to_string(body).expect("serializable stream request");
+                    match request.clone().send_string(&json) {
+                        Ok(response) if response.status() == 200 => Ok(response),
+                        Ok(response) => Err(Some(response.status())),
+                        Err(ureq::Error::Status(status, _)) => Err(Some(status)),
+                        Err(_) => Err(None),
+                    }
                 };
                 let mut result = send(&body);
                 // A cursor refusal is unsigned. Probe only the signed opening
                 // of a fresh session so the applier can authenticate a change
                 // of lineage even if we missed the live epoch_end.
-                let probe = body.expected_log_epoch.is_some()
-                    && matches!(result, Err(ureq::Error::Status(400, _)));
+                let probe = body.expected_log_epoch.is_some() && matches!(result, Err(Some(400)));
                 if probe {
                     body.since = 0;
                     body.expected_log_epoch = None;
                     result = send(&body);
                 }
                 let response = match result {
-                    Ok(response) if response.status() == 200 => response,
-                    result => {
-                        // Never format an upstream body/error: it may reflect
-                        // the credential. A redirect is not an open stream.
-                        let status = match result {
-                            Ok(response) => Some(response.status()),
-                            Err(ureq::Error::Status(status, _)) => Some(status),
-                            Err(_) => None,
-                        };
+                    Ok(response) => response,
+                    Err(status) => {
                         eprintln!("relay upstream stream refused or unavailable (HTTP {status:?})");
                         let _ = opened.send(false);
                         return;
