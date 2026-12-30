@@ -144,6 +144,69 @@ async fn idle_stream_wakes_on_real_commit_and_cancellation_releases_slot() {
     assert_eq!(Arc::strong_count(&shared), 1);
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cancelling_one_named_stream_releases_only_its_slot() {
+    let store = Store::open_in_memory().unwrap();
+    store.graph_create("urn:test:left").unwrap();
+    let right = store.graph_create("urn:test:right").unwrap();
+    let shared = Arc::new(super::super::handle::StoreHandle::writer_only(store));
+    // Isolate permit counts from parallel tests using the global stream pool.
+    let slots = Arc::new(Semaphore::new(2));
+    let baseline = slots.available_permits();
+    let open = |graph: &str| {
+        let slot = slots.clone().try_acquire_owned().unwrap();
+        let query = params(json!({"graph": graph, "types": "entity.added"}));
+        let cursor = Cursor::open(shared.clone(), 0, query.0, false, Some(slot));
+        Sse::new(unfold(cursor, |mut cursor| async move {
+            let frame = cursor.next_frame().await?;
+            Some((Ok::<_, Infallible>(frame.into_sse()), cursor))
+        }))
+        .into_response()
+        .into_body()
+        .into_data_stream()
+    };
+    let mut cancelled = open("urn:test:left");
+    let mut survivor = open("urn:test:right");
+    assert_eq!(slots.available_permits(), baseline - 2);
+    let idle = futures::future::select(cancelled.next(), survivor.next());
+    assert!(
+        tokio::time::timeout(Duration::from_millis(100), idle)
+            .await
+            .is_err()
+    );
+    drop(cancelled);
+    assert_eq!(slots.available_permits(), baseline - 1);
+
+    // A second commit must be next in line, with no replay of the first.
+    for subject in ["urn:test:first", "urn:test:second"] {
+        let tx = {
+            let mut store = shared.lock();
+            let d = datum(&mut store, subject);
+            store
+                .transact_to_graph(&[d], "2026-01-01", None, None, right)
+                .unwrap()
+        };
+        let frame = tokio::time::timeout(Duration::from_secs(2), survivor.next())
+            .await
+            .expect("surviving stream did not wake")
+            .expect("surviving stream closed")
+            .unwrap();
+        let text = std::str::from_utf8(&frame).unwrap();
+        let data = text
+            .lines()
+            .find_map(|line| line.strip_prefix("data: "))
+            .unwrap();
+        let page: Value = serde_json::from_str(data).unwrap();
+        let events = page["events"].as_array().unwrap();
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0]["tx_id"], tx);
+        assert_eq!(events[0]["subject"], subject);
+        assert_eq!(slots.available_permits(), baseline - 1);
+    }
+    drop(survivor);
+    assert_eq!(slots.available_permits(), baseline);
+}
+
 #[tokio::test]
 async fn inner_savepoint_hint_cannot_publish_speculative_rows() {
     let mut store = Store::open_in_memory().unwrap();
