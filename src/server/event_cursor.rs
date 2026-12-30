@@ -90,6 +90,39 @@ mod tests {
     }
 
     #[test]
+    fn utf8_json_fits_exactly_at_the_sse_byte_limit() {
+        use quipu::feed_parts::MAX_FRAME_BYTES;
+
+        let budget = MAX_FRAME_BYTES - 64;
+        // Reserve two bytes for the JSON string's quotes.
+        let mut payload = "é".repeat((budget - 2) / 'é'.len_utf8());
+        let exact = serde_json::to_string(&payload).unwrap();
+        payload.push('x');
+        let over = serde_json::to_string(&payload).unwrap();
+
+        let cursor = i64::MAX - 1;
+        let offset = i64::MAX;
+        assert_eq!(exact.len(), budget);
+        assert!(fits_frame(&exact));
+        assert!(fits_frame_len(exact.len()));
+        assert_eq!(validate_frame(cursor, offset, &exact), Ok(()));
+        let wire = frame(cursor, offset, &exact).unwrap();
+        assert!(wire.len() <= MAX_FRAME_BYTES);
+        assert_eq!(
+            wire,
+            format!("id: {offset}\nevent: quipu.event\ndata: {exact}\n\n")
+        );
+
+        assert_eq!(over.len(), budget + 1);
+        assert!(!fits_frame(&over));
+        assert!(!fits_frame_len(over.len()));
+        let error = "event exceeds transport frame budget";
+        assert_eq!(validate_frame(cursor, offset, &over), Err(error));
+        assert_eq!(frame(cursor, offset, &over), Err(error));
+        assert!(frame(cursor, offset, "{}").is_ok());
+    }
+
+    #[test]
     fn sse_injection_and_oversize_refuse() {
         assert!(frame(0, 1, "{}\nid: 999").is_err());
         assert!(frame(0, 1, "{}\rdata: forged").is_err());
