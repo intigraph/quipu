@@ -71,3 +71,54 @@ fixed in the server, not configuration. See the
 Streaming is a source capability. Enabling a consumer, replaying production
 history, changing subscriptions or claiming scheduled acceptance requires its
 separate operational decision and measurements.
+
+## Resume two fluent projections on one WebSocket
+
+Suppose two warehouses each track a count with the `sum` policy. Give each
+count its own fluent IRI. A native fluent is bound to one graph, so changing
+`graph` cannot reuse the east count's IRI for the west count. The `sub` field
+just routes messages on this connection.
+
+Read [`GET /fluent/current`](../reference/rest-api.md#get-fluentcurrent)
+once per graph and fluent. In this example the reads straddle a commit.
+Save each `current.values` and its own `snapshot_tx` together.
+
+| `sub` | Named graph | Fluent | `current.values` | `snapshot_tx` |
+| --- | --- | --- | --- | --- |
+| east | `urn:graph:east` | `urn:count:east` | `[{"Integer":3}]` | 40 |
+| west | `urn:graph:west` | `urn:count:west` | `[{"Integer":8}]` | 41 |
+
+On [`GET /feed/ws`](../reference/rest-api.md#get-feedws), send each line as
+a separate text frame. Each `since` excludes the corresponding snapshot.
+
+```json
+{"op":"subscribe","sub":"east","feed":"fluent","graph":"urn:graph:east","fluent":"urn:count:east","since":40}
+{"op":"subscribe","sub":"west","feed":"fluent","graph":"urn:graph:west","fluent":"urn:count:west","since":41}
+```
+
+1. At transaction 42, east adds 2. The client receives the new total of 5,
+   but its east worker stops before saving it. East remains at 3 through 40.
+2. At 43, east adds 0. The projected total stays 5, so there is no frame.
+3. At 44, west adds 1. Its worker saves the new total of 9 and cursor 44
+   atomically. Then the socket disconnects.
+
+The two value frames received before disconnect look like this. Decode
+`data` as JSON and replace the total with `value` rather than adding it.
+
+```json
+{"sub":"east","event":"quipu.fluent","id":"42","data":"{\"fluent\":\"urn:count:east\",\"value\":[{\"Integer\":5}],\"tx\":42}"}
+{"sub":"west","event":"quipu.fluent","id":"44","data":"{\"fluent\":\"urn:count:west\",\"value\":[{\"Integer\":9}],\"tx\":44}"}
+```
+
+On a new connection, resume each projection from its last durable cursor.
+
+```json
+{"op":"subscribe","sub":"east","feed":"fluent","graph":"urn:graph:east","fluent":"urn:count:east","since":40}
+{"op":"subscribe","sub":"west","feed":"fluent","graph":"urn:graph:west","fluent":"urn:count:west","since":44}
+```
+
+East replays 42 and can now save 5 with cursor 42. West waits for its next
+change. Using 44 for both would skip the only frame that brings east to 5.
+A `quipu.heartbeat` carries a timer timestamp, no subscription or transaction
+ID. It proves the connection is alive but says nothing about which changes
+either worker has applied. Leave both cursors alone.
