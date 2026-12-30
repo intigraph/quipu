@@ -122,3 +122,42 @@ change. Using 44 for both would skip the only frame that brings east to 5.
 A `quipu.heartbeat` carries a timer timestamp, no subscription or transaction
 ID. It proves the connection is alive but says nothing about which changes
 either worker has applied. Leave both cursors alone.
+
+## Checkpoint one consumer across three event logs
+
+Suppose `reader` has durably applied ROOT through offset 1 and two registered
+committed graphs, `urn:board` through 101 and `urn:tasks` through 7. Record
+each page's `next_offset` with a separate JSON request using write access.
+
+```text
+POST /events/commit
+{"consumer_id":"reader","offset":1}
+
+POST /events/graph/commit
+{"consumer_id":"reader","graph":"urn:board","offset":101}
+
+POST /events/graph/commit
+{"consumer_id":"reader","graph":"urn:tasks","offset":7}
+```
+
+To check the saved positions, use `consumer` and omit `since`. Read
+`committed_offset` from each response, even if it also contains newer events.
+
+| Request | `committed_offset` |
+| --- | ---: |
+| `GET /events?consumer=reader` | 1 |
+| `GET /events/graph?graph=urn:board&consumer=reader` | 101 |
+| `GET /events/graph?graph=urn:tasks&consumer=reader` | 7 |
+
+Resume with `GET /events/stream?graph=urn:board&since=101`. If the stream
+refuses access before you apply offset 102, restore access and reconnect
+from 101. If you durably apply 102 but the checkpoint is refused, retry
+only the board commit with `"offset":102` after correcting the refusal.
+Never fall back to `/events/commit` with a graph. Older servers can ignore
+the graph and overwrite ROOT.
+
+After success, the board response echoes `"graph":"urn:board"` and
+`"committed_offset":102`. ROOT stays at 1 and tasks at 7. Keep
+`/changes/stream` transaction cursors (`next_tx`) separate from all three.
+See the [event reads](../reference/rest-api.md#get-eventsgraph) and
+[checkpoint requests](../reference/rest-api.md#post-eventsgraphcommit).
