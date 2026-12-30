@@ -234,3 +234,65 @@ async fn one_consumer_resumes_two_named_graphs_independently() {
     resume(&s, BOARD, b2, &BOARD_ITEMS[2..]).await;
     resume(&s, OTHER, o1, &OTHER_ITEMS[1..]).await;
 }
+
+async fn assert_board_cursor(
+    s: &crate::SharedStore,
+    consumer: &str,
+    offset: i64,
+    expected: &[&str],
+) {
+    let batch = get(s, true, json!({"graph": BOARD, "consumer": consumer}))
+        .await
+        .unwrap();
+    assert_eq!(batch["committed_offset"], offset, "{consumer}: {batch}");
+    assert_eq!(subjects(&batch), expected, "{consumer}: {batch}");
+}
+
+#[tokio::test]
+async fn interleaved_consumers_resume_independently_on_the_same_graph() {
+    let s = store_with_root_and_board_events();
+    let items = [
+        "urn:board:item",
+        "urn:board:b",
+        "urn:board:c",
+        "urn:board:d",
+    ];
+    for subject in &items[1..] {
+        add_item(&mut s.lock(), BOARD, subject);
+    }
+    let log = get(&s, true, json!({"graph": BOARD, "since": 0}))
+        .await
+        .unwrap();
+    assert_eq!(subjects(&log), items);
+    let offset = |seen: usize| match seen {
+        0 => 0,
+        n => log["events"][n - 1]["offset"].as_i64().unwrap(),
+    };
+
+    for (consumer, root_offset) in [("alice", 10), ("bob", 20)] {
+        commit(
+            &s,
+            false,
+            json!({"consumer_id": consumer, "offset": root_offset}),
+        )
+        .await
+        .unwrap();
+    }
+
+    for (consumer, position, alice, bob) in
+        [("alice", 1, 1, 0), ("bob", 2, 1, 2), ("alice", 3, 3, 2)]
+    {
+        commit(
+            &s,
+            true,
+            json!({"graph": BOARD, "consumer_id": consumer, "offset": offset(position)}),
+        )
+        .await
+        .unwrap();
+        for (reader, seen, root_offset) in [("alice", alice, 10), ("bob", bob, 20), ("new", 0, 0)] {
+            assert_board_cursor(&s, reader, offset(seen), &items[seen..]).await;
+            let root = get(&s, false, json!({"consumer": reader})).await.unwrap();
+            assert_eq!(root["committed_offset"], root_offset, "{reader}: {root}");
+        }
+    }
+}
