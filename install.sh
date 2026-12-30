@@ -100,10 +100,13 @@ def provision_model(executable, work):
     db = scratch / 'absent.db'
     print('Verifying default model (about 91 MB to download on first install)...', flush=True)
     try:
-        output = subprocess.check_output(
+        result = subprocess.run(
             [str(executable), 'model', 'install', '--db', str(db)],
-            cwd=scratch, env=env, stdin=subprocess.DEVNULL, timeout=660)
-        receipt = json.loads(output)
+            cwd=scratch, env=env, stdin=subprocess.DEVNULL, capture_output=True, timeout=660)
+        if result.stderr:
+            print(result.stderr.decode(errors='replace').rstrip(), file=sys.stderr)
+        result.check_returncode()
+        receipt = json.loads(result.stdout)
         if (not isinstance(receipt, dict) or receipt.get('installed') is not True
                 or not receipt.get('revision') or not receipt.get('directory')
                 or receipt.get('preparation') is not None or db.exists()):
