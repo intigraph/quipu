@@ -591,11 +591,9 @@ fn a_large_transaction_crosses_the_relay_in_parts() {
     let (down, _) = tree.downstream.poll(&tree.relay, 100, None).unwrap();
     assert!(down.iter().filter(|f| f.event == event::TX_PART).count() > 1);
     let outcomes = feed(&mut tree.leaf, &mut tree.leaf_applier, &down, 2);
-    assert!(
-        outcomes
-            .iter()
-            .any(|o| matches!(o, Outcome::Applied { .. }))
-    );
+    assert!(outcomes
+        .iter()
+        .any(|o| matches!(o, Outcome::Applied { .. })));
     assert_eq!(in_graph(&tree.leaf, BOARD), in_graph(&tree.master, BOARD));
 }
 
@@ -631,10 +629,9 @@ fn a_relay_answers_a_leaf_challenge_only_from_a_fresh_upstream_proof() {
         .poll(&tree.relay, 100, Some([8; 16]))
         .unwrap();
     assert!(!answered);
-    assert!(
-        down.iter()
-            .all(|f| !f.data.contains(&hex::encode([8u8; 16])))
-    );
+    assert!(down
+        .iter()
+        .all(|f| !f.data.contains(&hex::encode([8u8; 16]))));
     // A proof the relay does not yet hold answers nothing either.
     let held = tree.relay_applier.coverage().unwrap();
     tree.downstream.upstream_proof(held + 1);
@@ -668,16 +665,14 @@ fn a_relay_serves_only_inside_its_declared_scope_even_for_graphs_it_holds() {
     );
     let mut only_board = request(&tree.master, 0);
     only_board.graphs = board.clone();
-    assert!(
-        Session::open_relay(
-            &tree.relay,
-            &only_board,
-            (&board, &[]),
-            "b".into(),
-            identity()
-        )
-        .is_ok()
-    );
+    assert!(Session::open_relay(
+        &tree.relay,
+        &only_board,
+        (&board, &[]),
+        "b".into(),
+        identity()
+    )
+    .is_ok());
 }
 
 #[test]
@@ -712,16 +707,13 @@ fn an_upstream_epoch_end_reaches_the_leaf_through_the_relay() {
         .freeze_graph(BOARD, packs.path().to_str().unwrap(), T, None)
         .unwrap();
     let (up, _) = tree.upstream.poll(&tree.master, 100, None).unwrap();
-    assert!(
-        up.iter()
-            .any(|f| f.event == event::CONTROL && f.data.contains("epoch_end"))
-    );
+    assert!(up
+        .iter()
+        .any(|f| f.event == event::CONTROL && f.data.contains("epoch_end")));
     let at_relay = feed(&mut tree.relay, &mut tree.relay_applier, &up, 3);
-    assert!(
-        at_relay
-            .iter()
-            .any(|o| matches!(o, Outcome::Rebootstrap { .. }))
-    );
+    assert!(at_relay
+        .iter()
+        .any(|o| matches!(o, Outcome::Rebootstrap { .. })));
     let (down, _) = tree.downstream.poll(&tree.relay, 100, None).unwrap();
     assert!(tree.downstream.ended());
     let at_leaf = feed(&mut tree.leaf, &mut tree.leaf_applier, &down, 4);
@@ -768,11 +760,9 @@ fn a_relay_never_signs_coverage_past_what_upstream_verified() {
         tree.leaf_applier.coverage().unwrap() <= verified,
         "frames {down:?}"
     );
-    assert!(
-        !in_graph(&tree.leaf, BOARD)
-            .iter()
-            .any(|v| v.contains("pending coverage"))
-    );
+    assert!(!in_graph(&tree.leaf, BOARD)
+        .iter()
+        .any(|v| v.contains("pending coverage")));
     // Once the coverage frame arrives, the transaction flows on.
     let cover: Vec<Frame> = up
         .into_iter()
@@ -1260,15 +1250,18 @@ fn relay_shape_mismatch_preserves_cursor_and_retry_advances_once() {
         (session, open)
     };
     let (mut session, open) = connect(&src, 0, "initial");
-    let (mut dst, mut applier) = follower(&key, session.scope());
-    applier
-        .bind_relay(
-            &dst,
-            &src.store_id().unwrap(),
-            &key.public_key_hex(),
-            session.scope(),
-        )
-        .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("relay.db");
+    let open_relay = |scope: &str| {
+        let dst = Store::open(path.to_str().unwrap()).unwrap();
+        let mut applier = Applier::open(&dst).unwrap();
+        applier.trust_stream(&key.public_key_hex(), scope);
+        applier
+            .bind_relay(&dst, &src.store_id().unwrap(), &key.public_key_hex(), scope)
+            .unwrap();
+        (dst, applier)
+    };
+    let (mut dst, mut applier) = open_relay(session.scope());
     feed(&mut dst, &mut applier, &[open], 1);
     let (frames, _) = session.poll(&src, 100, None).unwrap();
     feed(&mut dst, &mut applier, &frames, 2);
@@ -1296,11 +1289,17 @@ fn relay_shape_mismatch_preserves_cursor_and_retry_advances_once() {
     ));
     assert_eq!(applier.coverage(), Some(before));
     assert_eq!(dst.list_shapes().unwrap(), installed);
-    let persisted = Applier::open(&dst).unwrap();
-    assert_eq!(persisted.progress(), Some(&progress));
-    assert_eq!(persisted.coverage(), Some(before));
+    drop((applier, dst));
 
-    let (mut retry, open) = connect(&src, before, "retry");
+    let (mut dst, mut applier) = open_relay(session.scope());
+    assert_eq!(applier.progress(), Some(&progress));
+    assert_eq!(applier.coverage(), Some(before));
+
+    assert_eq!(dst.list_shapes().unwrap(), installed);
+    let local = crate::replicate_shapes::revision(&dst).unwrap();
+    assert!(crate::replicate_shapes::matches(&local, &revision));
+
+    let (mut retry, open) = connect(&src, applier.coverage().unwrap(), "retry");
     feed(&mut dst, &mut applier, &[open], 4);
     let (frames, _) = retry.poll(&src, 100, None).unwrap();
     assert_eq!(
@@ -1313,5 +1312,11 @@ fn relay_shape_mismatch_preserves_cursor_and_retry_advances_once() {
         feed(&mut dst, &mut applier, &frames, 6),
         vec![Outcome::Resume { from: watermark }]
     );
-    assert_eq!(Applier::open(&dst).unwrap().coverage(), Some(watermark));
+    drop((applier, dst));
+
+    let (dst, applier) = open_relay(retry.scope());
+    // Only coverage moves for a shape-only transaction.
+    assert_eq!(applier.progress(), Some(&progress));
+    assert_eq!(applier.coverage(), Some(watermark));
+    assert_eq!(dst.list_shapes().unwrap(), src.list_shapes().unwrap());
 }
