@@ -73,7 +73,11 @@ struct Sse {
 }
 
 impl Sse {
-    async fn open(addr: std::net::SocketAddr, query: &str, last_id: Option<i64>) -> Self {
+    async fn request(
+        addr: std::net::SocketAddr,
+        query: &str,
+        last_id: Option<&str>,
+    ) -> (String, Self) {
         let mut socket = TcpStream::connect(addr).await.unwrap();
         let resume = last_id.map_or(String::new(), |id| format!("Last-Event-ID: {id}\r\n"));
         let request = format!("GET /events/stream?{query} HTTP/1.0\r\nHost: test\r\n{resume}\r\n");
@@ -83,6 +87,11 @@ impl Sse {
             buffer: String::new(),
         };
         let head = sse.block().await.expect("response head");
+        (head, sse)
+    }
+
+    async fn open(addr: std::net::SocketAddr, query: &str, last_id: Option<&str>) -> Self {
+        let (head, sse) = Self::request(addr, query, last_id).await;
         assert!(head.starts_with("HTTP/1.0 200"), "{head}");
         sse
     }
@@ -136,6 +145,44 @@ impl Sse {
     }
 }
 
+async fn assert_refused(addr: std::net::SocketAddr, query: &str, id: &str, reason: &str) {
+    let (head, mut response) = Sse::request(addr, query, Some(id)).await;
+    assert!(head.starts_with("HTTP/1.0 400"), "{head}");
+    tokio::time::timeout(
+        Duration::from_secs(2),
+        response.socket.read_to_string(&mut response.buffer),
+    )
+    .await
+    .expect("a rejected request must close")
+    .unwrap();
+    assert_eq!(response.buffer, reason, "no event frames on refusal");
+}
+
+#[tokio::test]
+async fn overflowing_last_event_id_is_refused_before_replay() {
+    for graph in [None, Some(BOARD)] {
+        let (shared, addr) = serve().await;
+        for i in 0..3 {
+            write(&shared, graph, &format!("urn:item:resume:{i}"));
+        }
+        let log = offsets(&shared, graph);
+        assert!(log.len() >= 3);
+        let scope = graph.map_or(String::new(), |g| format!("graph={g}"));
+        let since = format!("since={}&{scope}", log[0]);
+        for query in [&scope, &since] {
+            assert_refused(
+                addr,
+                query,
+                "9223372036854775808",
+                "Last-Event-ID exceeds offset range",
+            )
+            .await;
+            let mut resumed = Sse::open(addr, query, Some(&log[0].to_string())).await;
+            assert_eq!(resumed.ids(usize::MAX).await, log[1..]);
+        }
+    }
+}
+
 /// Read from `since` (by query or by `Last-Event-ID`), drop the connection
 /// after `first` frames, commit `more` while disconnected, then resume from
 /// the last delivered offset. The deliveries are exactly the log, once each.
@@ -154,7 +201,7 @@ async fn resume_over_a_disconnect(graph: Option<&str>, by_header: bool) {
     }
     let last = *got.last().unwrap();
     let mut sse = if by_header {
-        Sse::open(addr, scope.trim_start_matches('&'), Some(last)).await
+        Sse::open(addr, scope.trim_start_matches('&'), Some(&last.to_string())).await
     } else {
         Sse::open(addr, &format!("since={last}{scope}"), None).await
     };
