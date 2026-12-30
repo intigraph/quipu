@@ -400,6 +400,60 @@ async fn a_refused_message_leaves_the_connection_open() {
     assert_eq!(frame["id"], tx.to_string());
 }
 
+/// A subscription that is already delivering outlives refusals of other
+/// messages on its connection: same name, next matching commit, nothing else.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_live_subscription_survives_refused_sibling_messages() {
+    async fn expect_board(socket: &mut Socket, tx: i64, entity: &str) {
+        let frame = next(socket, Duration::from_secs(5)).await.expect("a delta");
+        assert_eq!(frame["event"], "quipu.changes", "{frame}");
+        assert_eq!(frame["sub"], "board", "{frame}");
+        assert_eq!(frame["id"], tx.to_string(), "{frame}");
+        let page: Json = serde_json::from_str(frame["data"].as_str().unwrap()).unwrap();
+        assert_eq!(page["next_tx"], tx);
+        let records = page["records"].as_array().unwrap();
+        assert_eq!(records.len(), 1, "{frame}");
+        assert_eq!(records[0]["tx"], tx);
+        assert_eq!(records[0]["graph"], BOARD);
+        assert_eq!(records[0]["entity"], entity);
+    }
+
+    let (shared, url) = serve().await;
+    let since = shared.read().latest_tx_id().unwrap();
+    let mut socket = connect(&url).await;
+    send(&mut socket, subscribe("board", since, BOARD)).await;
+    let first = write(&shared, BOARD, "urn:item:1");
+    expect_board(&mut socket, first, "urn:item:1").await;
+
+    // The sibling names the control graph, so accepting it by mistake would
+    // deliver the control commit below.
+    let mut malformed = subscribe("sibling", first, OTHER);
+    malformed["since"] = json!("not a cursor");
+    for (message, sub, why) in [
+        (malformed, "sibling", "since must be an integer cursor"),
+        (
+            json!({"op": "unsubscribe", "sub": "never"}),
+            "never",
+            "no such subscription",
+        ),
+    ] {
+        send(&mut socket, message).await;
+        let reply = next(&mut socket, Duration::from_secs(5))
+            .await
+            .expect("a refusal");
+        assert_eq!(
+            reply,
+            json!({"event": "quipu.error", "sub": sub, "data": why})
+        );
+    }
+
+    let control = write(&shared, OTHER, "urn:x:1");
+    let second = write(&shared, BOARD, "urn:item:2");
+    assert!(first < control && control < second);
+    expect_board(&mut socket, second, "urn:item:2").await;
+    assert_eq!(next(&mut socket, Duration::from_millis(250)).await, None);
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_connection_holds_at_most_thirty_two_subscriptions() {
     let (shared, url) = serve().await;
