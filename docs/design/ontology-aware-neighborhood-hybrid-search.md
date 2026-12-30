@@ -270,9 +270,9 @@ projects only admitted `context_results` when `insufficient_context=false`, plus
 referenced by those rows. With `explain=false` include compact, stable support references on every admitted row and
 omit the expanded map. Never expose rejected rows through shared proof keys.
 
-Use the full question as a negative control. If the vector branch returns ADR42 with just the comment above, the
-question fails subject and term coverage. Record a retrieval hit and an admission miss. Keep the gate fixed when
-comparing retrievers. Test changes to admission separately.
+Use the full question as a negative control. If the vector branch returns ADR42 below the cosine
+floor with just the comment above, the question fails subject and term coverage. Record a retrieval hit and an
+admission miss. Keep the gate fixed when comparing retrievers. Test changes to admission separately.
 
 Report actual seed and branch cutoffs separately from incomplete execution. A hub skip, walk cap, lexical guard or
 incomplete evidence projection marks `partial` with reason and counts. Return diagnostics and withhold agent context

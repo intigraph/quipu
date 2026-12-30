@@ -37,10 +37,16 @@ source and `valid_from`. An admitted historical fact is not current state or a
 verified cause. A missing/unknown contract, malformed response or failed request
 is **UNKNOWN**, not zero hits and not permission to use the nearest candidate.
 
-The provisional 0.52 raw-cosine floor has a narrow measured margin. It must pass
-alongside exact subject/identifier and term coverage; neither rank nor a fused
-score alone admits context. See the REST API search contract for the explicit
-reasons and limits. Do not lower a floor or retry queries merely to obtain a hit.
+A raw cosine at or above the provisional 0.52 floor admits a row even when it
+shares no words with the query. Pure semantic search admits nothing below the
+floor. In the other modes, a row without a passing cosine needs keyword
+evidence: the first query term and enough of the other terms. Every path requires
+an exact match for each explicit identifier, and neither rank nor a fused score
+alone admits context. The floor has a narrow measured margin, so an unrelated
+subject in the same domain can pass it. Check that each admitted row is about
+your entity before you rely on it. See the REST API search contract for the
+explicit reasons and limits. Do not lower a floor or retry queries merely to
+obtain a hit.
 
 ## Search scope and query shape
 
@@ -74,7 +80,8 @@ reasons and limits. Do not lower a floor or retry queries merely to obtain a hit
 - **Query shape: 3 to 5 terms, entity first.** Write `billing-api postgres outage`, not a
   sentence or a long keyword list. Every extra term dilutes the embedding, and long keyword lists
   land just under the similarity floor, so they come back as NO CONTEXT even when the fact exists.
-  Name the entity first so it is the subject term that context admission checks.
+  Name the entity first: a row admitted on keyword evidence must contain the first term. A row
+  whose cosine passes the floor need not, so check its subject yourself.
 
 ## Essential Principles
 

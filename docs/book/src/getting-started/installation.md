@@ -55,9 +55,9 @@ After verifying the release, the installer runs that release's
 `quipu model install` against a nonexistent database in a temporary directory.
 It downloads about 91 MB from Hugging Face on first use and verifies the pinned
 MiniLM model and tokenizer. It never opens or backfills your database.
-Repeat installs verify and reuse the same revision, including assets provisioned
-by Tambo. For binaries only, run `QUIPU_INSTALL_MODEL=0 sh install-quipu.sh`.
-This leaves any existing model in place.
+Repeat installs verify and reuse the same revision. For binaries only, run
+`QUIPU_INSTALL_MODEL=0 sh install-quipu.sh`. This leaves any existing model in
+place.
 
 The CLI, server and native MCP discover the cache at startup under
 `$XDG_DATA_HOME/quipu/models` (otherwise `$LOCALAPPDATA` or `~/.local/share`

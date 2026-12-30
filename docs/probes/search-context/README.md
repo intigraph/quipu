@@ -12,6 +12,8 @@ embedding model's quality. It is not a calibration or a whole-store absence proo
 
 Implementation source: 1ed662dcbcea10fbea94dbce80a4db940c2b04cc. The later
 example and recording additions preserve that admission implementation.
+The recording predates semantic admission of paraphrases. A current build admits
+the missing-subject query too, because its cosine passes the floor.
 
 [Terminal recording / transcript](output.txt), [timing](timing.txt).
 Repeat with `bash docs/probes/search-context/run-demo.sh`. Replay here with:
