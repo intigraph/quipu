@@ -591,9 +591,11 @@ fn a_large_transaction_crosses_the_relay_in_parts() {
     let (down, _) = tree.downstream.poll(&tree.relay, 100, None).unwrap();
     assert!(down.iter().filter(|f| f.event == event::TX_PART).count() > 1);
     let outcomes = feed(&mut tree.leaf, &mut tree.leaf_applier, &down, 2);
-    assert!(outcomes
-        .iter()
-        .any(|o| matches!(o, Outcome::Applied { .. })));
+    assert!(
+        outcomes
+            .iter()
+            .any(|o| matches!(o, Outcome::Applied { .. }))
+    );
     assert_eq!(in_graph(&tree.leaf, BOARD), in_graph(&tree.master, BOARD));
 }
 
@@ -629,9 +631,10 @@ fn a_relay_answers_a_leaf_challenge_only_from_a_fresh_upstream_proof() {
         .poll(&tree.relay, 100, Some([8; 16]))
         .unwrap();
     assert!(!answered);
-    assert!(down
-        .iter()
-        .all(|f| !f.data.contains(&hex::encode([8u8; 16]))));
+    assert!(
+        down.iter()
+            .all(|f| !f.data.contains(&hex::encode([8u8; 16])))
+    );
     // A proof the relay does not yet hold answers nothing either.
     let held = tree.relay_applier.coverage().unwrap();
     tree.downstream.upstream_proof(held + 1);
@@ -665,14 +668,16 @@ fn a_relay_serves_only_inside_its_declared_scope_even_for_graphs_it_holds() {
     );
     let mut only_board = request(&tree.master, 0);
     only_board.graphs = board.clone();
-    assert!(Session::open_relay(
-        &tree.relay,
-        &only_board,
-        (&board, &[]),
-        "b".into(),
-        identity()
-    )
-    .is_ok());
+    assert!(
+        Session::open_relay(
+            &tree.relay,
+            &only_board,
+            (&board, &[]),
+            "b".into(),
+            identity()
+        )
+        .is_ok()
+    );
 }
 
 #[test]
@@ -707,13 +712,16 @@ fn an_upstream_epoch_end_reaches_the_leaf_through_the_relay() {
         .freeze_graph(BOARD, packs.path().to_str().unwrap(), T, None)
         .unwrap();
     let (up, _) = tree.upstream.poll(&tree.master, 100, None).unwrap();
-    assert!(up
-        .iter()
-        .any(|f| f.event == event::CONTROL && f.data.contains("epoch_end")));
+    assert!(
+        up.iter()
+            .any(|f| f.event == event::CONTROL && f.data.contains("epoch_end"))
+    );
     let at_relay = feed(&mut tree.relay, &mut tree.relay_applier, &up, 3);
-    assert!(at_relay
-        .iter()
-        .any(|o| matches!(o, Outcome::Rebootstrap { .. })));
+    assert!(
+        at_relay
+            .iter()
+            .any(|o| matches!(o, Outcome::Rebootstrap { .. }))
+    );
     let (down, _) = tree.downstream.poll(&tree.relay, 100, None).unwrap();
     assert!(tree.downstream.ended());
     let at_leaf = feed(&mut tree.leaf, &mut tree.leaf_applier, &down, 4);
@@ -760,9 +768,11 @@ fn a_relay_never_signs_coverage_past_what_upstream_verified() {
         tree.leaf_applier.coverage().unwrap() <= verified,
         "frames {down:?}"
     );
-    assert!(!in_graph(&tree.leaf, BOARD)
-        .iter()
-        .any(|v| v.contains("pending coverage")));
+    assert!(
+        !in_graph(&tree.leaf, BOARD)
+            .iter()
+            .any(|v| v.contains("pending coverage"))
+    );
     // Once the coverage frame arrives, the transaction flows on.
     let cover: Vec<Frame> = up
         .into_iter()
