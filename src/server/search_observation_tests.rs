@@ -28,7 +28,10 @@ fn app() -> Router {
 async fn actual_http_search_carries_semantic_evidence_across_blocking_work() {
     for (text, expected) in [
         ("memory scheduler allocation", Outcome::Hits),
-        ("quaffleplex scheduler allocation", Outcome::NoContext),
+        // A passing cosine admits a row that lacks the subject term.
+        ("quaffleplex scheduler allocation", Outcome::Hits),
+        // An explicit identifier must still match exactly.
+        ("quaffleplex-42 scheduler allocation", Outcome::NoContext),
     ] {
         let call = Call::new(Surface::Http, Operation::Search);
         let request = Request::builder()
