@@ -11,10 +11,16 @@
 //! and every score are bit-identical to one thread's. Output order is `rowid`
 //! order, as the ranking's tie-break requires.
 //!
+//! **Minimum score.** A caller that drops scores below a minimum passes it as
+//! `floor`. A block is then scored only when the f32 pre-check in
+//! [`super::super::pruned`] cannot prove all its live rows to be below it, and
+//! only rows that reach it are returned.
+//!
 //! **Deadline.** The request deadline is thread-local, so each worker carries
 //! the caller's into its own range.
 use std::num::NonZeroUsize;
 
+use super::super::pruned::Precheck;
 use super::super::{members, squared_norm};
 use super::{BLOCK, Snapshot};
 use crate::{Error, Result};
@@ -50,9 +56,18 @@ fn thread_count(rows: usize) -> usize {
 
 type Scores = Vec<(i64, f64)>;
 
+/// One query as every range scores it.
+struct Scan<'a> {
+    query64: Vec<f64>,
+    norm: f64,
+    /// The minimum wanted score, and the check that rules rows out against it.
+    floor: Option<(f64, Precheck<'a>)>,
+}
+
 impl Snapshot {
-    /// Every live row's `(entity_id, score)`, in `rowid` order.
-    pub(super) fn score(&self, query: &[f32]) -> Result<Option<Scores>> {
+    /// Every live row's `(entity_id, score)`, in `rowid` order, without the
+    /// rows below `floor`.
+    pub(super) fn score(&self, query: &[f32], floor: Option<f64>) -> Result<Option<Scores>> {
         if !self.usable {
             return Ok(None);
         }
@@ -69,8 +84,11 @@ impl Snapshot {
                 self.dims
             )));
         }
-        let query64: Vec<f64> = query.iter().map(|x| f64::from(*x)).collect();
-        let query_norm = squared_norm(query).sqrt();
+        let scan = Scan {
+            query64: query.iter().map(|x| f64::from(*x)).collect(),
+            norm: squared_norm(query).sqrt(),
+            floor: floor.map(|floor| (floor, Precheck::new(query))),
+        };
         let total = self.rows.len();
         let threads = thread_count(total - self.dead);
         let per = total.div_ceil(threads).next_multiple_of(BLOCK);
@@ -79,7 +97,7 @@ impl Snapshot {
             .map(|start| (start, (start + per).min(total)))
             .collect();
         let deadline = crate::time::request_deadline();
-        let (q, this) = (query64.as_slice(), self);
+        let (scan, this) = (&scan, self);
         let parts: Vec<Result<Scores>> = std::thread::scope(|scope| {
             let spawned: Vec<_> = ranges
                 .iter()
@@ -89,15 +107,14 @@ impl Snapshot {
                         .name("quipu-vector-score".into())
                         .spawn_scoped(scope, move || {
                             let _deadline = crate::time::set_request_deadline(deadline);
-                            this.score_range(q, query_norm, start, end)
+                            this.score_range(scan, start, end)
                         });
                     (start, end, worker.ok())
                 })
                 .collect();
-            let head = ranges.first().map_or_else(
-                || Ok(Vec::new()),
-                |&(s, e)| self.score_range(q, query_norm, s, e),
-            );
+            let head = ranges
+                .first()
+                .map_or_else(|| Ok(Vec::new()), |&(s, e)| self.score_range(scan, s, e));
             std::iter::once(head)
                 .chain(spawned.into_iter().map(|(start, end, worker)| {
                     match worker {
@@ -105,12 +122,16 @@ impl Snapshot {
                             .join()
                             .unwrap_or_else(|panic| std::panic::resume_unwind(panic)),
                         // A thread that could not start: score its range here.
-                        None => self.score_range(q, query_norm, start, end),
+                        None => self.score_range(scan, start, end),
                     }
                 }))
                 .collect()
         });
-        let mut out = Vec::with_capacity(total - self.dead);
+        let mut out = Vec::with_capacity(if floor.is_some() {
+            0
+        } else {
+            total - self.dead
+        });
         for part in parts {
             out.extend(part?);
         }
@@ -119,23 +140,17 @@ impl Snapshot {
     }
 
     /// Live rows `start..end` (a `BLOCK`-aligned `start`) with their scores.
-    fn score_range(
-        &self,
-        query64: &[f64],
-        query_norm: f64,
-        start: usize,
-        end: usize,
-    ) -> Result<Scores> {
+    fn score_range(&self, scan: &Scan<'_>, start: usize, end: usize) -> Result<Scores> {
         let dims = self.dims;
         let finish = |dot: f64, norm: f64| {
-            let denominator = query_norm * norm;
+            let denominator = scan.norm * norm;
             if denominator == 0.0 {
                 0.0
             } else {
                 dot / denominator
             }
         };
-        let mut out = Vec::with_capacity(end - start);
+        let mut out = Vec::with_capacity(if scan.floor.is_some() { 0 } else { end - start });
         for (block_index, block) in self.data[start * dims..end * dims]
             .chunks(dims * BLOCK)
             .enumerate()
@@ -144,18 +159,26 @@ impl Snapshot {
                 crate::time::check_request_deadline()?;
             }
             let base = start + block_index * BLOCK;
+            if let Some((floor, check)) = &scan.floor
+                && !block.chunks(dims).enumerate().any(|(offset, row)| {
+                    let index = base + offset;
+                    self.live[index] && check.may_reach(row, self.norms[index], *floor)
+                })
+            {
+                continue;
+            }
             let mut dots = [0.0f64; BLOCK];
             if block.len() == dims * BLOCK {
                 let rows: [&[f32]; BLOCK] =
                     std::array::from_fn(|r| &block[r * dims..(r + 1) * dims]);
-                for (d, x) in query64.iter().enumerate() {
+                for (d, x) in scan.query64.iter().enumerate() {
                     for (dot, row) in dots.iter_mut().zip(&rows) {
                         *dot += x * f64::from(row[d]);
                     }
                 }
             } else {
                 for (dot, row) in dots.iter_mut().zip(block.chunks(dims)) {
-                    for (x, y) in query64.iter().zip(row) {
+                    for (x, y) in scan.query64.iter().zip(row) {
                         *dot += x * f64::from(*y);
                     }
                 }
@@ -163,8 +186,12 @@ impl Snapshot {
             let count = block.len() / dims;
             for (offset, dot) in dots.iter().enumerate().take(count) {
                 let index = base + offset;
-                if self.live[index] {
-                    out.push((self.rows[index].entity_id, finish(*dot, self.norms[index])));
+                if !self.live[index] {
+                    continue;
+                }
+                let score = finish(*dot, self.norms[index]);
+                if scan.floor.as_ref().is_none_or(|(floor, _)| score >= *floor) {
+                    out.push((self.rows[index].entity_id, score));
                 }
             }
         }

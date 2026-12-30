@@ -12,7 +12,6 @@
 //! A block is skipped for a query only when the bounded f32 pre-check in
 //! [`super::super::pruned`] proves none of its rows can enter that query's
 //! top-`k`, so skipping changes no reported score, entity or tie.
-use super::super::VectorMatch;
 use super::super::pruned::Query;
 use super::{BLOCK, Snapshot};
 use crate::{Error, Result, Store};
@@ -21,9 +20,10 @@ use crate::{Error, Result, Store};
 type Tops = Option<Vec<Vec<(i64, f64)>>>;
 
 impl Snapshot {
-    /// Each query's top `limit` `(entity_id, score)`, ties broken by scan order.
-    /// `None` means the copy cannot score and the caller scans `SQLite`.
-    fn top_many(&self, queries: &[&[f32]], limit: usize) -> Result<Tops> {
+    /// Each query's top `limit` `(entity_id, score)` at or above `floor`, ties
+    /// broken by scan order. `None` means the copy cannot score and the caller
+    /// scans `SQLite`.
+    fn top_many(&self, queries: &[&[f32]], limit: usize, floor: Option<f64>) -> Result<Tops> {
         if !self.usable {
             return Ok(None);
         }
@@ -43,7 +43,7 @@ impl Snapshot {
             .iter()
             .map(|q| {
                 (
-                    Query::new(q, limit),
+                    Query::new(q, limit, floor),
                     q.iter().map(|x| f64::from(*x)).collect(),
                 )
             })
@@ -91,16 +91,14 @@ impl Snapshot {
                     } else {
                         dots[offset] / denominator
                     };
-                    query
-                        .top
-                        .offer(score, seq, self.rows[base + offset].entity_id);
+                    query.offer(score, seq, self.rows[base + offset].entity_id);
                 }
             }
         }
         Ok(Some(
             ranked
                 .into_iter()
-                .map(|(query, _)| query.top.into_sorted())
+                .map(|(query, _)| query.into_sorted())
                 .collect(),
         ))
     }
@@ -130,34 +128,15 @@ fn block_dots(query64: &[f64], wide: &[f64]) -> [f64; BLOCK] {
 }
 
 impl Store {
-    /// Each query's top `limit` current `(entity_id, score)` from the shared
-    /// copy, equal to the batched `SQLite` scan's. `None` means scan `SQLite`.
+    /// Each query's top `limit` current `(entity_id, score)` at or above
+    /// `floor` from the shared copy, equal to the batched `SQLite` scan's. `None` means scan `SQLite`.
     pub(in crate::vector) fn cached_current_tops(
         &self,
         queries: &[&[f32]],
         limit: usize,
+        floor: Option<f64>,
     ) -> Result<Tops> {
-        self.with_current_copy(|snapshot| snapshot.top_many(queries, limit))
-    }
-
-    /// The batched search's current matches from the shared copy, ranked
-    /// exactly like its `SQLite` scan. `None` means scan `SQLite`.
-    pub(in crate::vector) fn cached_batch_matches(
-        &self,
-        queries: &[&[f32]],
-        limit: usize,
-    ) -> Result<Option<Vec<Vec<VectorMatch>>>> {
-        let Some(tops) = self.cached_current_tops(queries, limit)? else {
-            return Ok(None);
-        };
-        let _metadata = crate::search_trace::phase(crate::search_trace::Phase::Metadata);
-        tops.into_iter()
-            .map(|top| {
-                crate::time::check_request_deadline()?;
-                self.fetch_vector_matches(top, None)
-            })
-            .collect::<Result<_>>()
-            .map(Some)
+        self.with_current_copy(|snapshot| snapshot.top_many(queries, limit, floor))
     }
 }
 

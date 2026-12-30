@@ -19,6 +19,9 @@
 //! Every reported score is still the exact f64 value, and rankings, ties and
 //! scores are bit-identical to scoring every row. A non-finite estimate or a
 //! zero norm always takes the exact path.
+//!
+//! A caller that only wants scores at or above a minimum sets a floor. The
+//! floor is a bound from the first row on, before the top-k has filled.
 
 /// Independent accumulators: enough for the compiler to use full SIMD width.
 const LANES: usize = 16;
@@ -39,38 +42,29 @@ fn approximate_dot(a: &[f32], b: &[f32]) -> f32 {
     lanes.iter().sum()
 }
 
-/// One query of a batch, with its exact norm and running top-k.
-pub(super) struct Query<'a> {
+/// The pre-check for one query: can a row reach a given score at all?
+pub(super) struct Precheck<'a> {
     values: &'a [f32],
     /// Square root of the query's f64 squared norm, as the exact score uses.
     norm: f64,
     /// Relative part of the margin, `4·n·u`.
     relative: f64,
-    pub(super) top: TopK,
 }
 
-impl<'a> Query<'a> {
-    pub(super) fn new(values: &'a [f32], limit: usize) -> Self {
+impl<'a> Precheck<'a> {
+    pub(super) fn new(values: &'a [f32]) -> Self {
         #[allow(clippy::cast_precision_loss)]
         let terms = values.len() as f64;
         Self {
             values,
             norm: super::squared_norm(values).sqrt(),
             relative: 2.0 * terms * f64::from(f32::EPSILON),
-            top: TopK::new(limit),
         }
     }
 
-    pub(super) fn norm(&self) -> f64 {
-        self.norm
-    }
-
-    /// Whether `row` (with exact norm `row_norm`) could enter this query's
-    /// top-k. `false` is a proof that it cannot; `true` means score it exactly.
-    pub(super) fn may_rank(&self, row: &[f32], row_norm: f64) -> bool {
-        let Some(worst) = self.top.worst_score() else {
-            return self.top.has_room();
-        };
+    /// Whether `row` (with exact norm `row_norm`) could score `bound` or more.
+    /// `false` is a proof that it cannot; `true` means score it exactly.
+    pub(super) fn may_reach(&self, row: &[f32], row_norm: f64, bound: f64) -> bool {
         let denominator = self.norm * row_norm;
         if row.len() != self.values.len() || !(denominator > 0.0 && denominator.is_finite()) {
             return true;
@@ -82,8 +76,53 @@ impl<'a> Query<'a> {
         #[allow(clippy::cast_precision_loss)]
         let underflow = self.values.len() as f64 * 2f64.powi(-149) / denominator;
         let upper = f64::from(estimate) / denominator + self.relative + underflow;
-        // Only a definite `upper < worst` rejects; NaN compares as unordered.
-        upper.partial_cmp(&worst) != Some(std::cmp::Ordering::Less)
+        // Only a definite `upper < bound` rejects; NaN compares as unordered.
+        upper.partial_cmp(&bound) != Some(std::cmp::Ordering::Less)
+    }
+}
+
+/// One query of a batch, with its pre-check and running top-k.
+pub(super) struct Query<'a> {
+    check: Precheck<'a>,
+    /// Scores below this are not wanted. `None` wants every score.
+    floor: Option<f64>,
+    top: TopK,
+}
+
+impl<'a> Query<'a> {
+    pub(super) fn new(values: &'a [f32], limit: usize, floor: Option<f64>) -> Self {
+        Self {
+            check: Precheck::new(values),
+            floor,
+            top: TopK::new(limit),
+        }
+    }
+
+    pub(super) fn norm(&self) -> f64 {
+        self.check.norm
+    }
+
+    /// Whether `row` (with exact norm `row_norm`) could enter this query's
+    /// top-k. `false` is a proof that it cannot; `true` means score it exactly.
+    pub(super) fn may_rank(&self, row: &[f32], row_norm: f64) -> bool {
+        let bound = match (self.top.worst_score(), self.floor) {
+            (Some(worst), Some(floor)) => worst.max(floor),
+            (Some(worst), None) => worst,
+            (None, Some(floor)) if self.top.has_room() => floor,
+            (None, _) => return self.top.has_room(),
+        };
+        self.check.may_reach(row, row_norm, bound)
+    }
+
+    /// Rank an exact score, unless it is below the floor.
+    pub(super) fn offer(&mut self, score: f64, seq: usize, entity_id: i64) {
+        if self.floor.is_none_or(|floor| score >= floor) {
+            self.top.offer(score, seq, entity_id);
+        }
+    }
+
+    pub(super) fn into_sorted(self) -> Vec<(i64, f64)> {
+        self.top.into_sorted()
     }
 }
 
@@ -91,14 +130,14 @@ impl<'a> Query<'a> {
 ///
 /// Equivalent to collecting every `(score, seq)`, stable-sorting by score
 /// descending and truncating to `k`, without holding a score per stored row.
-pub(super) struct TopK {
+struct TopK {
     k: usize,
     items: Vec<(f64, usize, i64)>,
     worst: usize,
 }
 
 impl TopK {
-    pub(super) fn new(k: usize) -> Self {
+    fn new(k: usize) -> Self {
         Self {
             k,
             items: Vec::with_capacity(k),
@@ -115,7 +154,7 @@ impl TopK {
         }
     }
 
-    pub(super) fn offer(&mut self, score: f64, seq: usize, entity_id: i64) {
+    fn offer(&mut self, score: f64, seq: usize, entity_id: i64) {
         if self.k == 0 {
             return;
         }
@@ -134,11 +173,11 @@ impl TopK {
     }
 
     /// The k-th best score so far, once k rows have been offered.
-    pub(super) fn worst_score(&self) -> Option<f64> {
+    fn worst_score(&self) -> Option<f64> {
         (self.k > 0 && self.items.len() == self.k).then(|| self.items[self.worst].0)
     }
 
-    pub(super) fn has_room(&self) -> bool {
+    fn has_room(&self) -> bool {
         self.items.len() < self.k
     }
 
@@ -153,7 +192,7 @@ impl TopK {
         self.worst = worst;
     }
 
-    pub(super) fn into_sorted(mut self) -> Vec<(i64, f64)> {
+    fn into_sorted(mut self) -> Vec<(i64, f64)> {
         self.items.sort_by(|a, b| {
             if Self::ahead((a.0, a.1), (b.0, b.1)) {
                 std::cmp::Ordering::Less

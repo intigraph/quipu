@@ -157,10 +157,8 @@ impl Store {
         let sql = if valid_at.is_some() {
             "SELECT entity_id, embedding FROM vectors \
              WHERE valid_from <= ?1 AND (valid_to IS NULL OR valid_to > ?1)"
-        } else if compact {
-            compact::SCAN_SQL
         } else {
-            "SELECT entity_id, embedding FROM vectors WHERE valid_to IS NULL"
+            compact::current_sql(compact)
         };
         let scan_trace = phase(Phase::Scan);
         let cached = match valid_at {
@@ -174,12 +172,18 @@ impl Store {
         drop(scan_trace);
         crate::time::check_request_deadline()?;
         let _sort_trace = phase(Phase::Sort);
-        if compact {
-            compact::rank(&mut scored);
-        } else {
-            scored.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
-        }
+        order(&mut scored, compact);
         Ok(Arc::new(scored))
+    }
+}
+
+/// Best first. Equal scores keep their scan order, or take the compact
+/// mirror's entity order when it is in use.
+pub(super) fn order(scored: &mut [(i64, f64)], compact: bool) {
+    if compact {
+        compact::rank(scored);
+    } else {
+        scored.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
     }
 }
 

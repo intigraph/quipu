@@ -26,8 +26,11 @@ mod schema;
 mod scoped;
 mod scoring;
 pub(crate) mod shared_ranking;
+mod threshold;
 mod warm;
 
+#[cfg(test)]
+pub(crate) use probe_sql::TEXT_ROWS;
 pub(crate) use schema::{VECTORS_SQL, migrate_cache_trigger};
 pub use warm::VectorWarm;
 
@@ -158,6 +161,45 @@ pub trait KnowledgeVectorStore {
         self.vector_search_where(query, limit, valid_at, &mut both)
     }
 
+    /// `(entity_id, score)` of the current entities scoring at least
+    /// `min_score`: what [`vector_search`](Self::vector_search), or with `keep`
+    /// [`vector_search_where`](Self::vector_search_where), returns for `limit`,
+    /// without the matches below the minimum.
+    ///
+    /// For callers that need no text or validity. The built-in SQLite backend
+    /// applies the minimum while scoring, asks `keep` only about entities that
+    /// reach it and reads no text. This default filters a normal search.
+    fn vector_scores_at_least(
+        &self,
+        query: &[f32],
+        limit: usize,
+        min_score: f64,
+        keep: Option<&mut dyn FnMut(i64) -> Result<bool>>,
+    ) -> Result<Vec<(i64, f64)>> {
+        let matches = match keep {
+            Some(keep) => self.vector_search_where(query, limit, None, keep)?,
+            None => self.vector_search(query, limit, None)?,
+        };
+        Ok(threshold::at_least(&matches, min_score))
+    }
+
+    /// Several [`vector_scores_at_least`](Self::vector_scores_at_least)
+    /// searches at once, without a filter: what
+    /// [`vector_search_batch`](Self::vector_search_batch) returns, without the
+    /// matches below the minimum.
+    fn vector_scores_at_least_batch(
+        &self,
+        queries: &[&[f32]],
+        limit: usize,
+        min_score: f64,
+    ) -> Result<Vec<Vec<(i64, f64)>>> {
+        let batch = self.vector_search_batch(queries, limit, None)?;
+        Ok(batch
+            .iter()
+            .map(|matches| threshold::at_least(matches, min_score))
+            .collect())
+    }
+
     /// Return the number of current embeddings.
     fn vector_count(&self) -> Result<usize>;
 
@@ -272,6 +314,25 @@ impl KnowledgeVectorStore for Store {
         self.scan_vectors_batch(queries, limit, valid_at)
     }
 
+    fn vector_scores_at_least(
+        &self,
+        query: &[f32],
+        limit: usize,
+        min_score: f64,
+        keep: Option<&mut dyn FnMut(i64) -> Result<bool>>,
+    ) -> Result<Vec<(i64, f64)>> {
+        self.scan_scores_at_least(query, limit, min_score, keep)
+    }
+
+    fn vector_scores_at_least_batch(
+        &self,
+        queries: &[&[f32]],
+        limit: usize,
+        min_score: f64,
+    ) -> Result<Vec<Vec<(i64, f64)>>> {
+        self.rank_batch(queries, limit, None, Some(min_score))
+    }
+
     fn vector_count(&self) -> Result<usize> {
         let count: i64 = self.conn.query_row(
             "SELECT COUNT(*) FROM vectors WHERE valid_to IS NULL",
@@ -309,22 +370,7 @@ impl Store {
         // `limit` entities it admits. Filtering after a truncation starves a
         // small scope: a graph of a few thousand entities
         // never survives a top-N cut taken over the whole store.
-        let scored = match keep {
-            None => ranking.iter().take(limit).copied().collect(),
-            Some(keep) => {
-                let mut kept = Vec::with_capacity(limit);
-                for &(entity_id, score) in ranking.iter() {
-                    if kept.len() >= limit {
-                        break;
-                    }
-                    crate::time::check_request_deadline()?;
-                    if keep(entity_id)? {
-                        kept.push((entity_id, score));
-                    }
-                }
-                kept
-            }
-        };
+        let scored = threshold::first_kept(&ranking, limit, keep)?;
         drop(sort_trace);
         crate::time::check_request_deadline()?;
         let _metadata_trace = crate::search_trace::phase(crate::search_trace::Phase::Metadata);
@@ -380,27 +426,48 @@ impl Store {
         Ok(scored)
     }
 
-    /// One brute-force scan scoring every query; result `i` equals
+    /// [`Self::rank_batch`] with text and validity; result `i` equals
     /// `scan_vectors(queries[i], limit, valid_at, None)`.
-    ///
-    /// Each query keeps a bounded top-`limit` instead of a score per row, and the
-    /// survivors are ordered by score descending with scan order breaking ties,
-    /// which is what the stable sort-then-truncate in `scan_vectors` yields.
     fn scan_vectors_batch(
         &self,
         queries: &[&[f32]],
         limit: usize,
         valid_at: Option<&str>,
     ) -> Result<Vec<Vec<VectorMatch>>> {
+        let tops = self.rank_batch(queries, limit, valid_at, None)?;
+        let _metadata_trace = crate::search_trace::phase(crate::search_trace::Phase::Metadata);
+        tops.into_iter()
+            .map(|top| {
+                crate::time::check_request_deadline()?;
+                let matches = self.fetch_vector_matches(top, valid_at)?;
+                crate::time::check_request_deadline()?;
+                Ok(matches)
+            })
+            .collect()
+    }
+
+    /// One brute-force scan ranking every query: each one's top `limit`
+    /// `(entity_id, score)`, without scores below `floor`.
+    ///
+    /// Each query keeps a bounded top-`limit` instead of a score per row, and the
+    /// survivors are ordered by score descending with scan order breaking ties,
+    /// which is what the stable sort-then-truncate in `scan_vectors` yields.
+    fn rank_batch(
+        &self,
+        queries: &[&[f32]],
+        limit: usize,
+        valid_at: Option<&str>,
+        floor: Option<f64>,
+    ) -> Result<Vec<Vec<(i64, f64)>>> {
         self.ensure_vector_history_at(valid_at)?;
         crate::time::check_request_deadline()?;
         if queries.is_empty() {
             return Ok(Vec::new());
         }
         if valid_at.is_none()
-            && let Some(matches) = self.cached_batch_matches(queries, limit)?
+            && let Some(tops) = self.cached_current_tops(queries, limit, floor)?
         {
-            return Ok(matches);
+            return Ok(tops);
         }
         let sql = if valid_at.is_some() {
             "SELECT entity_id, embedding FROM vectors \
@@ -418,7 +485,7 @@ impl Store {
 
         let mut tops: Vec<pruned::Query<'_>> = queries
             .iter()
-            .map(|query| pruned::Query::new(query, limit))
+            .map(|query| pruned::Query::new(query, limit, floor))
             .collect();
         // Each query's squared norm once, not once per stored row.
         let query_norms: Vec<f64> = queries.iter().map(|q| squared_norm(q)).collect();
@@ -456,7 +523,7 @@ impl Store {
                 }
                 // Exact scoring only for rows that can still rank.
                 if ranked.may_rank(&stored, row_norm) {
-                    ranked.top.offer(
+                    ranked.offer(
                         cosine_with_norms(query, &stored, *query_norm, stored_norm),
                         seq,
                         entity_id,
@@ -466,16 +533,7 @@ impl Store {
             seq += 1;
         }
         drop(scan_trace);
-
-        let _metadata_trace = crate::search_trace::phase(crate::search_trace::Phase::Metadata);
-        tops.into_iter()
-            .map(|top| {
-                crate::time::check_request_deadline()?;
-                let matches = self.fetch_vector_matches(top.top.into_sorted(), valid_at)?;
-                crate::time::check_request_deadline()?;
-                Ok(matches)
-            })
-            .collect()
+        Ok(tops.into_iter().map(pruned::Query::into_sorted).collect())
     }
 
     pub(crate) fn insert_embedding(

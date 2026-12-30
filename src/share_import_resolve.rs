@@ -102,7 +102,7 @@ pub(crate) fn resolve(
     crate::time::check_request_deadline()?;
     let index = LabelIndex::build(store)?;
     let texts: Vec<String> = labels.values().cloned().collect();
-    let matches = batch_vector_matches(store, &texts, TOP_K)?;
+    let matches = batch_vector_matches(store, &texts, THRESHOLD, TOP_K)?;
     let mut out = Vec::with_capacity(labels.len());
     for ((foreign, label), matches) in labels.iter().zip(matches.iter()) {
         crate::time::check_request_deadline()?;
