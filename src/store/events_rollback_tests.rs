@@ -63,13 +63,18 @@ fn written() -> (Store, i64, i64) {
     (store, root_cursor, board_cursor)
 }
 
-fn pre_change_read(conn: &rusqlite::Connection, table: &str, since: i64) -> Vec<(i64, String)> {
+fn pre_change_read(
+    conn: &rusqlite::Connection,
+    table: &str,
+    since: i64,
+) -> Vec<(i64, String, String)> {
     let sql = PRE_CHANGE_READ.replace("FROM events", &format!("FROM {table}"));
     let mut st = conn.prepare(&sql).unwrap();
     st.query_map(params![since, 10_000], |r| {
         Ok((
             r.get(0)?,
             r.get::<_, Option<String>>(3)?.unwrap_or_default(),
+            r.get(6)?,
         ))
     })
     .unwrap()
@@ -80,11 +85,11 @@ fn pre_change_read(conn: &rusqlite::Connection, table: &str, since: i64) -> Vec<
 #[test]
 fn a_pre_change_reader_sees_exactly_the_root_log() {
     let (store, root_cursor, _) = written();
-    let current: Vec<(i64, String)> = store
+    let current: Vec<(i64, String, String)> = store
         .events_after(0, 10_000, None, None)
         .unwrap()
         .into_iter()
-        .map(|e| (e.offset, e.subject.unwrap_or_default()))
+        .map(|e| (e.offset, e.subject.unwrap_or_default(), e.payload))
         .collect();
     let old = pre_change_read(&store.conn, "events", 0);
     assert_eq!(
@@ -92,10 +97,10 @@ fn a_pre_change_reader_sees_exactly_the_root_log() {
         "the old reader and the new ROOT reader agree, offsets included"
     );
     assert!(
-        old.iter().all(|(_, s)| !s.contains("urn:item:b")),
+        old.iter().all(|(_, s, _)| !s.contains("urn:item:b")),
         "no board event: {old:?}"
     );
-    assert!(old.iter().any(|(_, s)| s.contains("urn:item:r2")));
+    assert!(old.iter().any(|(_, s, _)| s.contains("urn:item:r2")));
     // The old resume finds the ROOT reader where it committed, and the
     // board reader's cursor is not in its table at all.
     let resume = |id: &str| -> Option<i64> {
@@ -108,7 +113,45 @@ fn a_pre_change_reader_sees_exactly_the_root_log() {
     assert_eq!(resume("root-reader"), Some(root_cursor));
     assert_eq!(resume("board-reader"), None);
     let after = pre_change_read(&store.conn, "events", root_cursor);
-    assert!(after.iter().all(|(o, _)| *o > root_cursor) && !after.is_empty());
+    assert!(after.iter().all(|(o, _, _)| *o > root_cursor) && !after.is_empty());
+}
+
+#[test]
+fn a_pre_change_reader_resumes_across_two_board_writes() {
+    let mut store = Store::open_in_memory().unwrap();
+    store.graph_create_recorded(BOARD, TS, None).unwrap();
+    let g = store.committed_graph_id(BOARD).unwrap().unwrap();
+    store
+        .transact(&[datum(&store, "urn:item:r1")], TS, None, None)
+        .unwrap();
+    let mut combined = pre_change_read(&store.conn, "events", 0);
+    assert!(combined.iter().any(|(_, s, _)| s == "urn:item:r1"));
+    let cursor = combined.last().unwrap().0;
+
+    for subject in ["urn:item:b1", "urn:item:b2"] {
+        store
+            .transact_to_graph(&[datum(&store, subject)], TS, None, None, g)
+            .unwrap();
+    }
+    assert!(pre_change_read(&store.conn, "events", cursor).is_empty());
+
+    store
+        .transact(&[datum(&store, "urn:item:r2")], LATER, None, None)
+        .unwrap();
+    let tail = pre_change_read(&store.conn, "events", cursor);
+    assert!(tail.iter().any(|(_, s, _)| s == "urn:item:r2"));
+    combined.extend(tail);
+    assert!(combined.iter().all(|(_, subject, payload)| {
+        !subject.contains("urn:item:b") && !payload.contains("urn:item:b")
+    }));
+
+    let full_root: Vec<_> = store
+        .events_after(0, 10_000, None, None)
+        .unwrap()
+        .into_iter()
+        .map(|e| (e.offset, e.subject.unwrap_or_default(), e.payload))
+        .collect();
+    assert_eq!(combined, full_root);
 }
 
 #[test]
