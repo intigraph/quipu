@@ -15,6 +15,7 @@ import urllib.error
 import urllib.request
 from contextlib import ExitStack
 from pathlib import Path
+from typing import NamedTuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from pilot_set_reverse import GRAPHS, cli, cutover, pin
@@ -90,18 +91,30 @@ def scope(graph, **more):
     return dict(graphs=[graph], expected_store_id=pin("legacy", graph)["store_id"], **more)
 
 
-def follow(url, graph, since):
+class Cursor(NamedTuple):
+    store_id: str
+    log_epoch: str
+    since: int
+
+    def open_stream(self, url, graph):
+        return Events(url, "/replicate/stream", dict(
+            graphs=[graph], expected_store_id=self.store_id,
+            expected_log_epoch=self.log_epoch, since=self.since))
+
+
+def follow(url, graph, cursor):
     """Open a stream that must be admitted, and read its opening frame."""
-    events = Events(url, "/replicate/stream", scope(graph, since=since))
-    assert events.status == 200, (graph, since, events.status, events.refusal)
+    events = cursor.open_stream(url, graph)
+    assert events.status == 200, (graph, cursor, events.status, events.refusal)
     event, session = events.next()
-    assert event == SESSION and session["since"] == since, (event, session)
+    assert event == SESSION and session["since"] == cursor.since, (event, session)
+    assert session["source"] == dict(store_id=cursor.store_id, log_epoch=cursor.log_epoch)
     return events, session["session"]
 
 
-def refused(url, graph, since):
-    events = Events(url, "/replicate/stream", scope(graph, since=since))
-    assert events.status != 200, (graph, since)
+def refused(url, graph, cursor):
+    events = cursor.open_stream(url, graph)
+    assert events.status != 200, (graph, cursor)
     return events.status, events.refusal
 
 
@@ -112,7 +125,9 @@ def copy(url, graph, **options):
     event, data = events.next()
     events.close()
     assert event == "quipu.asof", event
-    return data["records"], data["manifest"]["watermark_tx"]
+    manifest = data["manifest"]
+    source = manifest["source"]
+    return data["records"], Cursor(source["store_id"], source["log_epoch"], manifest["watermark_tx"])
 
 
 def facts(records):
@@ -123,15 +138,15 @@ def challenge(url, session, nonce):
     return post(url, "/replicate/challenge", dict(session=session, nonce=nonce))
 
 
-def drain(url, graph, since):
-    """Everything after `since`, proven complete by an answered challenge."""
-    events, session = follow(url, graph, since)
+def drain(url, graph, cursor):
+    """Everything after `cursor`, proven complete by an answered challenge."""
+    events, session = follow(url, graph, cursor)
     nonce = os.urandom(16).hex()
     status, body = challenge(url, session, nonce)
     assert status == 202, (status, body)
     records, watermark = events.until(lambda frame: frame["nonce"] == nonce)
     events.close()
-    return facts(records), watermark
+    return facts(records), cursor._replace(since=watermark)
 
 
 def config(witness=None, routed=False):
@@ -165,20 +180,20 @@ def stop(lab):
     lab.processes[-1].wait(timeout=20)
 
 
-def revoked_admission_ends_the_stream(url, since):
+def revoked_admission_ends_the_stream(url, cursor):
     """The journal withdraws the admission while a reader is connected."""
-    events, session = follow(url, "ROOT", since)
+    events, session = follow(url, "ROOT", cursor)
     events.until(lambda _: True)
     journal = Path("legacy.journal")
     saved = journal.read_bytes()
     journal.write_bytes(b"withdrawn\n")
     status, body = challenge(url, session, "ab" * 16)
     assert status == 403 and "ownership journal" in body, (status, body)
-    status, body = refused(url, "ROOT", since)
+    status, body = refused(url, "ROOT", cursor)
     assert status == 403 and "enrolled startup" in body, (status, body)
     # Restoring the journal does not revive this process's admission.
     journal.write_bytes(saved)
-    status, body = refused(url, "ROOT", since)
+    status, body = refused(url, "ROOT", cursor)
     assert status == 403 and "enrolled startup" in body, (status, body)
     # The open stream sends nothing more, not even its idle heartbeat, and closes.
     assert events.next() is None
@@ -200,12 +215,12 @@ def run(stack):
     def before_cutover():
         """An unenrolled store serves its stream as before; keep two cursors."""
         url = lab.start("before", config(), lab.root / "legacy.db")
-        records, since = copy(url, MEMBER)
+        records, cursor = copy(url, MEMBER)
         assert facts(records) == [("assert", MEMBER + ":first")]
         update(url, MEMBER, "urn:before")
-        got, cursors[MEMBER] = drain(url, MEMBER, since)
+        got, cursors[MEMBER] = drain(url, MEMBER, cursor)
         assert got == [("assert", "urn:before")]
-        _, cursors["ROOT"] = drain(url, "ROOT", since)
+        _, cursors["ROOT"] = drain(url, "ROOT", cursor)
         stop(lab)
 
     _, _, witnesses, _, _, reverse = cutover(stack, MEMBERS, after_adopt=before_cutover)
@@ -221,15 +236,15 @@ def run(stack):
     # The moved graphs are refused at the old cursor and at the head.
     head = drain(url, "ROOT", cursors["ROOT"])[1]
     for graph in MEMBERS:
-        for since in (0, cursors[MEMBER], head):
-            status, body = refused(url, graph, since)
+        for cursor in (head._replace(since=0), cursors[MEMBER], head):
+            status, body = refused(url, graph, cursor)
             assert status == 400 and "moved to another owner" in body, (status, body)
     # Only a pinned copy can read the retained member, sealed at cutover.
     status, body = post(url, "/share/asof", scope(MEMBER))
     assert status == 400, (status, body)
     body = json.loads(body)
     assert body["code"] == "graph_moved" and body["graph"] == MEMBER, body
-    retained, sealed = copy(url, MEMBER, tx=head)
+    retained, sealed = copy(url, MEMBER, tx=head.since)
     assert facts(retained) == [("assert", "urn:before"), ("assert", MEMBER + ":first")]
     update(url, MEMBER, "urn:on-owner")
     update(url, MEMBER, "urn:before", "DELETE")
@@ -239,7 +254,7 @@ def run(stack):
     assert cli(*reverse, "--execute")["reverse"]["catalog_published"]
     url = lab.start("returned", config(witnesses[1]), lab.root / "legacy.db")
     # A cursor of a graph that never moved resumes and misses nothing.
-    got, since = drain(url, "ROOT", cursors["ROOT"])
+    got, cursor = drain(url, "ROOT", cursors["ROOT"])
     assert got == [("assert", "urn:root-during")]
     # A member cursor from before the cutover, or from the retained copy, is refused
     # by name. It is neither resumed over a gap nor opened and then closed.
@@ -248,13 +263,13 @@ def run(stack):
         assert status == 409, (old, status, body)
         body = json.loads(body)
         assert body["code"] == "member_migration_boundary", body
-        assert body["graph"] == MEMBER and body["restart"]["since"] > old, body
+        assert body["graph"] == MEMBER and body["restart"]["since"] > old.since, body
     # The new first copy holds the owner's writes once, and the stream continues it.
     records, copied = copy(url, MEMBER)
     assert facts(records) == [("assert", MEMBER + ":first"), ("assert", "urn:on-owner")]
     update(url, MEMBER, "urn:after")
     assert drain(url, MEMBER, copied)[0] == [("assert", "urn:after")]
-    revoked_admission_ends_the_stream(url, since)
+    revoked_admission_ends_the_stream(url, cursor)
 
 
 if __name__ == "__main__":
