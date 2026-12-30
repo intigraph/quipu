@@ -73,7 +73,7 @@ struct Sse {
 }
 
 impl Sse {
-    async fn open(addr: std::net::SocketAddr, query: &str, last_id: Option<i64>) -> Self {
+    async fn open(addr: std::net::SocketAddr, query: &str, last_id: Option<&str>) -> Self {
         let (head, sse) = Self::request(addr, query, last_id).await;
         assert!(head.starts_with("HTTP/1.0 200"), "{head}");
         sse
@@ -82,7 +82,7 @@ impl Sse {
     async fn request(
         addr: std::net::SocketAddr,
         query: &str,
-        last_id: Option<i64>,
+        last_id: Option<&str>,
     ) -> (String, Self) {
         let mut socket = TcpStream::connect(addr).await.unwrap();
         let resume = last_id.map_or(String::new(), |id| format!("Last-Event-ID: {id}\r\n"));
@@ -145,7 +145,7 @@ impl Sse {
     }
 }
 
-async fn retry_with_matching_markers(graph: Option<&str>) {
+async fn serve_with_logs() -> (SharedStore, std::net::SocketAddr) {
     let (shared, addr) = serve().await;
     for i in 0..5 {
         write(&shared, None, &format!("urn:root:{i}"));
@@ -153,11 +153,11 @@ async fn retry_with_matching_markers(graph: Option<&str>) {
             write(&shared, Some(BOARD), &format!("urn:board:{i}"));
         }
     }
-    let log = offsets(&shared, graph);
-    assert!(log.len() >= 3, "fixture: {log:?}");
-    let scope = graph.map_or(String::new(), |g| format!("&graph={g}"));
-    let query = format!("since={}{scope}", log[0]);
-    let (head, mut rejected) = Sse::request(addr, &query, Some(log[1])).await;
+    (shared, addr)
+}
+
+async fn assert_rejected(addr: std::net::SocketAddr, query: &str, id: &str, reason: &str) {
+    let (head, mut rejected) = Sse::request(addr, query, Some(id)).await;
     assert!(head.starts_with("HTTP/1.0 400 "), "{head}");
     // Include bytes already read with the headers and require EOF before retrying.
     tokio::time::timeout(
@@ -167,9 +167,55 @@ async fn retry_with_matching_markers(graph: Option<&str>) {
     .await
     .expect("the rejected request must close")
     .unwrap();
-    assert_eq!(rejected.buffer, "since and Last-Event-ID disagree");
+    assert_eq!(rejected.buffer, reason);
+}
 
-    let mut resumed = Sse::open(addr, &query, Some(log[0])).await;
+#[tokio::test]
+async fn padded_last_event_id_resumes_at_the_delivered_offset() {
+    let (shared, addr) = serve_with_logs().await;
+    for graph in [None, Some(BOARD)] {
+        let scope = graph.map_or(String::new(), |g| format!("graph={g}"));
+        let log = offsets(&shared, graph);
+        assert!(log.len() >= 3);
+        let mut first = Sse::open(addr, &scope, None).await;
+        let delivered = first.ids(1).await;
+        drop(first);
+        assert_eq!(delivered, log[..1]);
+        let last = delivered[0];
+        assert!(last > 0);
+
+        let padded = format!("000{last}");
+        let malformed = format!("00x{last}");
+        let since = format!("since={last}&{scope}");
+        for query in [&scope, &since] {
+            let mut resumed = Sse::open(addr, query, Some(&padded)).await;
+            assert_eq!(resumed.ids(log.len()).await, log[1..]);
+            assert_rejected(
+                addr,
+                query,
+                &malformed,
+                "Last-Event-ID must be a nonnegative decimal offset",
+            )
+            .await;
+        }
+    }
+}
+
+async fn retry_with_matching_markers(graph: Option<&str>) {
+    let (shared, addr) = serve_with_logs().await;
+    let log = offsets(&shared, graph);
+    assert!(log.len() >= 3, "fixture: {log:?}");
+    let scope = graph.map_or(String::new(), |g| format!("&graph={g}"));
+    let query = format!("since={}{scope}", log[0]);
+    assert_rejected(
+        addr,
+        &query,
+        &log[1].to_string(),
+        "since and Last-Event-ID disagree",
+    )
+    .await;
+
+    let mut resumed = Sse::open(addr, &query, Some(&log[0].to_string())).await;
     assert_eq!(resumed.ids(log.len()).await, log[1..]);
 }
 
@@ -201,7 +247,7 @@ async fn resume_over_a_disconnect(graph: Option<&str>, by_header: bool) {
     }
     let last = *got.last().unwrap();
     let mut sse = if by_header {
-        Sse::open(addr, scope.trim_start_matches('&'), Some(last)).await
+        Sse::open(addr, scope.trim_start_matches('&'), Some(&last.to_string())).await
     } else {
         Sse::open(addr, &format!("since={last}{scope}"), None).await
     };
