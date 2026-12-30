@@ -73,16 +73,10 @@ struct Sse {
 }
 
 impl Sse {
-    async fn open(addr: std::net::SocketAddr, query: &str, last_id: Option<i64>) -> Self {
-        let (head, sse) = Self::request(addr, query, last_id).await;
-        assert!(head.starts_with("HTTP/1.0 200"), "{head}");
-        sse
-    }
-
     async fn request(
         addr: std::net::SocketAddr,
         query: &str,
-        last_id: Option<i64>,
+        last_id: Option<&str>,
     ) -> (String, Self) {
         let mut socket = TcpStream::connect(addr).await.unwrap();
         let resume = last_id.map_or(String::new(), |id| format!("Last-Event-ID: {id}\r\n"));
@@ -94,6 +88,12 @@ impl Sse {
         };
         let head = sse.block().await.expect("response head");
         (head, sse)
+    }
+
+    async fn open(addr: std::net::SocketAddr, query: &str, last_id: Option<&str>) -> Self {
+        let (head, sse) = Self::request(addr, query, last_id).await;
+        assert!(head.starts_with("HTTP/1.0 200"), "{head}");
+        sse
     }
 
     /// The next `\n\n`-terminated block, or `None` at end or after 300 ms.
@@ -145,6 +145,44 @@ impl Sse {
     }
 }
 
+async fn assert_refused(addr: std::net::SocketAddr, query: &str, id: &str, reason: &str) {
+    let (head, mut response) = Sse::request(addr, query, Some(id)).await;
+    assert!(head.starts_with("HTTP/1.0 400 "), "{head}");
+    tokio::time::timeout(
+        Duration::from_secs(2),
+        response.socket.read_to_string(&mut response.buffer),
+    )
+    .await
+    .expect("a rejected request must close")
+    .unwrap();
+    assert_eq!(response.buffer, reason, "no event frames on refusal");
+}
+
+#[tokio::test]
+async fn overflowing_last_event_id_is_refused_before_replay() {
+    for graph in [None, Some(BOARD)] {
+        let (shared, addr) = serve().await;
+        for i in 0..3 {
+            write(&shared, graph, &format!("urn:item:resume:{i}"));
+        }
+        let log = offsets(&shared, graph);
+        assert!(log.len() >= 3);
+        let scope = graph.map_or(String::new(), |g| format!("graph={g}"));
+        let since = format!("since={}&{scope}", log[0]);
+        for query in [&scope, &since] {
+            assert_refused(
+                addr,
+                query,
+                "9223372036854775808",
+                "Last-Event-ID exceeds offset range",
+            )
+            .await;
+            let mut resumed = Sse::open(addr, query, Some(&log[0].to_string())).await;
+            assert_eq!(resumed.ids(usize::MAX).await, log[1..]);
+        }
+    }
+}
+
 async fn retry_with_matching_markers(graph: Option<&str>) {
     let (shared, addr) = serve().await;
     for i in 0..5 {
@@ -157,19 +195,15 @@ async fn retry_with_matching_markers(graph: Option<&str>) {
     assert!(log.len() >= 3, "fixture: {log:?}");
     let scope = graph.map_or(String::new(), |g| format!("&graph={g}"));
     let query = format!("since={}{scope}", log[0]);
-    let (head, mut rejected) = Sse::request(addr, &query, Some(log[1])).await;
-    assert!(head.starts_with("HTTP/1.0 400 "), "{head}");
-    // Include bytes already read with the headers and require EOF before retrying.
-    tokio::time::timeout(
-        Duration::from_secs(2),
-        rejected.socket.read_to_string(&mut rejected.buffer),
+    assert_refused(
+        addr,
+        &query,
+        &log[1].to_string(),
+        "since and Last-Event-ID disagree",
     )
-    .await
-    .expect("the rejected request must close")
-    .unwrap();
-    assert_eq!(rejected.buffer, "since and Last-Event-ID disagree");
+    .await;
 
-    let mut resumed = Sse::open(addr, &query, Some(log[0])).await;
+    let mut resumed = Sse::open(addr, &query, Some(&log[0].to_string())).await;
     assert_eq!(resumed.ids(log.len()).await, log[1..]);
 }
 
@@ -201,7 +235,7 @@ async fn resume_over_a_disconnect(graph: Option<&str>, by_header: bool) {
     }
     let last = *got.last().unwrap();
     let mut sse = if by_header {
-        Sse::open(addr, scope.trim_start_matches('&'), Some(last)).await
+        Sse::open(addr, scope.trim_start_matches('&'), Some(&last.to_string())).await
     } else {
         Sse::open(addr, &format!("since={last}{scope}"), None).await
     };
