@@ -247,15 +247,25 @@ impl Tree {
     }
 
     async fn leaf(&self) -> Leaf {
-        let response = stream(
+        self.leaf_with_shapes(false).await
+    }
+
+    async fn leaf_with_shapes(&self, shapes: bool) -> Leaf {
+        let response = super::super::open_stream(
             State(self.relay.clone()),
             axum::Json(self.request(&[BOARD])),
+            shapes,
         )
         .await;
         assert_eq!(response.status(), StatusCode::OK);
         let store = Store::open_in_memory().unwrap();
         let mut applier = Applier::open(&store).unwrap();
         let scope = quipu::asof_share::scope_digest(&[BOARD.to_string()], &[]);
+        if shapes {
+            applier
+                .bind_relay(&store, &self.master_id, &self.relay_key, &scope)
+                .unwrap();
+        }
         // The leaf pins its RELAY's key, never the master's.
         applier.trust_stream(&self.relay_key, &scope);
         Leaf {
@@ -834,4 +844,57 @@ async fn readiness_during_fact_delivery_keeps_the_verified_shape_pin() {
         tree.master.read().latest_tx_id().unwrap()
     );
     assert_eq!(before["shapes_revision"], after["shapes_revision"]);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn epoch_transition_reaches_a_leaf_requesting_shapes() {
+    let tree = Tree::new();
+    tree.relay_covered().await;
+    let mut leaf = tree.leaf_with_shapes(true).await;
+    let head = tree.master.read().latest_tx_id().unwrap();
+    assert!(leaf.covers(head).await);
+    assert!(
+        leaf.applier
+            .relay_shapes_revision(&leaf.store)
+            .unwrap()
+            .is_some()
+    );
+
+    tree.master.lock().mint_log_epoch("replace log").unwrap();
+    tree.master.commit_wake.send_replace(());
+    let result = leaf
+        .until(Duration::from_secs(5), |o| {
+            matches!(o, Outcome::Rebootstrap { .. })
+        })
+        .await;
+    assert!(
+        matches!(result, Some(Outcome::Rebootstrap { reason }) if reason.contains("ended its log epoch"))
+    );
+    assert_eq!(leaf.applier.progress().unwrap().source_tx, head);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn epoch_transition_while_offline_requires_a_signed_rebuild() {
+    let mut tree = Tree::over_http().await;
+    tree.relay_covered().await;
+    tree._follow.abort();
+    let _ = (&mut tree._follow).await;
+    let head = tree.master.read().latest_tx_id().unwrap();
+    tree.master
+        .lock()
+        .mint_log_epoch("replace while offline")
+        .unwrap();
+    write(&mut tree.master.lock(), "urn:item:3", "three");
+    let relay = tree.relay.relay.clone().unwrap();
+    let task = crate::relay::start(tree.relay.clone(), relay);
+    tokio::time::timeout(Duration::from_secs(5), task)
+        .await
+        .unwrap()
+        .unwrap();
+    let ready = crate::replica::ready(State(tree.relay.clone())).await;
+    assert_eq!(body(ready).await["reason"], "rebuild");
+    let (_, cursor, _) = quipu::applier::map::position(&tree.relay.read())
+        .unwrap()
+        .unwrap();
+    assert_eq!(cursor, head);
 }

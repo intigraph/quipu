@@ -284,6 +284,7 @@ async fn a_facts_only_relay_serves_reads_but_never_claims_shape_coverage() {
         graphs: vec![BOARD.into()],
         context_graphs: vec![],
         since: 0,
+        expected_log_epoch: None,
         expected_store_id: source.master.read().store_id().unwrap(),
     };
     let response = super::super::open_stream(State(store.clone()), axum::Json(child), true).await;

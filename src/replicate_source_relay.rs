@@ -62,6 +62,7 @@ impl Session {
                 "this relay's source ended its log; the relay must rebuild",
             ));
         }
+        request.check_epoch(&source.log_epoch)?;
         // A child resumes only inside what the relay has VERIFIED upstream: a
         // cursor past the verified watermark (an applied but uncovered source
         // transaction) would let the first poll sign coverage up to it.

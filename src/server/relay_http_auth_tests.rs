@@ -102,6 +102,7 @@ fn request() -> StreamRequest {
         graphs: vec!["urn:graph:fixture".into()],
         context_graphs: vec![],
         since: 0,
+        expected_log_epoch: None,
         expected_store_id: "fixture-store".into(),
     }
 }

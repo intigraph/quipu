@@ -5611,10 +5611,14 @@ The scoped replication stream (design: `docs/design/local-sync-mode.md` §5). It
 
 ```json
 {"graphs": ["https://example.org/graph/hosts"], "context_graphs": [],
- "since": 742611, "expected_store_id": "urn:uuid:..."}
+ "since": 742611, "expected_store_id": "urn:uuid:...",
+ "expected_log_epoch": "urn:uuid:..."}
 ```
 
 - **Request.** The scope is chosen as for `POST /share/asof`, by the same rules, and has the same `scope_digest`, except that a graph frozen into a pack is refused here (400): the stream serves graphs from the main store only. `since` is the follower's cursor, usually the share's `watermark_tx`; it must lie between 0 and the source's head. Unknown fields are refused.
+- **Resume.** Save the signed source's `log_epoch` with the store ID and transaction number. Send it as `expected_log_epoch` on every resume, including through a relay. A relay checks the upstream epoch. A mismatch returns 400 before streaming, even when the transaction number still exists. Take a fresh share and rebuild. Never substitute a newer epoch on an old cursor.
+- **Older clients.** A request without an epoch can start from `since: 0`. Nonzero cursors without an epoch return 400. Upgrade sources before their relays because older sources reject unknown request fields.
+- **Epoch changes.** An open stream ends with a signed `epoch_end`, including for children requesting shapes. If an HTTP relay misses the end and its resume returns 400, it requests a fresh opening from zero and checks only the signed session for a change of source. It applies no transactions from that probe.
 - **Graph moves.** A legacy stream refuses a graph or context graph fenced for another owner (400). Existing sessions end on the next boundary check, even if the legacy epoch has not changed. A poll can send a signed `epoch_end` control. A queued proof or heartbeat can instead be dropped and the stream closed. Treat freshness as unknown and never reuse the legacy cursor against the owner. Graph grants do not authorize reading an entire owner store.
 - **Authorization.** The same admission rules as `POST /share/asof` apply. A scoped follower receives 403 if any graph lacks a current grant. The source rechecks grants on each poll and before delivering each frame.
 - **Response.** Server-Sent Events, one session. Every frame's data carries `session` and `frame_seq`, which starts at 0 and rises by exactly 1. The frames are:

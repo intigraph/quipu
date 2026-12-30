@@ -56,6 +56,7 @@ pub(super) fn request(src: &Store, since: i64) -> StreamRequest {
         graphs: vec![BOARD.into()],
         context_graphs: vec![],
         since,
+        expected_log_epoch: Some(src.log_epoch().unwrap()),
         expected_store_id: src.store_id().unwrap(),
     }
 }

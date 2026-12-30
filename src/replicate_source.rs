@@ -44,7 +44,7 @@ mod heartbeat;
 use crate::replicate_shapes as shapes;
 
 /// What a follower asks the stream for.
-#[derive(Debug, Clone, serde::Deserialize)]
+#[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct StreamRequest {
     /// The scope graphs (registered, committed), as for an as-of share.
@@ -56,6 +56,20 @@ pub struct StreamRequest {
     pub since: i64,
     /// The source lineage the follower holds; a mismatch is a refusal.
     pub expected_store_id: String,
+    /// Epoch saved with the cursor. Only a fresh stream may omit it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_log_epoch: Option<String>,
+}
+
+impl StreamRequest {
+    fn check_epoch(&self, epoch: &str) -> std::result::Result<(), CutError> {
+        match &self.expected_log_epoch {
+            Some(expected) if expected == epoch => Ok(()),
+            None if self.since == 0 => Ok(()),
+            None => Err(refused("resuming replication requires expected_log_epoch")),
+            Some(_) => Err(refused("replication log epoch mismatch, rebuild required")),
+        }
+    }
 }
 
 /// One frame, as the transport sends it.
@@ -169,6 +183,7 @@ impl Session {
         if store_id != request.expected_store_id {
             return Err(refused("replication source store identity mismatch"));
         }
+        request.check_epoch(&log_epoch)?;
         if request.since < 0 || request.since > store.latest_tx_id()? {
             return Err(refused("the cursor is not a transaction of this source"));
         }

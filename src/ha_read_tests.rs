@@ -139,6 +139,7 @@ fn session(src: &Store, key: Arc<SigningIdentity>, p: &mut Profile) -> Session {
             graphs: vec![G.into()],
             context_graphs: vec![],
             since,
+            expected_log_epoch: Some(src.log_epoch().unwrap()),
             expected_store_id: src.store_id().unwrap(),
         },
         "private-ha-session".into(),

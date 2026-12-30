@@ -589,3 +589,28 @@ async fn legacy_http_stream_preserves_signed_session_and_page_bytes() {
 
 #[path = "replicate_admission_tests.rs"]
 mod admission;
+
+#[tokio::test]
+async fn epoch_transition_refuses_an_in_range_cursor_before_streaming() {
+    let (shared, _) = source(true);
+    let old = shared.read().log_epoch().unwrap();
+    let since = shared.read().latest_tx_id().unwrap();
+    shared.lock().mint_log_epoch("replace log").unwrap();
+    write(&mut shared.lock(), "urn:item:3", "three");
+    let current = shared.read().log_epoch().unwrap();
+    let id = shared.read().store_id().unwrap();
+    for (epoch, status) in [
+        (None, StatusCode::BAD_REQUEST),
+        (Some(old), StatusCode::BAD_REQUEST),
+        (Some(current), StatusCode::OK),
+    ] {
+        let mut body = serde_json::json!({"graphs":[BOARD], "since":since, "expected_store_id":id});
+        if let Some(epoch) = epoch {
+            body["expected_log_epoch"] = epoch.into();
+        }
+        let req = serde_json::from_value(body).unwrap();
+        let response =
+            super::http_stream(State(shared.clone()), Default::default(), axum::Json(req)).await;
+        assert_eq!(response.status(), status);
+    }
+}
