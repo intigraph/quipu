@@ -5669,6 +5669,19 @@ one registered committed named graph's event log (the response echoes
 `graph`). The same `consumer_id` may also hold a ROOT cursor; the two never
 touch. An older server answers this route 404 and writes nothing.
 
+Any nonnegative integer offset is accepted. A **lower** offset rewinds the
+cursor, even if the request is a delayed acknowledgement. For example, if
+you commit 42 and an older commit of 40 arrives afterward, the saved offset
+is 40. The next [`GET /events/graph`](#get-eventsgraph) with the same
+`graph` and `consumer` and no `since` resumes strictly after 40. Matching
+events at 41 and 42 can arrive again.
+
+Use one checkpoint writer per `(consumer_id, graph)`. Make processing
+idempotent, finish and persist the whole page's effects, then commit its
+`next_offset`. Wait for confirmation before sending the next commit. A
+[stream](#get-eventsstream-and-get-changesstream) frame's SSE ID marks
+delivery only. Reconnecting with `Last-Event-ID` never commits progress.
+
 ### Refusal events (`write.refused`)
 
 A refused write never enters the graph, so the event log is where the attempt
