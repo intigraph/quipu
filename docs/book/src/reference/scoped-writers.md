@@ -13,15 +13,18 @@ to a version that isolates unreadable stored grants. Until then, omit the new
 field. Rolling back to an older version without isolation can stop all scoped
 requests of the affected kind. Enrollment still rejects unknown fields.
 
-When Quipu cannot parse a stored grant payload, or the parsed grant fails
-validation, it blocks every revision of that ID. The ID comes from the writer
-row key or the ID hash in the read revision IRI, never from the payload.
-Other IDs remain usable only if the rest of the scan succeeds.
+When Quipu cannot read a stored grant payload as a valid grant, it blocks
+every revision of that ID. The cause does not matter: the storage type, the
+text encoding, the RDF datatype or language tag, the JSON syntax, an unknown
+field or failed validation. The ID comes from the writer row key or the ID
+hash in the read revision IRI, never from the payload. Other IDs remain usable
+only if the rest of the scan succeeds.
 
 Quipu rejects the entire scan when it cannot trust the ID or the issuer:
 
 - A key is missing or invalid.
-- A parsed grant names another ID or revision than its key.
+- A parsed grant names another ID or revision than its key, even if it also
+  fails validation.
 - A parsed read grant names another issuer than the policy owner.
 - A nonempty read policy has no parsed grant that proves its owner.
 - The read policy graph contains an unknown predicate or an incomplete record.
@@ -31,7 +34,9 @@ an unreadable or invalid older one, and an unusable withdrawal cannot revive
 an older permission. Use a version that understands the complete history to administer
 that ID. The writer registry keeps only the current row per ID. An owner can
 replace it with a valid higher revision. A blocked full grant leaves any
-remaining append restrictions in force.
+remaining append restrictions in force. If two overlapping CAS grants
+conflicted, blocking one lets the other allow the write by itself, as after a
+revocation.
 
 Alert on increases in `quipu_blocked_grant_ids_total` by `kind` (`read` or
 `write`). Each scan counts each blocked ID once, so repeated requests can

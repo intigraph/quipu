@@ -214,6 +214,7 @@ mod shacl_debt;
 /// Refuse SHACL-SPARQL shapes, which are not evaluated (aegis-rk4).
 pub mod shacl_unsupported;
 pub mod share;
+pub(crate) mod stored_grant;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod verified_write;
 pub mod writer_scope;

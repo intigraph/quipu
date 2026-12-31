@@ -1,4 +1,9 @@
+use std::borrow::Cow;
+
+use rusqlite::types::ValueRef;
+
 use super::*;
+use crate::stored_grant::StoredGrant;
 
 const REVISION_PREFIX: &str = "urn:quipu:read-policy:revision:";
 
@@ -32,6 +37,18 @@ pub(super) fn revision_iri(grant: &ReadGrant) -> String {
     )
 }
 
+fn value(raw: ValueRef<'_>) -> Option<crate::Value> {
+    crate::Value::from_bytes(raw.as_blob().ok()?).ok()
+}
+
+/// Only a plain string holds a grant; other terms and datatypes do not.
+fn text(raw: ValueRef<'_>) -> Option<Cow<'_, str>> {
+    match value(raw)? {
+        crate::Value::Str(json) => Some(Cow::Owned(json)),
+        _ => None,
+    }
+}
+
 impl OwnerReadPolicy {
     /// Fresh authoritative snapshot; no last-known-good policy fallback.
     pub fn snapshot(&self) -> Result<ReadPolicy> {
@@ -50,15 +67,24 @@ impl OwnerReadPolicy {
         let mut owner_proven = false;
         let mut typed = BTreeSet::new();
         let mut recorded = BTreeSet::new();
-        for fact in self.store.current_facts_in_graph(graph)? {
-            let iri = self.store.resolve(fact.entity)?;
+        // Raw values: decoding them here would let one bad value end the scan.
+        let mut statement = self.store.conn.prepare(
+            "SELECT DISTINCT e, a, v FROM facts
+             WHERE op = 1 AND valid_to IS NULL AND g = ?1",
+        )?;
+        let mut rows = statement.query([graph])?;
+        while let Some(row) = rows.next()? {
+            // Step 1, trust: ID and revision come from the subject alone.
+            let entity: i64 = row.get(0)?;
+            let iri = self.store.resolve(entity)?;
             let key = revision_key(&iri)?;
-            match self.store.resolve(fact.attribute)?.as_str() {
+            let raw = row.get_ref(2)?;
+            match self.store.resolve(row.get(1)?)?.as_str() {
                 crate::namespace::RDF_TYPE => {
-                    if let crate::Value::Ref(class) = fact.value
+                    if let Some(crate::Value::Ref(class)) = value(raw)
                         && self.store.resolve(class)? == REVISION
                     {
-                        typed.insert(fact.entity);
+                        typed.insert(entity);
                     } else {
                         return Err(denied());
                     }
@@ -67,26 +93,23 @@ impl OwnerReadPolicy {
                 RECORD => {}
                 _ => return Err(denied()),
             }
-            if !recorded.insert(fact.entity) {
+            if !recorded.insert(entity) {
                 return Err(denied());
             }
-            let crate::Value::Str(json) = fact.value else {
-                return Err(denied());
-            };
-            let Ok(grant) = serde_json::from_str::<ReadGrant>(&json) else {
+            // Step 2, content: nothing in this value can end the scan.
+            let stored = StoredGrant::read(raw, text, |g: &ReadGrant| g.validate(&self.owner));
+            // A readable record that names a foreign issuer or another key
+            // leaves no ID to trust, whatever else is wrong with it.
+            if let Some(record) = stored.record() {
+                if record.issuer != self.owner || revision_iri(record) != iri {
+                    return Err(denied());
+                }
+                owner_proven = true;
+            }
+            let StoredGrant::Valid(grant) = stored else {
                 blocked.insert(key.to_owned());
                 continue;
             };
-            // A foreign issuer or a broken binding leaves no ID to trust, so
-            // both refuse the scan before any other defect is considered.
-            if grant.issuer != self.owner || revision_iri(&grant) != iri {
-                return Err(denied());
-            }
-            owner_proven = true;
-            if grant.validate(&self.owner).is_err() {
-                blocked.insert(key.to_owned());
-                continue;
-            }
             match latest.get(key) {
                 Some(old) if old.revision == grant.revision => return Err(denied()),
                 Some(old) if old.revision > grant.revision => {}
