@@ -54,6 +54,15 @@ impl Applier {
 }
 
 impl Applier {
+    /// The source this replica holds. Applied progress anchors it; before any
+    /// applied transaction, verified coverage does.
+    pub(super) fn held(&self) -> Option<&Source> {
+        self.progress
+            .as_ref()
+            .map(|p| &p.source)
+            .or(self.stream.covered())
+    }
+
     /// `None` when the frame's source is this replica's (or the first one).
     pub(super) fn check_source(&self, source: &Source) -> Option<Outcome> {
         if self
@@ -66,14 +75,7 @@ impl Applier {
                 reason: "unexpected relay source".into(),
             });
         }
-        // Applied progress anchors the replica; before any applied
-        // transaction, verified coverage does.
-        let anchor = self
-            .progress
-            .as_ref()
-            .map(|p| &p.source)
-            .or(self.stream.covered());
-        match anchor {
+        match self.held() {
             Some(held) if held != source => Some(Outcome::Rebootstrap {
                 reason: format!(
                     "source changed from {}/{} to {}/{}",

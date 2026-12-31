@@ -20,6 +20,42 @@ pub(super) const ENDED_DDL: &str = "CREATE TABLE IF NOT EXISTS replica_source_en
      store_id TEXT NOT NULL, log_epoch TEXT NOT NULL, reason TEXT NOT NULL, \
      PRIMARY KEY (store_id, log_epoch))";
 
+/// Lineages whose end the source SIGNED: an `epoch_end`, or the opening of a
+/// session on a newer epoch of the same store. [`ENDED_DDL`] also holds ends
+/// that nobody signed, or that end only this replica. A relay tells a child
+/// that arrives later of the end only from here, so it never invents one.
+const SIGNED_END_DDL: &str = "CREATE TABLE IF NOT EXISTS replica_signed_end (\
+     store_id TEXT NOT NULL, log_epoch TEXT NOT NULL, \
+     PRIMARY KEY (store_id, log_epoch))";
+
+/// Record that `source`'s end was signed. The caller has verified the frame
+/// with the pinned stream key. Only a store that needs a rebuild gets the table.
+pub(super) fn record_signed_end(store: &Store, source: &Source) -> Result<()> {
+    store.conn.execute_batch(SIGNED_END_DDL)?;
+    store.conn.execute(
+        "INSERT OR IGNORE INTO replica_signed_end (store_id, log_epoch) VALUES (?1, ?2)",
+        params![source.store_id, source.log_epoch],
+    )?;
+    Ok(())
+}
+
+/// Whether this replica holds a verified, signed end of `source`'s epoch.
+pub(crate) fn signed_end(store: &Store, source: &Source) -> Result<bool> {
+    let exists: bool = store.conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM sqlite_master \
+         WHERE type = 'table' AND name = 'replica_signed_end')",
+        [],
+        |r| r.get(0),
+    )?;
+    Ok(exists
+        && store.conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM replica_signed_end \
+             WHERE store_id = ?1 AND log_epoch = ?2)",
+            params![source.store_id, source.log_epoch],
+            |r| r.get(0),
+        )?)
+}
+
 /// Record that `source`'s log ended (the first reason wins).
 pub(super) fn record_end(store: &Store, source: &Source, reason: &str) -> Result<()> {
     store.conn.execute(

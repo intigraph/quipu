@@ -41,39 +41,63 @@ fn signing(store: &mut Store) -> String {
     key
 }
 
+/// A graph-scoped replication profile in `dir`: [`TOKEN`] in the file `bearer`
+/// may replicate BOARD only.
+fn access(dir: &std::path::Path) -> (quipu::config::ServerConfig, OwnerReadPolicy, ReadGrant) {
+    use quipu::read_authorization::profile::ShapeScope::{Graph, StoreWide};
+    let path = |name: &str| dir.join(name).display().to_string();
+    let (policy, registry, bearer) = (path("policy.db"), path("registry.json"), path("bearer"));
+    let mut authority = OwnerReadPolicy::open(&policy, OWNER).unwrap();
+    let grant = ReadGrant {
+        store_wide_shapes: Default::default(),
+        version: 1,
+        id: "urn:grant".into(),
+        principal: "urn:relay".into(),
+        graphs: [BOARD.to_string()].into(),
+        operations: [ReadOperation::Replicate].into(),
+        valid_from: 1,
+        valid_until: quipu::time::epoch_secs() + 3600,
+        max_offline_seconds: 60,
+        issuer: OWNER.into(),
+        revision: 1,
+        revoked: false,
+    };
+    authority.apply(&grant, "fixture").unwrap();
+    let digest = format!("{:x}", Sha256::digest(TOKEN.as_bytes()));
+    let credentials = json!({"version": 1, "credentials": [{"credential_id": "relay",
+        "principal": "urn:relay", "audience": "quipu", "token_sha256": digest}]});
+    std::fs::write(&registry, credentials.to_string()).unwrap();
+    std::fs::write(&bearer, TOKEN).unwrap();
+    std::fs::set_permissions(&bearer, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let config = quipu::config::ServerConfig {
+        auth_token: Some("writer".into()),
+        scoped_replication: Some(ScopedReplicationConfig {
+            shape_scopes: [
+                ("rules".into(), Graph(BOARD.into())),
+                ("foreign".into(), Graph(OTHER.into())),
+                ("shared".into(), StoreWide),
+                ("withheld".into(), StoreWide),
+            ]
+            .into(),
+            credentials_file: registry,
+            policy: ScopedReadConfig {
+                policy_path: policy,
+                owner: OWNER.into(),
+            },
+        }),
+        ..Default::default()
+    };
+    (config, authority, grant)
+}
+
 impl Scoped {
     async fn new() -> Self {
         Self::configured(false).await
     }
 
     async fn configured(enabled: bool) -> Self {
-        use quipu::read_authorization::profile::ShapeScope::{Graph, StoreWide};
         let dir = tempfile::tempdir().unwrap();
-        let path = |name: &str| dir.path().join(name).display().to_string();
-        let (policy, registry, bearer) = (path("policy.db"), path("registry.json"), path("bearer"));
-        let mut authority = OwnerReadPolicy::open(&policy, OWNER).unwrap();
-        let grant = ReadGrant {
-            store_wide_shapes: Default::default(),
-            version: 1,
-            id: "urn:grant".into(),
-            principal: "urn:relay".into(),
-            graphs: [BOARD.to_string()].into(),
-            operations: [ReadOperation::Replicate].into(),
-            valid_from: 1,
-            valid_until: quipu::time::epoch_secs() + 3600,
-            max_offline_seconds: 60,
-            issuer: OWNER.into(),
-            revision: 1,
-            revoked: false,
-        };
-        authority.apply(&grant, "fixture").unwrap();
-        let digest = format!("{:x}", Sha256::digest(TOKEN.as_bytes()));
-        let credentials = json!({"version": 1, "credentials": [{"credential_id": "relay",
-            "principal": "urn:relay", "audience": "quipu", "token_sha256": digest}]});
-        std::fs::write(&registry, credentials.to_string()).unwrap();
-        std::fs::write(&bearer, TOKEN).unwrap();
-        std::fs::set_permissions(&bearer, std::fs::Permissions::from_mode(0o600)).unwrap();
-
+        let (config, authority, grant) = access(dir.path());
         let mut store = Store::open_in_memory().unwrap();
         write(&mut store, "urn:item:1", "one");
         let datum = Datum {
@@ -94,24 +118,6 @@ impl Scoped {
         let key = signing(&mut store);
         let master: SharedStore = Arc::new(StoreHandle::writer_only(store));
 
-        let config = quipu::config::ServerConfig {
-            auth_token: Some("writer".into()),
-            scoped_replication: Some(ScopedReplicationConfig {
-                shape_scopes: [
-                    ("rules".into(), Graph(BOARD.into())),
-                    ("foreign".into(), Graph(OTHER.into())),
-                    ("shared".into(), StoreWide),
-                    ("withheld".into(), StoreWide),
-                ]
-                .into(),
-                credentials_file: registry,
-                policy: ScopedReadConfig {
-                    policy_path: policy,
-                    owner: OWNER.into(),
-                },
-            }),
-            ..Default::default()
-        };
         let policy = crate::auth::bearer_policy(&config);
         let app = crate::auth_guard::layer(
             crate::publication::acquisition_routes().with_state(master.clone()),
@@ -464,3 +470,6 @@ async fn editing_a_granted_shared_shape_invalidates_the_old_pin() {
     follow.abort();
     let _ = follow.await;
 }
+
+#[path = "relay_late_child_tests.rs"]
+mod late_child;

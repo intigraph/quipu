@@ -27,10 +27,15 @@ impl Session {
     /// context lists), and `identity` is the RELAY's stream key. Coverage never
     /// passes the coverage the relay verified upstream.
     ///
+    /// Once the relay's source ended its log, only a child that names the ended
+    /// epoch gets a session, and only when the relay verified the source's
+    /// signature on that end ([`map::signed_end`]). The first poll then ends
+    /// the session with `epoch_end` and carries no data.
+    ///
     /// # Errors
     /// [`CutError::Refused`] when the store is not a replica, the scope is not
-    /// inside the relay's, the lineage differs, or the cursor is outside what
-    /// the relay holds.
+    /// inside the relay's, the lineage differs, the cursor is outside what
+    /// the relay holds, or the source's log ended and the child gets no end.
     pub fn open_relay(
         store: &Store,
         request: &StreamRequest,
@@ -57,7 +62,11 @@ impl Session {
         if source.store_id != request.expected_store_id {
             return Err(refused("replication source store identity mismatch"));
         }
-        if map::ended(store, &source)? {
+        let ended = map::ended(store, &source)?;
+        if ended
+            && (request.expected_log_epoch.as_ref() != Some(&source.log_epoch)
+                || !map::signed_end(store, &source)?)
+        {
             return Err(refused(
                 "this relay's source ended its log; the relay must rebuild",
             ));
@@ -67,7 +76,13 @@ impl Session {
         // cursor past the verified watermark (an applied but uncovered source
         // transaction) would let the first poll sign coverage up to it.
         let verified = coverage.unwrap_or(0).min(source_tx);
-        if request.since > verified || map::local_cursor(store, &source, request.since)?.is_none() {
+        // The end of an epoch holds for every cursor in it.
+        let outside = if ended {
+            request.since < 0
+        } else {
+            request.since > verified || map::local_cursor(store, &source, request.since)?.is_none()
+        };
+        if outside {
             return Err(refused(
                 "the cursor is outside what this relay has verified",
             ));

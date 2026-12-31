@@ -259,11 +259,7 @@ impl Applier {
         // The lineage this replica held before the frame. Any Rebootstrap ends
         // it (a signed epoch_end, an unframeable transaction, or a different
         // source seen on reconnect), so a relay ends its children on it too.
-        let held = self
-            .progress
-            .as_ref()
-            .map(|p| p.source.clone())
-            .or_else(|| self.stream.covered().cloned());
+        let held = self.held().cloned();
         let result = self.apply_frame_inner(store, event, data, now_ms);
         if self.bootstrap_trust.is_some()
             && matches!(

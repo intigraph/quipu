@@ -324,6 +324,7 @@ pub const DECLARED: &[(&str, Disposition)] = &[
     // relay ends its children's sessions too. The same cursor's state:
     // excluded with it.
     ("replica_source_end", Disposition::Excluded),
+    ("replica_signed_end", Disposition::Excluded),
     // When the follower's bootstrap first reached its primary's watermark on
     // that cursor's lineage, which makes it ready to serve reads (aegis-tnh).
     // A copy has not bootstrapped anything: excluded with the cursor.
