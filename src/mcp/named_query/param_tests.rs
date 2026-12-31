@@ -113,7 +113,7 @@ fn a_value_that_names_another_placeholder_is_not_filled_again() {
         &[("t", "text"), ("e", "iri")],
     )
     .unwrap();
-    for iri in ["urn:test:plain", "urn:x'AS?leak)BIND('x"] {
+    for iri in ["urn:x'AS?leak)BIND('x", "urn:test:plain"] {
         let out = tool_ask(
             &store,
             &json!({"name": "q", "params": {"t": "{e}", "e": iri}}),
