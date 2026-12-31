@@ -1,6 +1,7 @@
-Script started on 2026-11-04 10:38:36-05:00 [COMMAND="just demo comment-cohort 2>.comment-cohort-build.log" <not executed on terminal>]
-{"case":"retained base21547f5a response (not rerun)","coverage":0.42857142857142855,"outcome":"NO CONTEXT","similarity":1.0,"text":"frobnix. inventory fixture"}
-{"case":"candidate same input","coverage":1.0,"outcome":"CONTEXT","similarity":1.0,"text":"frobnix. automation service. container management. inventory fixture"}
-{"case":"unrelated subject control","coverage":0.6666666666666666,"outcome":"NO CONTEXT","similarity":1.0,"text":"frobnix. automation service. container management. inventory fixture"}
+Script started on 2026-12-30 23:21:09-05:00 [COMMAND="just demo comment-cohort 2>.comment-cohort-build.log" <not executed on terminal>]
+{"case":"retained base21547f5a response (not rerun)","coverage":0.42857142857142855,"outcome":"NO CONTEXT","reason":"insufficient_term_coverage","similarity":1.0,"text":"frobnix. inventory fixture"}
+{"case":"candidate same input","coverage":1.0,"outcome":"CONTEXT","reason":"sufficient_context","similarity":1.0,"text":"frobnix. automation service. container management. inventory fixture"}
+{"case":"paraphrase, no shared words","coverage":0.0,"outcome":"CONTEXT","reason":"sufficient_context","similarity":0.7999999928474427,"text":"frobnix. automation service. container management. inventory fixture"}
+{"case":"unrelated subject control","coverage":0.6666666666666666,"outcome":"NO CONTEXT","reason":"no_result_above_floor","similarity":0.2800000068664552,"text":"frobnix. automation service. container management. inventory fixture"}
 
-Script done on 2026-11-04 10:38:39-05:00 [COMMAND_EXIT_CODE="0"]
+Script done on 2026-12-30 23:21:31-05:00 [COMMAND_EXIT_CODE="0"]
