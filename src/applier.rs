@@ -254,6 +254,22 @@ impl Applier {
         data: &str,
         now_ms: u64,
     ) -> Result<Outcome> {
+        // A replica started from a backup refuses every other writer. All that
+        // a frame writes is inside: its transactions, a stop, the end of a
+        // source lineage and the removal of a refused share.
+        let before = store.admit_replica_apply(true)?;
+        let result = self.apply_frame_admitted(store, event, data, now_ms);
+        store.admit_replica_apply(before)?;
+        result
+    }
+
+    fn apply_frame_admitted(
+        &mut self,
+        store: &mut Store,
+        event: &str,
+        data: &str,
+        now_ms: u64,
+    ) -> Result<Outcome> {
         if self.logical.is_some() || self.logical_trust.is_some() {
             self.end_session();
             return Ok(refused(
@@ -268,10 +284,7 @@ impl Applier {
             .as_ref()
             .map(|p| p.source.clone())
             .or_else(|| self.stream.covered().cloned());
-        // A replica started from a backup refuses every other writer.
-        let admitted = store.admit_replica_apply(true)?;
         let result = self.apply_frame_inner(store, event, data, now_ms);
-        store.admit_replica_apply(admitted)?;
         if self.bootstrap_trust.is_some()
             && matches!(
                 &result,

@@ -166,7 +166,7 @@ pub mod push_outbox;
 pub mod queries;
 pub mod read_model;
 mod reads;
-mod replica_guard;
+pub(crate) mod replica_guard;
 mod transaction_reads;
 mod writer_scope;
 // Source-stage writer reader; no production caller is admitted yet.

@@ -302,6 +302,7 @@ impl Store {
         #[cfg(any(unix, windows))]
         let writer_lease = super::writer_lease::Lease::claim(&conn)?;
         crate::lexical::register(&conn)?;
+        super::replica_guard::register(&conn)?;
         // Per-row SPARQL scans reuse cached statements, one per text and
         // nesting depth (aegis-ek4); a multi-branch board query needs more
         // than rusqlite's default 16 before the LRU starts re-preparing.
@@ -575,6 +576,8 @@ impl Store {
         // Persistent lexical triggers can be present even when query mode is
         // off. Register their decoder on every writer and pooled reader.
         let _ = crate::lexical::register(&conn);
+        // Without it a guarded replica refuses the write, which is safe.
+        let _ = super::replica_guard::register(&conn);
         // aegis-tl2q4j: the string-FILTER narrowing functions. A failed
         // registration cannot answer wrongly: a narrowed query then fails
         // loudly with "no such function".

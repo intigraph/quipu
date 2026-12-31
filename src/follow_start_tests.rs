@@ -1018,3 +1018,6 @@ fn a_term_space_is_kept_and_a_graph_in_another_file_is_named_not_implied() {
     let of = |s: &Store| s.lookup("urn:e:new").unwrap().unwrap();
     assert_eq!(of(&replica), of(&lab.live.0.borrow()));
 }
+
+#[path = "follow_start_guard_tests.rs"]
+mod guard;

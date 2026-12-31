@@ -42,7 +42,8 @@ impl Applier {
 
 /// Where a replica started from a backup began, and the proof it began from
 /// one. The table's presence also closes the store to every writer but the
-/// applier (`store::replica_guard`).
+/// applier, and guard triggers close it to versions that do not know the table
+/// (`store::replica_guard`).
 const BACKUP_START_DDL: &str = "CREATE TABLE replica_backup_start (\
      id INTEGER PRIMARY KEY CHECK (id = 1), \
      store_id TEXT NOT NULL, log_epoch TEXT NOT NULL, source_tx INTEGER NOT NULL, \
@@ -81,6 +82,7 @@ impl Applier {
             rusqlite::params![source.store_id, source.log_epoch, source_tx],
         )?;
         super::map::record(store, source, source_tx, source_tx)?;
+        crate::store::replica_guard::guard_tables(&tx)?;
         tx.commit()?;
         Ok(())
     }
