@@ -177,7 +177,18 @@ impl Store {
                         window.map(|w| w.after),
                         window.map(|w| w.through)
                     ])?;
-                    if count > 0 && !valid_time_only {
+                    // This transaction may itself hold the value now. A row
+                    // per value and transaction is all there is, and its claim
+                    // comes before the record of the one it closed, which the
+                    // closed row still names (`changes_carry.rs`).
+                    let held_here = retract_source.is_some()
+                        && self
+                            .prepare_cached(
+                                "SELECT 1 FROM facts WHERE e=?1 AND a=?2 AND v=?3 AND g=?4 \
+                                 AND tx=?5 AND op=1 AND valid_to IS NULL",
+                            )?
+                            .exists(params![datum.entity, datum.attribute, bytes, graph, tx])?;
+                    if count > 0 && !valid_time_only && !held_here {
                         // Exact original blob in the immutable retraction log.
                         pending.push(
                             self,
@@ -194,7 +205,10 @@ impl Store {
                         )?;
                     }
                     if let Some(heir) = heir.filter(|_| count > 0) {
-                        self.promote_heir(&heir)?;
+                        // The heir may be this transaction's own claim, whose
+                        // row must land on the retraction's, not under it.
+                        pending.flush(self)?;
+                        self.promote_heir(&heir, tx)?;
                     }
                 }
             } else if new_claim

@@ -284,9 +284,47 @@ fn the_heir_keeps_its_own_transaction_and_validity() {
     assert_ne!(first, second);
     let left: i64 = s
         .conn
-        .query_row("SELECT COUNT(*) FROM claim_owners", [], |r| r.get(0))
+        .query_row(
+            "SELECT COUNT(*) FROM claim_owners WHERE retracted_tx IS NULL OR valid_to IS NOT NULL",
+            [],
+            |r| r.get(0),
+        )
         .unwrap();
-    assert_eq!(left, 0, "the heir moved into facts");
+    assert_eq!(
+        left, 0,
+        "the heir moved into facts, and only that is recorded"
+    );
+}
+
+/// A co-owner older than another owner's own row takes over although that row
+/// is still current: it would otherwise lapse, and go with that row's owner.
+#[test]
+fn a_co_owner_outlives_the_owner_of_a_later_row() {
+    let mut s = store(false);
+    let (e, a) = (s.intern("urn:e").unwrap(), s.intern("urn:p").unwrap());
+    let mut write = |source: &str, step: usize, op: crate::Op| {
+        let claim = crate::Datum {
+            entity: e,
+            attribute: a,
+            value: Value::Str("v1".into()),
+            valid_from: TIMES[step].into(),
+            valid_to: None,
+            op,
+        };
+        s.transact_to_graph_scoped(&[claim], TIMES[step], None, Some(source), 0, Some(source))
+            .unwrap();
+        !visible(&s, None).is_empty()
+    };
+    // Only episodes become co-owners: the producer holds a row of its own.
+    for (step, owner) in ["episode:d1", "episode:d2", "producer:s"]
+        .iter()
+        .enumerate()
+    {
+        assert!(write(owner, step, crate::Op::Assert));
+    }
+    assert!(write("episode:d1", 3, crate::Op::Retract));
+    assert!(write("producer:s", 4, crate::Op::Retract), "d2 holds it");
+    assert!(!write("episode:d2", 5, crate::Op::Retract));
 }
 
 #[test]

@@ -215,6 +215,7 @@ impl Store {
             self.set_graph_label(graph_iri, &label, timestamp, actor)?;
             self.write_lifecycle_facts(g, timestamp, actor, &content_hash)?;
             let removed = super::freeze_delete::delete_frozen_rows(&self.conn, g)?;
+            self.drop_claim_owners(g)?;
             // The graph still reads the same (from the pack), so a following
             // replica needs no record. But the change feed no longer serves
             // these rows, so a replay from an older cursor would silently

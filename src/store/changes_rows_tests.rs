@@ -49,10 +49,12 @@ fn plan(store: &Store, sql: &str) -> String {
 #[test]
 fn each_read_seeks_its_own_index() {
     let store = Store::open_in_memory().unwrap();
+    let served = store.served_rows().unwrap();
+    assert!(!served.is_empty());
     for graphs in [&[1_i64][..], &[1, 2][..]] {
         for sql in [
-            PageRead::Log.txs_sql(graphs),
-            PageRead::Log.counts_sql(graphs),
+            PageRead::Log.txs_sql(graphs, served),
+            PageRead::Log.counts_sql(graphs, served),
         ] {
             let plan = plan(&store, &sql);
             assert!(plan.contains("idx_tx (tx>?"), "{plan}");
@@ -61,8 +63,8 @@ fn each_read_seeks_its_own_index() {
             assert!(!plan.contains("TEMP B-TREE"), "{plan}");
         }
         for sql in [
-            PageRead::Graph.txs_sql(graphs),
-            PageRead::Graph.counts_sql(graphs),
+            PageRead::Graph.txs_sql(graphs, served),
+            PageRead::Graph.counts_sql(graphs, served),
         ] {
             let plan = plan(&store, &sql);
             assert!(plan.contains("idx_geav (g=?)"), "{plan}");
