@@ -250,6 +250,10 @@ impl Chain {
     /// Stop the source until the leaf has lost its verified stream too.
     fn long_outage(&mut self) {
         self.source.stop();
+        self.relay.wait("shapes_revision_unknown");
+        // Both hops retry every 2 s. Keep them out of step, or the leaf can be
+        // connected at the moment the relay learns of the end.
+        std::thread::sleep(Duration::from_secs(1));
         self.leaf
             .wait_while("shapes_revision_unknown", || self.relay.wake());
     }
