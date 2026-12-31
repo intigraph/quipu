@@ -110,6 +110,7 @@ const LOCAL: &[&str] = &[
     "replica_tx_map",
     "replica_source_end",
     "replica_bootstrap_admission",
+    "replica_backup_start",
     "follow_caught_up",
     // Operator enrollment, write grants, nonces and live ceremonies stay
     // local. A follower gets no authority by copying primary credentials.

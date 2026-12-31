@@ -399,6 +399,7 @@ fn write_marker(p: &Prepared) -> Result<()> {
     }
     let mut conn = Connection::open(&p.canonical_db)?;
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    super::replica_guard::refuse(&tx)?;
     if read_marker(&tx)? != MarkerRead::Absent {
         return Err(refused("an enrollment marker appeared since preflight"));
     }

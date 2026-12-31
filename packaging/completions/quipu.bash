@@ -2175,7 +2175,7 @@ _quipu() {
             return 0
             ;;
         quipu__subcmd__follow)
-            opts="-h --db --primary --page-txs --page-gap-ms --bootstrap-only --help"
+            opts="-h --db --primary --page-txs --page-gap-ms --from-backup --receipt --bootstrap-only --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -2194,6 +2194,14 @@ _quipu() {
                     return 0
                     ;;
                 --page-gap-ms)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --from-backup)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --receipt)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;

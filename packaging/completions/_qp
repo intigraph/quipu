@@ -1087,6 +1087,8 @@ _arguments "${_arguments_options[@]}" : \
 '*--primary=[Primary server URL to follow]:VALUE:_default' \
 '*--page-txs=[Transactions per follower page]:VALUE:_default' \
 '*--page-gap-ms=[Delay between follower pages in milliseconds]:VALUE:_default' \
+'*--from-backup=[Backup file of the primary to create a new follower from. Needs --receipt]:VALUE:_default' \
+'*--receipt=[Receipt of the backup named by --from-backup]:VALUE:_default' \
 '--bootstrap-only[Bootstrap a follower and exit without polling]' \
 '-h[Print help]' \
 '--help[Print help]' \

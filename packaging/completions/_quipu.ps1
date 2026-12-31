@@ -889,6 +889,8 @@ Register-ArgumentCompleter -Native -CommandName 'quipu' -ScriptBlock {
             [CompletionResult]::new('--primary', '--primary', [CompletionResultType]::ParameterName, 'Primary server URL to follow')
             [CompletionResult]::new('--page-txs', '--page-txs', [CompletionResultType]::ParameterName, 'Transactions per follower page')
             [CompletionResult]::new('--page-gap-ms', '--page-gap-ms', [CompletionResultType]::ParameterName, 'Delay between follower pages in milliseconds')
+            [CompletionResult]::new('--from-backup', '--from-backup', [CompletionResultType]::ParameterName, 'Backup file of the primary to create a new follower from. Needs --receipt')
+            [CompletionResult]::new('--receipt', '--receipt', [CompletionResultType]::ParameterName, 'Receipt of the backup named by --from-backup')
             [CompletionResult]::new('--bootstrap-only', '--bootstrap-only', [CompletionResultType]::ParameterName, 'Bootstrap a follower and exit without polling')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')

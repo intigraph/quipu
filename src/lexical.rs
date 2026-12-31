@@ -216,6 +216,11 @@ impl Store {
     /// Create only the empty schema/triggers and capture a finite backfill
     /// highwater. Explicit activation, never a full-corpus startup migration.
     pub fn initialize_lexical_index(&self) -> Result<()> {
+        // Derived from the facts, so a replica may build its own.
+        self.as_replica_apply(|| self.initialize_lexical_index_admitted())
+    }
+
+    fn initialize_lexical_index_admitted(&self) -> Result<()> {
         // Do not re-run DDL or scan the corpus at the start of EVERY batch.
         // Successful setup is atomic, so its progress row proves it completed.
         let exists = self.conn.query_row(
@@ -317,6 +322,10 @@ impl Store {
     /// guard between calls. Durable cursor + insertion triggers make retries
     /// and concurrent writes safe. Never invoked implicitly by search.
     pub fn backfill_lexical_batch(&self, batch_size: usize) -> Result<LexicalProgress> {
+        self.as_replica_apply(|| self.backfill_lexical_batch_admitted(batch_size))
+    }
+
+    fn backfill_lexical_batch_admitted(&self, batch_size: usize) -> Result<LexicalProgress> {
         if !(1..=10_000).contains(&batch_size) {
             return Err(Error::InvalidValue(
                 "lexical batch size must be 1..10000".into(),

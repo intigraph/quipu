@@ -282,6 +282,7 @@ impl Store {
             }
             return Err(Error::PolicyDenied(why));
         }
+        self.refuse_backup_replica_write()?;
         self.ownership_state().map(|_| ())
     }
 
@@ -413,6 +414,7 @@ impl Store {
         if !recognizable {
             return Err(failure("not a recognized store schema"));
         }
+        super::replica_guard::refuse(&conn)?;
         let store = Self::with_connection(conn);
         let tx = store.conn.unchecked_transaction()?;
         super::ownership_startup::require_unenrolled(&tx)?;

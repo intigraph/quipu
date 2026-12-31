@@ -490,7 +490,22 @@ pub(crate) struct AppError(
     /// What the failed request was (aegis-raq1ok.1), so its response still
     /// tells the request log the query shape. Set by the handler that knows it.
     Option<quipu::request_usage::RequestUsage>,
+    /// The handler itself failed (it panicked), whatever the error's variant.
+    bool,
 );
+
+/// Whose fault a SQLite failure is. A constraint or a size limit is broken by
+/// what the caller sent, and the same request breaks it again: 400. Every other
+/// one is this server's: 503 while another connection holds a lock, else 500. A
+/// client may retry those, and must not take them for a verdict on its request.
+fn sqlite_status(error: &rusqlite::Error) -> StatusCode {
+    use rusqlite::ErrorCode as Code;
+    match error.sqlite_error_code() {
+        Some(Code::ConstraintViolation | Code::TooBig) => StatusCode::BAD_REQUEST,
+        Some(Code::DatabaseBusy | Code::DatabaseLocked) => StatusCode::SERVICE_UNAVAILABLE,
+        _ => StatusCode::INTERNAL_SERVER_ERROR,
+    }
+}
 
 impl AppError {
     /// Is this the admission/query deadline having interrupted the request?
@@ -511,7 +526,7 @@ impl AppError {
 
 impl From<quipu::Error> for AppError {
     fn from(e: quipu::Error) -> Self {
-        AppError(e, None)
+        AppError(e, None, false)
     }
 }
 
@@ -563,6 +578,8 @@ impl AppError {
         // A governance denial is an authorization outcome, not a malformed
         // request — surface it as 403 so callers can distinguish it.
         let status = match &self.0 {
+            _ if self.2 => StatusCode::INTERNAL_SERVER_ERROR,
+            quipu::Error::Sqlite(error) => sqlite_status(error),
             quipu::Error::ConditionalWriteConflict => StatusCode::CONFLICT,
             quipu::Error::PolicyDenied(_) => StatusCode::FORBIDDEN,
             // A query that ran out of budget is neither malformed nor a server

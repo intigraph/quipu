@@ -575,7 +575,7 @@ impl Store {
         match (close, count) {
             (Some(close), 1) => Ok(close),
             _ => Err(crate::Error::InvalidValue(format!(
-                "retraction in tx {tx} has no unambiguous valid-time close"
+                "{UNSERVABLE_TX}{tx}{UNSERVABLE_WHY}"
             ))),
         }
     }
@@ -628,6 +628,20 @@ impl Store {
             Value::Typed { lexical, datatype } => json!({"value": lexical, "datatype": datatype}),
         })
     }
+}
+
+const UNSERVABLE_TX: &str = "retraction in tx ";
+const UNSERVABLE_WHY: &str = " has no unambiguous valid-time close";
+
+/// Whether `message` is the feed's refusal of a retraction whose close is not
+/// recorded. The stored history decides it, so it never passes. Every released
+/// source words it like this and sends no code with it: keep the wording.
+#[must_use]
+pub fn is_unservable_retraction(message: &str) -> bool {
+    message
+        .strip_prefix(UNSERVABLE_TX)
+        .and_then(|rest| rest.strip_suffix(UNSERVABLE_WHY))
+        .is_some_and(|tx| tx.parse::<i64>().is_ok())
 }
 
 #[path = "changes_rows.rs"]

@@ -7,6 +7,9 @@ use serde_json::{Value, json};
 use super::Store;
 use crate::{Error, Result};
 
+/// The `code` of [`MemberMigrationBoundary::refusal`].
+pub const REFUSAL_CODE: &str = "member_migration_boundary";
+
 /// A migration restart point in this file's transaction coordinate space.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MemberMigrationBoundary {
@@ -26,7 +29,7 @@ impl MemberMigrationBoundary {
     /// Stable payload shared by HTTP, SSE and WebSocket refusals.
     pub fn refusal(&self, all_graphs: bool) -> Value {
         json!({
-            "code": "member_migration_boundary",
+            "code": REFUSAL_CODE,
             "error": "requested change range crosses a member migration boundary; rebootstrap the member graph",
             "graph": self.graph, "boundary_tx": self.boundary_tx,
             "member_generation": self.member_generation, "reason": self.reason,

@@ -302,6 +302,7 @@ impl Store {
         #[cfg(any(unix, windows))]
         let writer_lease = super::writer_lease::Lease::claim(&conn)?;
         crate::lexical::register(&conn)?;
+        super::replica_guard::register(&conn)?;
         // Per-row SPARQL scans reuse cached statements, one per text and
         // nesting depth (aegis-ek4); a multi-branch board query needs more
         // than rusqlite's default 16 before the LRU starts re-preparing.
@@ -439,6 +440,7 @@ impl Store {
         if let Some(fence) = store.ownership_fence.clone() {
             store.conn.commit_hook(Some(move || fence.refuses()))?;
         }
+        store.guard_backup_replica()?;
         Ok(store)
     }
 
@@ -574,6 +576,8 @@ impl Store {
         // Persistent lexical triggers can be present even when query mode is
         // off. Register their decoder on every writer and pooled reader.
         let _ = crate::lexical::register(&conn);
+        // Without it a guarded replica refuses the write, which is safe.
+        let _ = super::replica_guard::register(&conn);
         // aegis-tl2q4j: the string-FILTER narrowing functions. A failed
         // registration cannot answer wrongly: a narrowed query then fails
         // loudly with "no such function".
@@ -581,6 +585,7 @@ impl Store {
         let _ = crate::sparql::status_pushdown::register(&conn);
         Self {
             conn,
+            replica_apply: std::cell::Cell::new(false),
             ownership_fence: None,
             #[cfg(any(unix, windows))]
             writer_lease: None,
@@ -690,15 +695,17 @@ pub(crate) fn open_file_immutable(path: &str) -> Result<Connection> {
     if std::path::Path::new(&format!("{path}-wal")).exists() {
         return Ok(Connection::open_with_flags(path, flags)?);
     }
+    Ok(Connection::open_with_flags(immutable_uri(path), flags)?)
+}
+
+/// The `file:` URI that opens `path` as a file that does not change.
+pub(crate) fn immutable_uri(path: &str) -> String {
     // Escape the characters a `file:` URI treats specially in a path.
     let escaped = path
         .replace('%', "%25")
         .replace('?', "%3f")
         .replace('#', "%23");
-    Ok(Connection::open_with_flags(
-        format!("file:{escaped}?immutable=1"),
-        flags,
-    )?)
+    format!("file:{escaped}?immutable=1")
 }
 
 #[cfg(test)]

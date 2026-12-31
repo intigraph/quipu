@@ -892,12 +892,114 @@ qp follow --primary http://primary.example:3030 --db /srv/quipu/follower.db
   removed history), a digest mismatch or a record it cannot reproduce exactly
   ends the run with exit status 3: rebuild the follower. A local store error
   exits 1.
+- A primary that can never serve the follower's cursor also ends the run with
+  exit status 3 and the primary's reason. Two answers mean this: an old
+  retraction whose valid-time close was never recorded (HTTP 400, see below),
+  and a member migration boundary after the cursor (HTTP 409). Any other error
+  answer can be a passing fault of the primary, whatever its status. It is
+  printed and retried with backoff. Versions up to 0.19.28 also answer HTTP 400
+  for their own SQLite errors, and those are retried too.
 - Graphs frozen into packs are not in the change feed, so a follower does not
   hold them. The run states how many the primary has (from `GET /graphs`), or
   that the count is unknown.
 
 Run `quipu-server --read-only` on the same database to serve it; the two
 processes share it through SQLite's locking.
+
+Exit status 3 means that running `quipu follow` again cannot help. If a service
+manager runs the follower, exclude that status from its restarts, or it repeats
+the same stop for ever. In a systemd unit:
+
+```ini
+[Service]
+ExecStart=/usr/local/bin/quipu follow --primary http://primary.example:3030 --db /srv/quipu/follower.db
+Restart=on-failure
+RestartPreventExitStatus=3
+```
+
+The unit then stays failed, where monitoring can see it, and the last line that
+the follower printed gives the reason. If the primary changed or a record did
+not match, `GET /replica/ready` answers 503. If the primary cannot serve the
+cursor, the follower's data is still correct but gets no newer, and
+`/replica/ready` stays 200.
+
+#### Starting from a backup
+
+A primary can hold an old retraction whose valid-time close was not recorded
+and cannot be recovered. The change feed refuses that transaction, so a follower
+that starts from transaction 0 stops there. A follower can start from a checked
+backup of the primary instead, and follow the feed from the backup's last
+transaction:
+
+```sh
+qp follow --primary http://primary.example:3030 --db /srv/quipu/follower.db \
+  --from-backup /srv/backup/quipu.db --receipt /srv/backup/quipu.receipt.json
+```
+
+This happens only when both options are given. Later runs name neither. The
+backup is one SQLite file (from `VACUUM INTO`, for example), and the receipt is
+a JSON object written when the backup was taken:
+
+```json
+{
+  "schema": "quipu-backup-receipt/v1",
+  "sha256": "<SHA-256 of the backup file, in hex>",
+  "integrity_check": "ok",
+  "store_id": "<store_identity.store_id>",
+  "log_epoch": "<log_epoch.epoch>",
+  "latest_tx": 48211
+}
+```
+
+`integrity_check` is the result of `PRAGMA integrity_check` on the backup, and
+`latest_tx` is its highest transaction ID. Other fields are ignored.
+
+The start is refused with exit status 3, and creates no database, when:
+
+- a receipt value is missing or malformed, or the hash, the integrity check, the
+  store ID, the log epoch or the last transaction differs from what the backup
+  file holds. Each value is read again from the file, and the feed continues
+  from the transaction found there;
+- the primary is another store or at another log epoch, is behind the backup, or
+  does not serve its feed from the backup's last transaction;
+- the database already exists, whether or not it follows a primary, or files of
+  an earlier store are left beside it;
+- the backup is itself a follower, changes while it is read, or has tables this
+  Quipu version does not match.
+
+The new database is built in `<database>.follow-start` and moved into place in
+one step. A start that was killed leaves that directory and no database. Every
+later `quipu follow` for the same database then refuses and names the
+directory. Remove it, and start again. The build needs free space for a full
+copy on the follower's file system.
+
+A follower started this way cannot become a second writer:
+
+- It is a new store with its own store ID and log epoch. Terms, transactions,
+  facts and the graph registry are copied by name and nothing else is, so
+  leases, ownership, grants, credentials and signing enrolments stay behind.
+- This Quipu version refuses every write to it, and to any copy of it. Only
+  `quipu follow` applies the primary's transactions. The one other local write
+  that is allowed builds the keyword index. Embeddings cannot be added.
+- Quipu versions that do not know this kind of follower cannot write to it
+  either. The tables have triggers that call a function only newer versions
+  provide. An older version, and any other SQLite program, stops with
+  `no such function: quipu_replica_from_backup_is_read_only`. An older version
+  stops like this whenever it opens the store for writing, which includes its
+  `quipu read`.
+- It cannot be adopted as an owner.
+
+This prevents mistakes. It does not stop a person who may write to the file and
+removes the triggers on purpose.
+
+As in any follower, shapes, stored queries, datasets, vectors and event logs of
+the primary are not present. Graphs whose facts are in other files are not
+either, and the start names them. The follower is not ready
+(`GET /replica/ready`) until it has caught up with the primary.
+
+An unrecorded close in a transaction **after** the backup still stops the
+follower with the primary's reason. Take a newer backup and start a new
+follower from it.
 
 ### Lag observations
 

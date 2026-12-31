@@ -193,6 +193,10 @@ impl Applier {
     /// # Errors
     /// [`Error::Sqlite`] if the progress record cannot be read.
     pub fn open(store: &Store) -> Result<Self> {
+        store.as_replica_apply(|| Self::open_admitted(store))
+    }
+
+    fn open_admitted(store: &Store) -> Result<Self> {
         store.conn.execute_batch(PROGRESS_DDL)?;
         let logical = logical::prepare(store)?;
         store.conn.execute_batch(digest::APPLIED_TX_DDL)?;
@@ -244,6 +248,22 @@ impl Applier {
     /// [`Error::Sqlite`] or a write error if the local store fails; the frame
     /// is then not applied and the cursor has not moved.
     pub fn apply_frame(
+        &mut self,
+        store: &mut Store,
+        event: &str,
+        data: &str,
+        now_ms: u64,
+    ) -> Result<Outcome> {
+        // A replica started from a backup refuses every other writer. All that
+        // a frame writes is inside: its transactions, a stop, the end of a
+        // source lineage and the removal of a refused share.
+        let before = store.admit_replica_apply(true)?;
+        let result = self.apply_frame_admitted(store, event, data, now_ms);
+        store.admit_replica_apply(before)?;
+        result
+    }
+
+    fn apply_frame_admitted(
         &mut self,
         store: &mut Store,
         event: &str,
