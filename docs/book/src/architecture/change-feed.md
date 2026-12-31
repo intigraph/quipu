@@ -119,6 +119,13 @@ whole body, so a replica built from the feed holds the same value.
 
 ### Retraction compatibility
 
+A source refuses to serve a retraction whose valid-time close it cannot state:
+`/changes` answers 400, and the stream sends a `quipu.error` frame. It never
+sends the commit time in its place, and never skips the transaction. `quipu
+follow` stops with that reason. A new follower can begin after such a
+transaction by
+[starting from a backup](../getting-started/configuration.md#starting-from-a-backup).
+
 `retracted_valid_at` is an additive record field, emitted in every capture
 mode for retractions only. Its supported representation is an ISO date or an
 RFC 3339 timestamp string, preserved without normalization. Explicit null,

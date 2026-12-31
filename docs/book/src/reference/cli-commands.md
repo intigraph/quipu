@@ -1170,6 +1170,10 @@ qp follow
 
 - `--page-gap-ms <VALUE>`: Delay between follower pages in milliseconds.
 
+- `--from-backup <VALUE>`: Backup file of the primary to create a new follower from. Needs --receipt.
+
+- `--receipt <VALUE>`: Receipt of the backup named by --from-backup.
+
 - `--bootstrap-only`: Bootstrap a follower and exit without polling.
 
 ## `qp asof-rdf`

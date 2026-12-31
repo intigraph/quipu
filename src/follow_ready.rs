@@ -32,14 +32,16 @@ const CAUGHT_UP_DDL: &str = "CREATE TABLE IF NOT EXISTS follow_caught_up (\
 /// # Errors
 /// A store error reading the progress record or writing the marker.
 pub fn mark_caught_up(store: &Store) -> Result<()> {
-    store.conn.execute_batch(CAUGHT_UP_DDL)?;
-    store.conn.execute(
-        "INSERT OR IGNORE INTO follow_caught_up (id, store_id, log_epoch, source_tx, at) \
-         SELECT 1, store_id, log_epoch, source_tx, strftime('%Y-%m-%dT%H:%M:%SZ', 'now') \
-         FROM replica_progress WHERE id = 1",
-        [],
-    )?;
-    Ok(())
+    store.as_replica_apply(|| {
+        store.conn.execute_batch(CAUGHT_UP_DDL)?;
+        store.conn.execute(
+            "INSERT OR IGNORE INTO follow_caught_up (id, store_id, log_epoch, source_tx, at) \
+             SELECT 1, store_id, log_epoch, source_tx, strftime('%Y-%m-%dT%H:%M:%SZ', 'now') \
+             FROM replica_progress WHERE id = 1",
+            [],
+        )?;
+        Ok(())
+    })
 }
 
 /// A follower's readiness to serve reads.

@@ -8,11 +8,13 @@
 use std::io::{BufRead, BufReader, Read};
 use std::time::Duration;
 
-use crate::follow::{CLIENT, Feed, PAGE_MAX_BYTES, PageTooLarge};
+use crate::follow::{CLIENT, Feed, PAGE_MAX_BYTES, PageTooLarge, SourceRefused};
 
 /// The stream's heartbeat is 15 s; three missed beats mean the connection is gone.
 const STREAM_IDLE: Duration = Duration::from_secs(45);
 const PAGE_TIMEOUT: Duration = Duration::from_secs(60);
+/// The most of a refusal's body that is read and repeated.
+const REASON_MAX_BYTES: u64 = 4096;
 
 /// A primary at `base` (no trailing slash needed).
 pub struct Http {
@@ -72,6 +74,36 @@ fn transport(error: &ureq::Error) -> std::io::Error {
     std::io::Error::other(error.to_string())
 }
 
+/// A feed request's failure. 400 and 409 are the source's answer about this
+/// cursor (an unservable retraction, a cursor behind a migration boundary): the
+/// same request gets the same answer, so they are [`SourceRefused`] with the
+/// source's text. Every other failure stays a transport failure to retry.
+fn feed_error(error: ureq::Error) -> std::io::Error {
+    match error {
+        ureq::Error::Status(status @ (400 | 409), response) => {
+            let mut bytes = Vec::new();
+            // A body that cannot be read leaves the status as the reason.
+            let _ = response
+                .into_reader()
+                .take(REASON_MAX_BYTES)
+                .read_to_end(&mut bytes);
+            std::io::Error::other(SourceRefused(reason(status, &bytes)))
+        }
+        other => transport(&other),
+    }
+}
+
+fn reason(status: u16, body: &[u8]) -> String {
+    let text = String::from_utf8_lossy(body);
+    let stated = serde_json::from_str::<serde_json::Value>(&text)
+        .ok()
+        .and_then(|v| v["error"].as_str().map(str::to_string));
+    match stated.as_deref().unwrap_or(text.trim()) {
+        "" => format!("HTTP {status}"),
+        stated => format!("HTTP {status}: {stated}"),
+    }
+}
+
 /// The body read up to `cap` bytes; a longer one is [`PageTooLarge`]. ureq's
 /// own `into_string` stops at 10 MiB with an error indistinguishable from a
 /// transport failure, so a legitimately large page was retried forever.
@@ -98,7 +130,7 @@ impl Feed for Http {
             .query("capture", "old_and_new_values")
             .set("X-Quipu-Client", CLIENT)
             .call()
-            .map_err(|e| transport(&e))?;
+            .map_err(feed_error)?;
         read_capped(response.into_reader(), PAGE_MAX_BYTES)
     }
 
@@ -110,7 +142,7 @@ impl Feed for Http {
             .set("Accept", "text/event-stream")
             .set("X-Quipu-Client", CLIENT)
             .call()
-            .map_err(|e| transport(&e))?;
+            .map_err(feed_error)?;
         Ok(Box::new(BufReader::new(response.into_reader())))
     }
 }
@@ -136,6 +168,32 @@ mod tests {
             read_capped("x".repeat(100).as_bytes(), 100).unwrap().len(),
             100
         );
+    }
+
+    #[test]
+    fn a_refusal_keeps_the_sources_reason_and_other_statuses_stay_transport() {
+        let status = |code: u16, body: &str| {
+            let response = ureq::Response::new(code, "status", body).unwrap();
+            feed_error(ureq::Error::Status(code, response))
+        };
+        for (code, body, want) in [
+            (
+                400,
+                r#"{"error":"tx 7 is unservable"}"#,
+                "HTTP 400: tx 7 is unservable",
+            ),
+            (409, r#"{"error":"boundary"}"#, "HTTP 409: boundary"),
+            (400, "plain text", "HTTP 400: plain text"),
+            (400, "", "HTTP 400"),
+        ] {
+            assert_eq!(crate::follow::refusal(&status(code, body)), Some(want));
+        }
+        for code in [401, 403, 404, 408, 429, 500, 503] {
+            assert!(
+                crate::follow::refusal(&status(code, "x")).is_none(),
+                "{code}"
+            );
+        }
     }
 
     #[test]

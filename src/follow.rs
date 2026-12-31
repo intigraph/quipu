@@ -20,6 +20,10 @@
 //!   page is asked again with half the transactions, and a single transaction
 //!   over the cap ends the run with [`Halt::TooLarge`]: retrying the same
 //!   request could never succeed.
+//! - **Refusals end the run.** A source that refuses to serve the cursor, for
+//!   example because a retraction has no unambiguous valid-time close, answers
+//!   the same request the same way for ever. The run ends with
+//!   [`Halt::Refused`] and the source's own reason.
 //!
 //! Graphs frozen into packs are not in the change feed, so a follower does not
 //! hold them.
@@ -57,6 +61,31 @@ fn too_large(error: &std::io::Error) -> bool {
     matches!(error.get_ref(), Some(e) if e.is::<PageTooLarge>())
 }
 
+/// The source answered, and refused to serve this cursor. A [`Feed`] returns it
+/// inside an `std::io::Error`, so a refusal is never retried as a transport
+/// failure. The text is the source's reason.
+#[derive(Debug)]
+pub struct SourceRefused(pub String);
+
+impl std::fmt::Display for SourceRefused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "the source refused: {}", self.0)
+    }
+}
+
+impl std::error::Error for SourceRefused {}
+
+/// The source's reason when `error` is a refusal.
+pub(crate) fn refusal(error: &std::io::Error) -> Option<&str> {
+    error
+        .get_ref()?
+        .downcast_ref::<SourceRefused>()
+        .map(|refused| refused.0.as_str())
+}
+
+/// The event a source sends before it ends a stream it cannot continue.
+const STREAM_ERROR: &str = "quipu.error";
+
 /// Where the frames come from. [`crate::follow_http::Http`] is the primary over
 /// HTTP; tests drive a [`Store`] directly.
 pub trait Feed {
@@ -90,6 +119,17 @@ pub enum Halt {
     /// One source transaction is over [`PAGE_MAX_BYTES`]: no page can carry
     /// it, so retrying cannot help. The text names where.
     TooLarge(String),
+    /// The source refuses to serve the cursor, with its reason. Retrying the
+    /// same cursor cannot help. Nothing past the cursor was written.
+    Refused(String),
+}
+
+/// A feed failure: the source's refusal, or a transport failure to retry.
+fn feed_failure(error: std::io::Error) -> Halt {
+    match refusal(&error) {
+        Some(reason) => Halt::Refused(reason.to_string()),
+        None => Halt::Transport(error),
+    }
 }
 
 impl From<crate::error::Error> for Halt {
@@ -177,7 +217,7 @@ impl<'a, F: Feed> Follower<'a, F> {
                         PAGE_MAX_BYTES >> 20
                     )));
                 }
-                Err(error) => return Err(Halt::Transport(error)),
+                Err(error) => return Err(feed_failure(error)),
             };
             pages += 1;
             // Back toward the paced size once pages fit again.
@@ -224,9 +264,12 @@ impl<'a, F: Feed> Follower<'a, F> {
     /// [`Halt`]: a transport or store failure, a refusal to continue, or the
     /// frame budget.
     pub fn tail_once(&mut self, max_frames: Option<usize>) -> Result<(), Halt> {
-        let reader = self.feed.stream(self.cursor()).map_err(Halt::Transport)?;
+        let reader = self.feed.stream(self.cursor()).map_err(feed_failure)?;
         for (handled, event) in SseEvents::new(reader).enumerate() {
             let (name, data) = event.map_err(Halt::Transport)?;
+            if name == STREAM_ERROR {
+                return Err(self.stream_ended(&data));
+            }
             match self.apply(&name, &data)? {
                 Step::Continue => {}
                 Step::Resume => return Ok(()),
@@ -237,6 +280,21 @@ impl<'a, F: Feed> Follower<'a, F> {
             }
         }
         Ok(())
+    }
+
+    /// The source ended the stream with an error frame. The frame does not say
+    /// whether the cursor can ever be served, so ask for the next page: a
+    /// refusal there carries the reason and ends the run. Anything else is
+    /// retried after a wait.
+    fn stream_ended(&mut self, message: &str) -> Halt {
+        if let Err(error) = self.feed.page(self.cursor(), 1)
+            && let Some(reason) = refusal(&error)
+        {
+            return Halt::Refused(reason.to_string());
+        }
+        Halt::Transport(std::io::Error::other(format!(
+            "the source ended the stream: {message}"
+        )))
     }
 
     fn apply(&mut self, event: &str, data: &str) -> Result<Step, Halt> {

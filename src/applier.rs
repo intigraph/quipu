@@ -193,6 +193,10 @@ impl Applier {
     /// # Errors
     /// [`Error::Sqlite`] if the progress record cannot be read.
     pub fn open(store: &Store) -> Result<Self> {
+        store.as_replica_apply(|| Self::open_admitted(store))
+    }
+
+    fn open_admitted(store: &Store) -> Result<Self> {
         store.conn.execute_batch(PROGRESS_DDL)?;
         let logical = logical::prepare(store)?;
         store.conn.execute_batch(digest::APPLIED_TX_DDL)?;
@@ -264,7 +268,10 @@ impl Applier {
             .as_ref()
             .map(|p| p.source.clone())
             .or_else(|| self.stream.covered().cloned());
+        // A replica started from a backup refuses every other writer.
+        let admitted = store.admit_replica_apply(true)?;
         let result = self.apply_frame_inner(store, event, data, now_ms);
+        store.admit_replica_apply(admitted)?;
         if self.bootstrap_trust.is_some()
             && matches!(
                 &result,

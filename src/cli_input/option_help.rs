@@ -225,6 +225,9 @@ fn common(name: &str) -> Option<&'static str> {
         "fork" => "Named store fork to query",
         "format" => "Output or input format for this operation",
         "from" => "Starting point for this operation",
+        "from-backup" => {
+            "Backup file of the primary to create a new follower from. Needs --receipt"
+        }
         "from-tx" => "First transaction in the selected interval",
         "frozen" => "List only frozen graphs",
         "full" => "Include the full store or full primer, as applicable",
@@ -299,6 +302,7 @@ fn common(name: &str) -> Option<&'static str> {
         "reactive" => "Use the reactive reasoner",
         "read-only" => "Serve MCP in read-only mode",
         "reason" => "Reason recorded for the operation",
+        "receipt" => "Receipt of the backup named by --from-backup",
         "remove" => "Calculate the impact of removing the entity",
         "replace-queries" => "Replace imported query definitions on name conflicts",
         "repo" => "Repository identity or source root for this operation",

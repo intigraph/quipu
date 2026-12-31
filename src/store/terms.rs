@@ -146,7 +146,9 @@ impl Store {
     }
 
     pub fn intern(&self, iri: &str) -> Result<i64> {
+        // Often a write's first statement: a replica names why it refuses.
         intern_in_space(&self.conn, iri)
+            .map_err(|error| self.refuse_backup_replica_write().err().unwrap_or(error))
     }
 
     /// The space this database allocates term ids from (quipu #74).

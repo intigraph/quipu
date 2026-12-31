@@ -40,6 +40,52 @@ impl Applier {
     }
 }
 
+/// Where a replica started from a backup began, and the proof it began from
+/// one. The table's presence also closes the store to every writer but the
+/// applier (`store::replica_guard`).
+const BACKUP_START_DDL: &str = "CREATE TABLE replica_backup_start (\
+     id INTEGER PRIMARY KEY CHECK (id = 1), \
+     store_id TEXT NOT NULL, log_epoch TEXT NOT NULL, source_tx INTEGER NOT NULL, \
+     backup_sha256 TEXT NOT NULL)";
+
+impl Applier {
+    /// Record that `store` holds `source` in full up to `source_tx`, so the
+    /// feed continues there. Only [`crate::follow_start`] calls this, on a
+    /// store it filled from a verified backup and has not published yet. A
+    /// store that already has a cursor refuses.
+    ///
+    /// Local transaction numbers equal the source's up to `source_tx`. One map
+    /// row is enough: nothing older is served to a child from here.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn begin_from_backup(
+        store: &Store,
+        source: &Source,
+        source_tx: i64,
+        backup_sha256: &str,
+    ) -> Result<()> {
+        if Self::open(store)?.progress().is_some() {
+            return Err(crate::Error::InvalidValue(
+                "this store already follows a source".into(),
+            ));
+        }
+        let tx = store.conn.unchecked_transaction()?;
+        tx.execute_batch(BACKUP_START_DDL)?;
+        let ids = rusqlite::params![source.store_id, source.log_epoch, source_tx, backup_sha256];
+        tx.execute(
+            "INSERT INTO replica_backup_start VALUES (1, ?1, ?2, ?3, ?4)",
+            ids,
+        )?;
+        tx.execute(
+            "INSERT INTO replica_progress (id, store_id, log_epoch, source_tx) \
+             VALUES (1, ?1, ?2, ?3)",
+            rusqlite::params![source.store_id, source.log_epoch, source_tx],
+        )?;
+        super::map::record(store, source, source_tx, source_tx)?;
+        tx.commit()?;
+        Ok(())
+    }
+}
+
 impl Applier {
     /// A retained image must contain one whole committed replica boundary.
     /// Transport/session trust is deliberately not part of that image.
@@ -89,6 +135,16 @@ impl Applier {
     /// # Errors
     /// Refuses pre-existing unbound progress or a changed subscription.
     pub fn bind_relay(
+        &mut self,
+        store: &Store,
+        source: &str,
+        key: &str,
+        scope: &str,
+    ) -> Result<()> {
+        store.as_replica_apply(|| self.bind_relay_admitted(store, source, key, scope))
+    }
+
+    fn bind_relay_admitted(
         &mut self,
         store: &Store,
         source: &str,

@@ -176,6 +176,9 @@ pub mod follow;
 pub mod follow_http;
 /// Whether a follower may serve reads in place of its primary (aegis-tnh).
 pub mod follow_ready;
+/// Start a new follower from a verified backup of its source.
+#[cfg(not(target_arch = "wasm32"))]
+pub mod follow_start;
 /// Resolve a fork promotion that stopped on conflicts (aegis-k7l).
 pub mod fork_merge_decisions;
 pub mod grant_scope;

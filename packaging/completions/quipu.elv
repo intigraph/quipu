@@ -800,6 +800,8 @@ set edit:completion:arg-completer[quipu] = {|@words|
             cand --primary 'Primary server URL to follow'
             cand --page-txs 'Transactions per follower page'
             cand --page-gap-ms 'Delay between follower pages in milliseconds'
+            cand --from-backup 'Backup file of the primary to create a new follower from. Needs --receipt'
+            cand --receipt 'Receipt of the backup named by --from-backup'
             cand --bootstrap-only 'Bootstrap a follower and exit without polling'
             cand -h 'Print help'
             cand --help 'Print help'

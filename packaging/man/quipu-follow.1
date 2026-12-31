@@ -4,7 +4,7 @@
 .SH NAME
 quipu\-follow \- Keep this database a read\-only follower of a primary server
 .SH SYNOPSIS
-\fBquipu follow\fR [\fB\-\-db\fR] [\fB\-\-primary\fR] [\fB\-\-page\-txs\fR] [\fB\-\-page\-gap\-ms\fR] [\fB\-\-bootstrap\-only\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+\fBquipu follow\fR [\fB\-\-db\fR] [\fB\-\-primary\fR] [\fB\-\-page\-txs\fR] [\fB\-\-page\-gap\-ms\fR] [\fB\-\-from\-backup\fR] [\fB\-\-receipt\fR] [\fB\-\-bootstrap\-only\fR] [\fB\-h\fR|\fB\-\-help\fR] 
 .SH DESCRIPTION
 Keep this database a read\-only follower of a primary server
 .SH OPTIONS
@@ -20,6 +20,12 @@ Transactions per follower page
 .TP
 \fB\-\-page\-gap\-ms\fR \fI<VALUE>\fR
 Delay between follower pages in milliseconds
+.TP
+\fB\-\-from\-backup\fR \fI<VALUE>\fR
+Backup file of the primary to create a new follower from. Needs \-\-receipt
+.TP
+\fB\-\-receipt\fR \fI<VALUE>\fR
+Receipt of the backup named by \-\-from\-backup
 .TP
 \fB\-\-bootstrap\-only\fR
 Bootstrap a follower and exit without polling

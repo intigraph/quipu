@@ -328,6 +328,9 @@ pub const DECLARED: &[(&str, Disposition)] = &[
     // that cursor's lineage, which makes it ready to serve reads (aegis-tnh).
     // A copy has not bootstrapped anything: excluded with the cursor.
     ("follow_caught_up", Disposition::Excluded),
+    // That this replica was filled from a verified backup, and from which one.
+    // The same cursor's state: excluded with it.
+    ("replica_backup_start", Disposition::Excluded),
     // The HA profile's complete-cut pin and halt state qualify THIS replica's
     // cursor. A reconstructed copy has not completed that bootstrap: never
     // carry the marker as authority to serve eligible reads on the copy.

@@ -526,6 +526,8 @@ complete -c quipu -n "__fish_quipu_using_subcommand follow" -l db -d 'Store file
 complete -c quipu -n "__fish_quipu_using_subcommand follow" -l primary -d 'Primary server URL to follow' -r
 complete -c quipu -n "__fish_quipu_using_subcommand follow" -l page-txs -d 'Transactions per follower page' -r
 complete -c quipu -n "__fish_quipu_using_subcommand follow" -l page-gap-ms -d 'Delay between follower pages in milliseconds' -r
+complete -c quipu -n "__fish_quipu_using_subcommand follow" -l from-backup -d 'Backup file of the primary to create a new follower from. Needs --receipt' -r
+complete -c quipu -n "__fish_quipu_using_subcommand follow" -l receipt -d 'Receipt of the backup named by --from-backup' -r
 complete -c quipu -n "__fish_quipu_using_subcommand follow" -l bootstrap-only -d 'Bootstrap a follower and exit without polling'
 complete -c quipu -n "__fish_quipu_using_subcommand follow" -s h -l help -d 'Print help'
 complete -c quipu -n "__fish_quipu_using_subcommand asof-rdf" -l binding -d 'Private JSON cut/profile binding and finite resource limits' -r

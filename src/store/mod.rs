@@ -154,7 +154,7 @@ mod named_graphs;
 mod open;
 mod read_composed;
 mod term_space;
-pub(crate) use open::open_file_immutable;
+pub(crate) use open::{immutable_uri, open_file_immutable};
 mod graph_creation;
 mod graph_creators;
 mod graph_metadata;
@@ -166,6 +166,7 @@ pub mod push_outbox;
 pub mod queries;
 pub mod read_model;
 mod reads;
+mod replica_guard;
 mod transaction_reads;
 mod writer_scope;
 // Source-stage writer reader; no production caller is admitted yet.
@@ -245,6 +246,8 @@ pub struct Store {
     /// SQLite's last-writer WAL/SHM cleanup.
     ownership_fence: Option<Arc<ownership_fence::CommitFence>>,
     pub(crate) conn: Connection,
+    /// Set while replica maintenance runs on this handle (`replica_guard`).
+    pub(crate) replica_apply: std::cell::Cell<bool>,
     // Release the writer connection before its native lifetime admission lease.
     #[cfg(any(unix, windows))]
     writer_lease: Option<Arc<writer_lease::Lease>>,
