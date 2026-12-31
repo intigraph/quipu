@@ -5138,7 +5138,8 @@ Stored named-query registry: `{"action": "load"|"list"|"get"|"remove",
 "name", "template", "params", ...}` — competency questions callable through
 `/ask` alongside the compiled-in catalog; definitions are validated at load
 and versioned (mirrors `quipu_queries`). `action` defaults to `list`. `load` also
-takes `description`, `dataset` (the default dataset IRI) and `timestamp`.
+takes `description`, `dataset` (the default dataset IRI) and `timestamp`, and
+refuses a template that uses a `text` param outside a string.
 
 ## Governance
 

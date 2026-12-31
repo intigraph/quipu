@@ -434,8 +434,7 @@ impl<'a> ContextPipeline<'a> {
 
     /// SPARQL-based text search fallback (substring match, lexical ranking).
     fn text_search_sparql(&self, query: &str) -> Result<Vec<KnowledgeEntity>> {
-        // Escape single quotes for SPARQL injection safety.
-        let safe_query = query.replace('\\', "\\\\").replace('\'', "\\'");
+        let safe_query = sparql::template::escape_string(query);
 
         // A direct hit means the entity is itself *about* the query term: the
         // term appears in its own IRI or in one of its literal values. Object
@@ -497,10 +496,7 @@ impl<'a> ContextPipeline<'a> {
 
     /// Find entities linked to the given IRI (outgoing object references + incoming subjects).
     fn linked_entities(&self, iri: &str) -> Result<Vec<KnowledgeEntity>> {
-        let safe_iri = iri
-            .replace('\\', "\\\\")
-            .replace('\'', "\\'")
-            .replace('>', "\\>");
+        let safe_iri = iri.replace('\\', "\\\\").replace('>', "\\>");
 
         // Outgoing: ?iri ?p ?neighbor where ?neighbor is a resource.
         let sparql_out = format!(
@@ -555,10 +551,7 @@ impl<'a> ContextPipeline<'a> {
         relevance: KnowledgeRelevance,
         score: f32,
     ) -> Result<KnowledgeEntity> {
-        let safe_iri = iri
-            .replace('\\', "\\\\")
-            .replace('\'', "\\'")
-            .replace('>', "\\>");
+        let safe_iri = iri.replace('\\', "\\\\").replace('>', "\\>");
 
         // ONE MORE THAN THE BUDGET, deliberately. A `LIMIT max` cannot tell a
         // caller whether the entity had exactly `max` facts or a thousand, and

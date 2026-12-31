@@ -77,3 +77,39 @@ async fn ask_endpoint_binds_an_explicit_graph_or_refuses_it() {
     let graphs = ask(&shared, json!({"name": name, "graphs": [A, B]})).await;
     assert!(graphs.unwrap_err().starts_with("400"));
 }
+
+/// A text parameter between double quotes: the caller's value reaches the query
+/// unchanged and cannot add a pattern that reads another graph.
+#[tokio::test]
+async fn ask_endpoint_keeps_a_text_param_inside_its_string() {
+    let shared = shared();
+    for (name, template) in [
+        (
+            "echo",
+            "SELECT ?v WHERE { <urn:test:item> <urn:test:value> ?any BIND(\"{t}\" AS ?v) }",
+        ),
+        (
+            "find",
+            "SELECT ?v ?w WHERE { ?item <urn:test:value> ?w . FILTER(?w = \"{t}\") BIND(?w AS ?v) }",
+        ),
+    ] {
+        let query = json!({"action": "load", "name": name, "template": template,
+            "params": [{"name": "t", "type": "text", "required": true}]});
+        quipu::tool_queries(&shared.read(), &query).unwrap();
+    }
+    for value in [
+        "it's",
+        "say \"hi\"",
+        "trailing\\",
+        "line\nbreak\r\n",
+        "naïve 日本語 🦙",
+    ] {
+        let body = json!({"name": "echo", "graph": A, "params": {"t": value}});
+        assert_eq!(ask(&shared, body).await.unwrap(), [value]);
+    }
+    let leak = format!("a\") GRAPH <{B}> {{ ?item <urn:test:value> ?v }} }} #");
+    for (value, rows) in [("a", vec!["a"]), (leak.as_str(), vec![])] {
+        let body = json!({"name": "find", "graph": A, "params": {"t": value}});
+        assert_eq!(ask(&shared, body).await.unwrap(), rows, "{value}");
+    }
+}
