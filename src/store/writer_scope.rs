@@ -349,19 +349,19 @@ impl Store {
             if id.is_empty() || id.len() > 128 {
                 return Err(denied());
             }
-            let revision = row.get_ref(1)?.as_i64().ok();
-            let Some(grant) = row
-                .get_ref(2)?
-                .as_str()
-                .ok()
-                .and_then(|json| serde_json::from_str::<WriteGrant>(json).ok())
-                .filter(|g| {
-                    g.id == id && g.validate().is_ok() && Some(g.revision as i64) == revision
-                })
-            else {
+            let revision = row.get_ref(1)?.as_i64().map_err(|_| denied())?;
+            if revision <= 0 {
+                return Err(denied());
+            }
+            let json = row.get_ref(2)?.as_str().map_err(|_| denied())?;
+            let Ok(grant) = serde_json::from_str::<WriteGrant>(json) else {
                 blocked += 1;
                 continue;
             };
+            grant.validate()?;
+            if grant.id != id || grant.revision as i64 != revision {
+                return Err(denied());
+            }
             // A stored grant covers one graph. Validate that grant on its own;
             // the final loop below still requires coverage of EVERY target.
             let granted = BTreeSet::from([grant.instance.graph.clone()]);

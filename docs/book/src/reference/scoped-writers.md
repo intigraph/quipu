@@ -13,9 +13,14 @@ to a version that isolates unreadable stored grants. Until then, omit the new
 field. Rolling back to an older version without isolation can stop all scoped
 requests of the affected kind. Enrollment still rejects unknown fields.
 
-An unreadable or invalid stored grant blocks its entire ID. Other IDs still
-work. Quipu uses the writer row key or the ID hash in the read revision IRI.
-If it cannot establish that key, it refuses the whole authorization scan.
+When Quipu cannot parse a stored grant payload, it blocks every revision of
+that ID using the writer row key or the ID hash in the read revision IRI.
+Other IDs remain usable only if the rest of the scan succeeds. A nonempty
+read policy needs at least one readable revision to verify its owner.
+
+A missing or invalid key, a readable grant that fails validation or a broken
+record binding rejects the entire scan. So does an unknown predicate in the
+read policy graph, even on a valid revision subject.
 
 Read policy retains revisions. Even a valid newer revision cannot override
 an unreadable older one, and an unreadable withdrawal cannot revive an older

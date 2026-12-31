@@ -636,22 +636,34 @@ fn blocked_full_grant_cannot_lift_append_restrictions() {
                 .contains_key(&g)
         };
         assert!(!restricted());
-        let mut invalid = grant(&s, "alice", graph);
-        invalid.version = 0;
-        let mut mismatch = grant(&s, "alice", graph);
-        mismatch.id = "bob".into();
-        for payload in [
-            "{".into(),
-            serde_json::to_string(&invalid).unwrap(),
-            serde_json::to_string(&mismatch).unwrap(),
-        ] {
+        s.conn
+            .execute("UPDATE writer_grants SET payload='{' WHERE id='alice'", [])
+            .unwrap();
+        assert!(restricted());
+        assert!(s.writer_capability(Update, &targets).is_err());
+    });
+}
+
+#[test]
+fn readable_invalid_writer_record_refuses_even_an_unrelated_writer() {
+    let s = ready();
+    let alice = grant(&s, "alice", "urn:g:a");
+    let mut invalid = alice.clone();
+    invalid.version = 0;
+    let mut mismatch = alice.clone();
+    mismatch.id = "bob".into();
+    let mut stale = alice;
+    stale.revision += 1;
+    with_identity(Some(identity("bob")), || {
+        let targets = BTreeSet::from(["urn:g:b".into()]);
+        assert!(s.writer_capability(Update, &targets).is_ok());
+        for bad in [invalid, mismatch, stale] {
             s.conn
                 .execute(
                     "UPDATE writer_grants SET payload=?1 WHERE id='alice'",
-                    [payload],
+                    [serde_json::to_string(&bad).unwrap()],
                 )
                 .unwrap();
-            assert!(restricted());
             assert!(s.writer_capability(Update, &targets).is_err());
         }
     });

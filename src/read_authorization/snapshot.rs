@@ -59,39 +59,41 @@ impl OwnerReadPolicy {
                     {
                         typed.insert(fact.entity);
                     } else {
-                        blocked.insert(key.to_owned());
+                        return Err(denied());
                     }
                     continue;
                 }
                 RECORD => {}
                 _ => return Err(denied()),
             }
-            let unique = recorded.insert(fact.entity);
-            let grant = match fact.value {
-                crate::Value::Str(json) => serde_json::from_str::<ReadGrant>(&json).ok(),
-                _ => None,
+            if !recorded.insert(fact.entity) {
+                return Err(denied());
+            }
+            let crate::Value::Str(json) = fact.value else {
+                return Err(denied());
             };
-            let Some(grant) = grant
-                .filter(|g| g.validate(&self.owner).is_ok() && revision_iri(g) == iri)
-                .filter(|_| unique)
-            else {
+            let Ok(grant) = serde_json::from_str::<ReadGrant>(&json) else {
                 blocked.insert(key.to_owned());
                 continue;
             };
+            grant.validate(&self.owner)?;
+            if revision_iri(&grant) != iri {
+                return Err(denied());
+            }
             match latest.get(key) {
-                Some(old) if old.revision == grant.revision => {
-                    blocked.insert(key.to_owned());
-                }
+                Some(old) if old.revision == grant.revision => return Err(denied()),
                 Some(old) if old.revision > grant.revision => {}
                 _ => {
                     latest.insert(key.to_owned(), grant);
                 }
             }
         }
-        for entity in typed.symmetric_difference(&recorded) {
-            blocked.insert(revision_key(&self.store.resolve(*entity)?)?.to_owned());
-        }
         crate::metrics::refusals::BlockedGrants::Read.observe(blocked.len());
+        // A nonempty policy needs at least one validated issuer, even if
+        // another revision blocks that grant from authorizing requests.
+        if typed != recorded || (!recorded.is_empty() && latest.is_empty()) {
+            return Err(denied());
+        }
         let grants: BTreeMap<_, _> = latest
             .into_iter()
             .filter(|(key, _)| !blocked.contains(key))

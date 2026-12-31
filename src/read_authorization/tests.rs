@@ -847,10 +847,14 @@ fn invalid_read_payload_cannot_choose_which_id_to_block() {
     for json in [
         serde_json::to_string(&payload).unwrap(),
         serde_json::to_string(&invalid).unwrap(),
-        "{".into(),
     ] {
         let mut policy = policy();
         store_revision(&mut policy, &key, json);
+        assert!(policy.snapshot().is_err());
+    }
+    {
+        let mut policy = policy();
+        store_revision(&mut policy, &key, "{".into());
         let snapshot = policy.snapshot().unwrap();
         assert_eq!(snapshot.blocked.len(), 1);
         assert!(
@@ -862,6 +866,42 @@ fn invalid_read_payload_cannot_choose_which_id_to_block() {
             snapshot
                 .authorize(&identity(Q), ReadOperation::Query, None, 2)
                 .is_ok()
+        );
+    }
+}
+
+#[test]
+fn refused_owner_open_preserves_all_policy_facts() {
+    let impostor = "urn:principal:impostor";
+    for (readable, unreadable) in [(true, false), (true, true), (false, true)] {
+        let file = tempfile::NamedTempFile::new().unwrap();
+        let path = file.path().to_str().unwrap();
+        let mut policy = OwnerReadPolicy::open(path, OWNER).unwrap();
+        let mut key = grant(P, &[A], ReadOperation::Query);
+        if unreadable {
+            store_revision(&mut policy, &key, "{".into());
+            key.revision += 1;
+        }
+        if readable {
+            store_revision(&mut policy, &key, serde_json::to_string(&key).unwrap());
+        }
+        drop(policy);
+
+        let state = || {
+            let store = Store::open_read_only(path).unwrap();
+            let graph = store.committed_graph_id(CONTROL).unwrap().unwrap();
+            (
+                store.latest_tx_id().unwrap(),
+                store.current_facts_in_graph(graph).unwrap(),
+            )
+        };
+        let before = state();
+        assert!(OwnerReadPolicy::open(path, impostor).is_err());
+        assert!(OwnerReadPolicy::open_existing(path, impostor).is_err());
+        assert_eq!(state(), before);
+        assert_eq!(
+            OwnerReadPolicy::open_existing(path, OWNER).is_ok(),
+            readable
         );
     }
 }
