@@ -13,6 +13,8 @@ use sha2::{Digest, Sha256};
 use crate::{Error, Result, Store};
 
 mod central;
+mod snapshot;
+use snapshot::{grant_key, revision_iri};
 pub(crate) mod mutants;
 pub mod phases;
 pub mod profile;
@@ -30,14 +32,6 @@ mod tests;
 const CONTROL: &str = "urn:quipu:read-policy:control";
 const RECORD: &str = "urn:quipu:read-policy:record";
 const REVISION: &str = "urn:quipu:read-policy:ReadGrantRevision";
-
-fn revision_iri(grant: &ReadGrant) -> String {
-    format!(
-        "urn:quipu:read-policy:revision:{:x}:{}",
-        Sha256::digest(grant.id.as_bytes()),
-        grant.revision
-    )
-}
 
 fn denied() -> Error {
     Error::PolicyDenied("scoped read denied".into())
@@ -183,10 +177,11 @@ impl OwnerReadPolicy {
             return Err(denied());
         }
         let previous = self.snapshot()?;
-        if previous
-            .grants
-            .get(&grant.id)
-            .is_some_and(|g| grant.revision <= g.revision)
+        if previous.blocked.contains(&grant_key(&grant.id))
+            || previous
+                .grants
+                .get(&grant.id)
+                .is_some_and(|g| grant.revision <= g.revision)
         {
             return Err(denied());
         }
@@ -300,72 +295,13 @@ impl OwnerReadPolicy {
         )?;
         u64::try_from(tx).map_err(|_| denied())
     }
-
-    /// Fresh authoritative snapshot; no last-known-good policy fallback.
-    pub fn snapshot(&self) -> Result<ReadPolicy> {
-        let read = self
-            .store
-            .conn
-            .is_autocommit()
-            .then(|| self.store.conn.unchecked_transaction())
-            .transpose()?;
-        let generation = u64::try_from(self.store.latest_tx_id()?).map_err(|_| denied())?;
-        let graph = self.store.committed_graph_id(CONTROL)?.ok_or_else(denied)?;
-        let mut grants: BTreeMap<String, ReadGrant> = BTreeMap::new();
-        let mut typed = BTreeSet::new();
-        let mut recorded = BTreeSet::new();
-        for fact in self.store.current_facts_in_graph(graph)? {
-            if self.store.resolve(fact.attribute)? == crate::namespace::RDF_TYPE {
-                let crate::Value::Ref(class) = fact.value else {
-                    return Err(denied());
-                };
-                if self.store.resolve(class)? != REVISION {
-                    return Err(denied());
-                }
-                typed.insert(fact.entity);
-                continue;
-            }
-            if self.store.resolve(fact.attribute)? != RECORD {
-                return Err(denied());
-            }
-            let crate::Value::Str(json) = fact.value else {
-                return Err(denied());
-            };
-            let grant: ReadGrant = serde_json::from_str(&json).map_err(|_| denied())?;
-            grant.validate(&self.owner)?;
-            if self.store.resolve(fact.entity)? != revision_iri(&grant)
-                || !recorded.insert(fact.entity)
-            {
-                return Err(denied());
-            }
-            match grants.get(&grant.id) {
-                Some(old) if old.revision == grant.revision => return Err(denied()),
-                Some(old) if old.revision > grant.revision => {}
-                _ => {
-                    grants.insert(grant.id.clone(), grant);
-                }
-            }
-        }
-        if typed != recorded {
-            return Err(denied());
-        }
-        let bytes = serde_json::to_vec(&(generation, &grants)).map_err(|_| denied())?;
-        let digest = format!("{:x}", Sha256::digest(bytes));
-        if let Some(read) = read {
-            read.commit()?;
-        }
-        Ok(ReadPolicy {
-            generation,
-            digest,
-            grants,
-        })
-    }
 }
 
 /// Immutable qualified policy. Its fields cannot be supplied by a tenant.
 pub struct ReadPolicy {
     generation: u64,
     digest: String,
+    blocked: BTreeSet<String>,
     grants: BTreeMap<String, ReadGrant>,
 }
 

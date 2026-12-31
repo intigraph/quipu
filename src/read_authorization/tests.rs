@@ -773,3 +773,387 @@ fn denied_labels_shapes_and_write_history_change_no_public_output() {
     );
     assert_eq!(ma.metadata(2).unwrap(), mb.metadata(2).unwrap());
 }
+
+fn store_revision(policy: &mut OwnerReadPolicy, key: &ReadGrant, json: String) {
+    let store = &mut policy.store;
+    let graph = store.committed_graph_id(CONTROL).unwrap().unwrap();
+    let record = crate::store::Datum {
+        entity: store.intern(&revision_iri(key)).unwrap(),
+        attribute: store.intern(RECORD).unwrap(),
+        value: crate::Value::Str(json),
+        valid_from: crate::time::now_iso(),
+        valid_to: None,
+        op: crate::types::Op::Assert,
+    };
+    let typed = crate::store::Datum {
+        attribute: store.intern(crate::namespace::RDF_TYPE).unwrap(),
+        value: crate::Value::Ref(store.intern(REVISION).unwrap()),
+        ..record.clone()
+    };
+    store
+        .transact_to_graph(&[record, typed], &crate::time::now_iso(), None, None, graph)
+        .unwrap();
+}
+
+#[test]
+fn unreadable_read_revision_blocks_its_subject_across_all_revisions() {
+    use ReadOperation::{Export, Metadata, Query};
+    for bad_revision in [1, 2] {
+        let mut policy = OwnerReadPolicy::open(":memory:", OWNER).unwrap();
+        for operation in [Query, Metadata, Export] {
+            policy.apply(&grant(Q, &[B], operation), "fixture").unwrap();
+        }
+        let mut target = grant(P, &[A], Query);
+        if bad_revision == 2 {
+            policy.apply(&target, "fixture").unwrap();
+            let before = policy.snapshot().unwrap();
+            assert!(before.authorize(&identity(P), Query, None, 2).is_ok());
+            assert!(before.authorize(&identity(P), Export, None, 2).is_err());
+        }
+
+        target.revision = bad_revision;
+        let mut future = serde_json::to_value(&target).unwrap();
+        future["future"] = true.into();
+        future["revoked"] = true.into();
+        assert!(serde_json::from_value::<ReadGrant>(future.clone()).is_err());
+        store_revision(&mut policy, &target, future.to_string());
+        if bad_revision == 1 {
+            target.revision = 2;
+            store_revision(
+                &mut policy,
+                &target,
+                serde_json::to_string(&target).unwrap(),
+            );
+        }
+        let after = policy.snapshot().unwrap();
+        assert_eq!(after.blocked.len(), 1);
+        assert!(after.authorize(&identity(P), Query, None, 2).is_err());
+        for operation in [Query, Metadata, Export] {
+            assert!(after.authorize(&identity(Q), operation, None, 2).is_ok());
+        }
+        target.revision = 3;
+        assert!(policy.apply(&target, "fixture").is_err());
+    }
+}
+
+#[test]
+fn untrusted_read_issuer_or_binding_refuses_the_entire_policy() {
+    let mut key = grant(P, &[A], ReadOperation::Query);
+    key.revision = 2;
+    let mut other_id = grant(Q, &[B], ReadOperation::Query);
+    other_id.revision = 2;
+    let mut other_revision = key.clone();
+    other_revision.revision = 3;
+    let mut other_issuer = key.clone();
+    other_issuer.issuer = "urn:principal:impostor".into();
+    for payload in [other_id, other_revision, other_issuer] {
+        // A second defect must not downgrade the refusal to one blocked ID.
+        for max_offline_seconds in [300, 600] {
+            let mut payload = payload.clone();
+            payload.max_offline_seconds = max_offline_seconds;
+            let mut policy = policy();
+            store_revision(&mut policy, &key, serde_json::to_string(&payload).unwrap());
+            assert!(policy.snapshot().is_err());
+        }
+    }
+}
+
+#[test]
+fn unusable_read_record_blocks_only_its_own_id() {
+    use ReadOperation::{Export, Metadata, Query};
+    let mut key = grant(P, &[A], Query);
+    key.revision = 2;
+    let mut offline = key.clone();
+    offline.max_offline_seconds = 600;
+    let mut version = key.clone();
+    version.version = 0;
+    let mut empty = key.clone();
+    empty.graphs.clear();
+    for json in [
+        "{".to_owned(),
+        serde_json::to_string(&offline).unwrap(),
+        serde_json::to_string(&version).unwrap(),
+        serde_json::to_string(&empty).unwrap(),
+    ] {
+        let mut policy = policy();
+        let before = policy.snapshot().unwrap();
+        assert!(before.authorize(&identity(P), Query, None, 2).is_ok());
+        store_revision(&mut policy, &key, json);
+        let mut newer = key.clone();
+        for revision in [None, Some(3)] {
+            // First the older valid revision 1, then also a newer valid one.
+            if let Some(revision) = revision {
+                newer.revision = revision;
+                store_revision(&mut policy, &newer, serde_json::to_string(&newer).unwrap());
+            }
+            let after = policy.snapshot().unwrap();
+            assert_eq!(after.blocked, [grant_key(&key.id)].into());
+            assert!(after.authorize(&identity(P), Query, None, 2).is_err());
+            for operation in [Metadata, Export] {
+                assert!(after.authorize(&identity(P), operation, None, 2).is_ok());
+            }
+            for operation in [Query, Metadata, Export] {
+                assert!(after.authorize(&identity(Q), operation, None, 2).is_ok());
+            }
+        }
+        newer.revision = 4;
+        assert!(policy.apply(&newer, "fixture").is_err());
+    }
+}
+
+#[test]
+fn invalid_record_still_proves_the_policy_owner() {
+    let file = tempfile::NamedTempFile::new().unwrap();
+    let path = file.path().to_str().unwrap();
+    let mut invalid = grant(P, &[A], ReadOperation::Query);
+    invalid.max_offline_seconds = 600;
+    let mut policy = OwnerReadPolicy::open(path, OWNER).unwrap();
+    store_revision(
+        &mut policy,
+        &invalid,
+        serde_json::to_string(&invalid).unwrap(),
+    );
+    drop(policy);
+    assert!(OwnerReadPolicy::open(path, "urn:principal:impostor").is_err());
+    let mut policy = OwnerReadPolicy::open(path, OWNER).unwrap();
+    policy
+        .apply(&grant(Q, &[B], ReadOperation::Query), "fixture")
+        .unwrap();
+    let snapshot = policy.snapshot().unwrap();
+    for (who, allowed) in [(P, false), (Q, true)] {
+        let read = snapshot.authorize(&identity(who), ReadOperation::Query, None, 2);
+        assert_eq!(read.is_ok(), allowed);
+    }
+}
+
+#[test]
+fn refused_owner_open_preserves_all_policy_facts() {
+    let impostor = "urn:principal:impostor";
+    for (readable, unreadable) in [(true, false), (true, true), (false, true)] {
+        let file = tempfile::NamedTempFile::new().unwrap();
+        let path = file.path().to_str().unwrap();
+        let mut policy = OwnerReadPolicy::open(path, OWNER).unwrap();
+        let mut key = grant(P, &[A], ReadOperation::Query);
+        if unreadable {
+            store_revision(&mut policy, &key, "{".into());
+            key.revision += 1;
+        }
+        if readable {
+            store_revision(&mut policy, &key, serde_json::to_string(&key).unwrap());
+        }
+        drop(policy);
+
+        let state = || {
+            let store = Store::open_read_only(path).unwrap();
+            let graph = store.committed_graph_id(CONTROL).unwrap().unwrap();
+            (
+                store.latest_tx_id().unwrap(),
+                store.current_facts_in_graph(graph).unwrap(),
+            )
+        };
+        let before = state();
+        assert!(OwnerReadPolicy::open(path, impostor).is_err());
+        assert!(OwnerReadPolicy::open_existing(path, impostor).is_err());
+        assert_eq!(state(), before);
+        assert_eq!(
+            OwnerReadPolicy::open_existing(path, OWNER).is_ok(),
+            readable
+        );
+    }
+}
+
+#[test]
+fn each_blocked_read_id_is_logged_once_by_hash_without_contents() {
+    use crate::metrics::refusals::BLOCKED_LOG;
+    let mut policy = policy();
+    let mut keys = Vec::new();
+    for name in ["first", "second"] {
+        let mut bad = grant(&format!("urn:logged:{name}"), &[A], ReadOperation::Query);
+        bad.max_offline_seconds = 600;
+        store_revision(&mut policy, &bad, serde_json::to_string(&bad).unwrap());
+        for _ in 0..3 {
+            policy.snapshot().unwrap();
+        }
+        keys.push(grant_key(&bad.id));
+        let expected: Vec<_> = keys
+            .iter()
+            .map(|key| format!("blocked stored read grant ID {key:?}"))
+            .collect();
+        BLOCKED_LOG.with(|log| assert_eq!(*log.borrow(), expected));
+    }
+}
+
+/// Replace the stored record of `key` with a raw `SQLite` expression.
+fn store_raw(policy: &OwnerReadPolicy, key: &ReadGrant, sql: &str) -> rusqlite::Result<usize> {
+    let store = &policy.store;
+    let entity = store.intern(&revision_iri(key)).unwrap();
+    let record = store.intern(RECORD).unwrap();
+    store.conn.execute(
+        &format!("UPDATE facts SET v={sql} WHERE e=?1 AND a=?2"),
+        [entity, record],
+    )
+}
+
+fn hex_literal(bytes: &[u8]) -> String {
+    use std::fmt::Write as _;
+    let mut sql = String::from("x'");
+    for byte in bytes {
+        let _ = write!(sql, "{byte:02x}");
+    }
+    sql + "'"
+}
+
+/// One row per kind of unusable content: name and the raw stored expression.
+fn unusable_read_records(good: &ReadGrant) -> Vec<(&'static str, String)> {
+    use crate::Value;
+    let json = serde_json::to_value(good).unwrap();
+    let text = json.to_string();
+    let encoded = |value: Value| hex_literal(&value.to_bytes());
+    let string = |text: &str| encoded(Value::Str(text.into()));
+    let with = |field: &str, value: serde_json::Value| {
+        let mut json = json.clone();
+        json[field] = value;
+        string(&json.to_string())
+    };
+    let positional = serde_json::json!([
+        good.version,
+        good.id,
+        good.principal,
+        good.graphs,
+        good.store_wide_shapes,
+        good.operations,
+        good.valid_from,
+        good.valid_until,
+        good.max_offline_seconds,
+        good.issuer,
+        good.revision,
+        good.revoked
+    ]);
+    let typed = |datatype: &str| {
+        encoded(Value::Typed {
+            lexical: text.clone(),
+            datatype: datatype.into(),
+        })
+    };
+    vec![
+        // Raw column values that are not an encoded RDF term.
+        ("blob", "x'ff00'".into()),
+        ("empty blob", "x''".into()),
+        ("text", format!("'{text}'")),
+        ("invalid UTF-8 text", "CAST(x'ff00' AS TEXT)".into()),
+        ("empty raw text", "''".into()),
+        ("integer", "7".into()),
+        ("real", "1.5".into()),
+        // Encoded RDF terms other than a plain string.
+        ("invalid UTF-8 string", "x'01ff00'".into()),
+        ("bytes", encoded(Value::Bytes(text.clone().into_bytes()))),
+        ("integer term", encoded(Value::Int(7))),
+        ("real term", encoded(Value::Float(1.5))),
+        ("boolean term", encoded(Value::Bool(true))),
+        ("reference", encoded(Value::Ref(1))),
+        ("truncated typed term", "x'07ff'".into()),
+        (
+            "rdf:JSON",
+            typed("http://www.w3.org/1999/02/22-rdf-syntax-ns#JSON"),
+        ),
+        ("other datatype", typed("urn:test:datatype")),
+        (
+            "language-tagged",
+            encoded(Value::Lang {
+                lexical: text.clone(),
+                lang: "en".into(),
+            }),
+        ),
+        // Plain strings without a usable grant.
+        ("empty string", string("")),
+        ("JSON list", string("[]")),
+        ("JSON positional list", string(&positional.to_string())),
+        ("JSON number", string("7")),
+        ("JSON null", string("null")),
+        ("cut-off JSON", string(&text[..text.len() / 2])),
+        ("deeply nested JSON", string(&"[".repeat(100_000))),
+        ("unknown field", with("future", true.into())),
+        ("failed validation", with("max_offline_seconds", 600.into())),
+        ("very long text", string(&"x".repeat(4 << 20))),
+        (
+            "very long principal",
+            with("principal", format!("urn:{}", "x".repeat(4 << 20)).into()),
+        ),
+    ]
+}
+
+#[test]
+fn every_unusable_read_content_blocks_exactly_its_own_id() {
+    use crate::metrics::refusals::BLOCKED_LOG;
+    let query = ReadOperation::Query;
+    let mut good = grant(P, &[A], query);
+    good.revision = 2;
+    let mut failures = Vec::new();
+    for (index, (name, _)) in unusable_read_records(&good).iter().enumerate() {
+        let mut key = good.clone();
+        key.id = format!("urn:table:read:{index}");
+        let sql = &unusable_read_records(&key)[index].1;
+        let mut policy = OwnerReadPolicy::open(":memory:", OWNER).unwrap();
+        policy.apply(&grant(Q, &[B], query), "fixture").unwrap();
+        let mut older = key.clone();
+        older.revision = 1;
+        policy.apply(&older, "fixture").unwrap();
+        let allowed = |policy: &OwnerReadPolicy, who| {
+            policy
+                .snapshot()
+                .is_ok_and(|s| s.authorize(&identity(who), query, None, 2).is_ok())
+        };
+        // Valid control: the same revision authorizes until its content breaks.
+        policy.apply(&key, "fixture").unwrap();
+        assert!(allowed(&policy, P) && allowed(&policy, Q), "{name}");
+        BLOCKED_LOG.with(|log| log.borrow_mut().clear());
+
+        assert_eq!(store_raw(&policy, &key, sql).unwrap(), 1, "{name}");
+        // Newest revision unusable over a valid older one.
+        let mut result = vec![!allowed(&policy, P), allowed(&policy, Q)];
+        // Older revision unusable under a valid newer one.
+        let mut newer = key.clone();
+        newer.revision = 3;
+        store_revision(&mut policy, &newer, serde_json::to_string(&newer).unwrap());
+        result.extend([!allowed(&policy, P), allowed(&policy, Q)]);
+        newer.revision = 4;
+        result.push(policy.apply(&newer, "fixture").is_err());
+        let expected = format!("blocked stored read grant ID {:?}", grant_key(&key.id));
+        result.push(BLOCKED_LOG.with(|log| *log.borrow() == [expected]));
+        if result.contains(&false) {
+            failures.push((*name, result));
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+
+    // The column is NOT NULL, so a NULL record cannot be stored.
+    let policy = policy();
+    let error = store_raw(&policy, &grant(P, &[A, C], query), "NULL").unwrap_err();
+    assert!(error.to_string().contains("NOT NULL"), "{error}");
+}
+
+#[test]
+fn unusable_read_content_never_hides_an_untrusted_key() {
+    let key = grant(P, &[A, C], ReadOperation::Query);
+    let subject = revision_iri(&key);
+    for sql in ["x'ff00'", "x'017b'"] {
+        for change in [
+            // No ID or revision outside the content.
+            format!("UPDATE terms SET iri='urn:other' WHERE iri='{subject}'"),
+            format!("UPDATE terms SET iri='{subject}x' WHERE iri='{subject}'"),
+            // A record without its type, and one under another predicate.
+            format!(
+                "DELETE FROM facts WHERE e=(SELECT id FROM terms WHERE iri='{subject}')
+                 AND a!=(SELECT id FROM terms WHERE iri='{RECORD}')"
+            ),
+            format!("UPDATE terms SET iri='urn:other' WHERE iri='{RECORD}'"),
+        ] {
+            let policy = policy();
+            assert_eq!(store_raw(&policy, &key, sql).unwrap(), 1);
+            assert_eq!(policy.snapshot().unwrap().blocked.len(), 1);
+            assert_eq!(policy.store.conn.execute(&change, []).unwrap(), 1);
+            policy.store.term_cache.borrow_mut().clear_persistent();
+            assert!(policy.snapshot().is_err(), "{change}");
+        }
+    }
+}

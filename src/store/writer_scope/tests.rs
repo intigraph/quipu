@@ -29,6 +29,15 @@ fn grant(store: &Store, name: &str, graph: &str) -> WriteGrant {
     }
 }
 
+fn store_payload(s: &Store, id: &str, payload: &str) {
+    s.conn
+        .execute(
+            "UPDATE writer_grants SET payload=?2 WHERE id=?1",
+            [id, payload],
+        )
+        .unwrap();
+}
+
 fn ready() -> Store {
     let s = Store::open_in_memory_test_ns().unwrap();
     for (name, graph) in [("alice", "urn:g:a"), ("bob", "urn:g:b")] {
@@ -568,4 +577,361 @@ fn scoped_cas_requires_policy_and_rolls_back_staged_metadata_on_failure() {
             4
         );
     });
+}
+
+#[test]
+fn unreadable_writer_replacement_leaves_three_other_grants_usable() {
+    let s = ready();
+    for name in ["carol", "dave"] {
+        s.writer_grant_apply(&grant(&s, name, "urn:g:a")).unwrap();
+    }
+    let permits = |name, graph: &str| {
+        with_identity(Some(identity(name)), || {
+            s.writer_capability(Update, &BTreeSet::from([graph.into()]))
+                .is_ok()
+        })
+    };
+    assert!(permits("alice", "urn:g:a"));
+    assert!(!permits("alice", "urn:g:b"));
+    let mut replacement = grant(&s, "alice", "urn:g:a");
+    replacement.revision = 2;
+    replacement.revoked = true;
+    let mut json = serde_json::to_value(&replacement).unwrap();
+    json["future"] = true.into();
+    assert!(serde_json::from_value::<WriteGrant>(json.clone()).is_err());
+    s.conn
+        .execute(
+            "UPDATE writer_grants SET revision=2,payload=?1 WHERE id='alice'",
+            [json.to_string()],
+        )
+        .unwrap();
+    assert!(!permits("alice", "urn:g:a"));
+    assert!(permits("bob", "urn:g:b"));
+    assert!(permits("carol", "urn:g:a"));
+    assert!(permits("dave", "urn:g:a"));
+
+    // Only the replacement row survives in a writer registry.
+    replacement.revision = 3;
+    replacement.revoked = false;
+    s.writer_grant_apply(&replacement).unwrap();
+    assert!(permits("alice", "urn:g:a"));
+    s.conn
+        .execute("UPDATE writer_grants SET id='' WHERE id='alice'", [])
+        .unwrap();
+    assert!(!permits("bob", "urn:g:b"));
+    assert!(!permits("carol", "urn:g:a"));
+    assert!(!permits("dave", "urn:g:a"));
+}
+
+#[test]
+fn blocked_full_grant_cannot_lift_append_restrictions() {
+    let s = ready();
+    let graph = "urn:g:a";
+    let g = s.committed_graph_id(graph).unwrap().unwrap();
+    let mut narrow = grant(&s, "alice", graph);
+    narrow.id = "narrow".into();
+    narrow.operations = BTreeSet::from([CommentAppend]);
+    narrow.append_scope = Some(crate::writer_scope::AppendScope {
+        subject_prefix: "urn:item:".into(),
+        predicates: BTreeSet::from(["urn:comment".into()]),
+    });
+    s.writer_grant_apply(&narrow).unwrap();
+    with_identity(Some(identity("alice")), || {
+        let targets = BTreeSet::from([graph.into()]);
+        let restricted = || {
+            s.writer_capability(CommentAppend, &targets)
+                .unwrap()
+                .append_scopes
+                .contains_key(&g)
+        };
+        assert!(!restricted());
+        s.conn
+            .execute("UPDATE writer_grants SET payload='{' WHERE id='alice'", [])
+            .unwrap();
+        assert!(restricted());
+        assert!(s.writer_capability(Update, &targets).is_err());
+    });
+}
+
+#[test]
+fn broken_writer_binding_refuses_even_an_unrelated_writer() {
+    let s = ready();
+    let alice = grant(&s, "alice", "urn:g:a");
+    let mut mismatch = alice.clone();
+    mismatch.id = "bob".into();
+    let mut stale = alice.clone();
+    stale.revision += 1;
+    with_identity(Some(identity("bob")), || {
+        let targets = BTreeSet::from(["urn:g:b".into()]);
+        assert!(s.writer_capability(Update, &targets).is_ok());
+        for bad in [mismatch, stale] {
+            // A second defect must not downgrade the refusal to one blocked ID.
+            for credential_id in ["alice".to_owned(), "x".repeat(200)] {
+                let mut bad = bad.clone();
+                bad.credential_id = credential_id;
+                store_payload(&s, "alice", &serde_json::to_string(&bad).unwrap());
+                assert!(s.writer_capability(Update, &targets).is_err());
+            }
+        }
+        store_payload(&s, "alice", &serde_json::to_string(&alice).unwrap());
+        assert!(s.writer_capability(Update, &targets).is_ok());
+    });
+}
+
+#[test]
+fn invalid_writer_record_blocks_only_its_own_id() {
+    let s = ready();
+    let alice = grant(&s, "alice", "urn:g:a");
+    let permits = |identity, graph: &str| {
+        with_identity(Some(identity), || {
+            s.writer_capability(Update, &BTreeSet::from([graph.into()]))
+                .is_ok()
+        })
+    };
+    let mut credential = alice.clone();
+    credential.credential_id = "x".repeat(200);
+    let mut version = alice.clone();
+    version.version = 0;
+    // A mint operation without its scope fails before the common checks.
+    let mut mint = alice.clone();
+    mint.operations.insert(EntityRefMint);
+    for bad in [credential, version, mint] {
+        let mut holder = identity("alice");
+        holder.credential_id = Some(bad.credential_id.clone());
+        store_payload(&s, "alice", &serde_json::to_string(&bad).unwrap());
+        assert!(!permits(identity("alice"), "urn:g:a"));
+        assert!(!permits(holder, "urn:g:a"));
+        assert!(permits(identity("bob"), "urn:g:b"));
+    }
+    store_payload(&s, "alice", &serde_json::to_string(&alice).unwrap());
+    assert!(permits(identity("alice"), "urn:g:a"));
+}
+
+#[test]
+fn each_blocked_writer_id_is_logged_once_without_contents() {
+    use crate::metrics::refusals::BLOCKED_LOG;
+    let s = ready();
+    let targets = BTreeSet::from(["urn:g:b".into()]);
+    let mut expected = Vec::new();
+    for (id, readable) in [("logged-first", true), ("logged-second", false)] {
+        let mut bad = grant(&s, "alice", "urn:g:a");
+        bad.id = id.into();
+        s.writer_grant_apply(&bad).unwrap();
+        bad.credential_id = "secret".repeat(40);
+        let mut json = serde_json::to_value(&bad).unwrap();
+        if !readable {
+            json["future"] = "secret".into();
+        }
+        store_payload(&s, id, &json.to_string());
+        with_identity(Some(identity("bob")), || {
+            for _ in 0..3 {
+                s.writer_capability(Update, &targets).unwrap();
+            }
+        });
+        expected.push(format!("blocked stored write grant ID {id:?}"));
+        BLOCKED_LOG.with(|log| assert_eq!(*log.borrow(), expected));
+    }
+}
+
+/// Replace the stored payload of `id` with a raw `SQLite` expression.
+fn store_raw(s: &Store, id: &str, sql: &str) -> rusqlite::Result<usize> {
+    s.conn.execute(
+        &format!("UPDATE writer_grants SET payload={sql} WHERE id=?1"),
+        [id],
+    )
+}
+
+/// One row per kind of unusable content: name and the raw stored expression.
+fn unusable_writer_payloads(good: &WriteGrant) -> Vec<(&'static str, String)> {
+    let json = serde_json::to_value(good).unwrap();
+    let text = json.to_string();
+    let string = |text: &str| format!("'{text}'");
+    let with = |field: &str, value: serde_json::Value| {
+        let mut json = json.clone();
+        json[field] = value;
+        string(&json.to_string())
+    };
+    let positional = serde_json::json!([
+        good.version,
+        good.id,
+        good.principal,
+        good.credential_id,
+        good.instance,
+        good.operations,
+        good.valid_from,
+        good.valid_until,
+        good.revision,
+        good.revoked,
+        good.mint_scope,
+        good.append_scope,
+        good.cas_scope
+    ]);
+    vec![
+        ("blob", "x'ff00'".into()),
+        ("empty blob", "x''".into()),
+        ("blob holding a grant", format!("CAST('{text}' AS BLOB)")),
+        ("invalid UTF-8 text", "CAST(x'ff00' AS TEXT)".into()),
+        // The TEXT column converts numbers, so both arrive as JSON numbers.
+        ("integer", "7".into()),
+        ("real", "1.5".into()),
+        ("empty text", string("")),
+        ("JSON list", string("[]")),
+        ("JSON positional list", string(&positional.to_string())),
+        ("JSON null", string("null")),
+        ("JSON string", string("\"text\"")),
+        ("cut-off JSON", string(&text[..text.len() / 2])),
+        ("deeply nested JSON", string(&"[".repeat(100_000))),
+        ("unknown field", with("future", true.into())),
+        ("failed validation", with("version", 0.into())),
+        ("very long text", string(&"x".repeat(4 << 20))),
+        (
+            "very long principal",
+            with("principal", format!("urn:{}", "x".repeat(4 << 20)).into()),
+        ),
+    ]
+}
+
+#[test]
+fn every_unusable_writer_content_blocks_exactly_its_own_id() {
+    use crate::metrics::refusals::BLOCKED_LOG;
+    let s = ready();
+    let allowed = |who, graph: &str| {
+        with_identity(Some(identity(who)), || {
+            s.writer_capability(Update, &BTreeSet::from([graph.into()]))
+                .is_ok()
+        })
+    };
+    let mut good = grant(&s, "carol", "urn:g:a");
+    let mut failures = Vec::new();
+    for (index, (name, _)) in unusable_writer_payloads(&good).iter().enumerate() {
+        good.id = format!("table-{index}");
+        good.revision = 1;
+        good.revoked = false;
+        s.writer_grant_apply(&good).unwrap();
+        // Valid control: the row authorizes until its content breaks.
+        assert!(allowed("carol", "urn:g:a"), "{name}");
+        BLOCKED_LOG.with(|log| log.borrow_mut().clear());
+
+        let sql = &unusable_writer_payloads(&good)[index].1;
+        assert_eq!(store_raw(&s, &good.id, sql).unwrap(), 1, "{name}");
+        let mut result = Vec::new();
+        for _ in 0..2 {
+            result.extend([!allowed("carol", "urn:g:a"), allowed("bob", "urn:g:b")]);
+        }
+        let expected = format!("blocked stored write grant ID {:?}", good.id);
+        result.push(BLOCKED_LOG.with(|log| *log.borrow() == [expected]));
+        // The owner can still replace the only row of this ID, and withdraw it.
+        result.push(s.writer_grant_apply(&good).is_err());
+        good.revision = 2;
+        result.push(s.writer_grant_apply(&good).is_ok());
+        result.push(allowed("carol", "urn:g:a"));
+        good.revision = 3;
+        good.revoked = true;
+        result.push(s.writer_grant_apply(&good).is_ok());
+        if result.contains(&false) {
+            failures.push((*name, result));
+            s.conn
+                .execute("DELETE FROM writer_grants WHERE id=?1", [&good.id])
+                .unwrap();
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+
+    // The column is NOT NULL, so a NULL payload cannot be stored.
+    let error = store_raw(&s, "alice", "NULL").unwrap_err();
+    assert!(error.to_string().contains("NOT NULL"), "{error}");
+}
+
+#[test]
+fn unusable_writer_content_never_hides_an_untrusted_key() {
+    for change in [
+        "id=NULL",
+        "id=''",
+        "id=x'ff00'",
+        "id=CAST(x'ff00' AS TEXT)",
+        "id=printf('%0129d',1)",
+        "revision=0",
+        "revision='x'",
+        "revision=1.5",
+        "revision=x'ff00'",
+    ] {
+        let s = ready();
+        let targets = BTreeSet::from(["urn:g:b".into()]);
+        with_identity(Some(identity("bob")), || {
+            assert_eq!(store_raw(&s, "alice", "x'ff00'").unwrap(), 1);
+            assert!(s.writer_capability(Update, &targets).is_ok());
+            let sql = format!("UPDATE writer_grants SET {change} WHERE id='alice'");
+            assert_eq!(s.conn.execute(&sql, []).unwrap(), 1);
+            assert!(s.writer_capability(Update, &targets).is_err(), "{change}");
+        });
+    }
+}
+
+#[test]
+fn blocked_overlapping_cas_grant_acts_like_a_revoked_one() {
+    use crate::writer_scope::cas::{CasScope, Request};
+    use crate::{Op, Value, store::Datum};
+    // Two scopes cover the request but name different metadata predicates.
+    // Each withdrawal removes one of them: by revocation or by blocking.
+    let run = |withdraw: &dyn Fn(&Store, &[WriteGrant; 2])| {
+        let mut s = ready();
+        let graph = s.committed_graph_id("urn:g:a").unwrap().unwrap();
+        let now = crate::time::now_iso();
+        let datum = Datum {
+            entity: s.intern("urn:record:a").unwrap(),
+            attribute: s.intern("urn:rev").unwrap(),
+            value: Value::Int(3),
+            valid_from: now.clone(),
+            valid_to: None,
+            op: Op::Assert,
+        };
+        s.transact_to_graph(&[datum], &now, None, None, graph)
+            .unwrap();
+        let grants = ["urn:modified", "urn:changed"].map(|modified| {
+            let mut cas = grant(&s, "alice", "urn:g:a");
+            cas.id = format!("cas-{modified}");
+            cas.operations = BTreeSet::from([Cas]);
+            cas.cas_scope = Some(CasScope {
+                subject_prefix: "urn:record:".into(),
+                predicates: BTreeSet::from(["urn:detail".into()]),
+                revision_predicate: "urn:rev".into(),
+                modified_predicate: modified.into(),
+            });
+            s.writer_grant_apply(&cas).unwrap();
+            cas
+        });
+        withdraw(&s, &grants);
+        let request: Request = serde_json::from_value(serde_json::json!({
+            "graph":"urn:g:a","subject":"urn:record:a","expected_revision":3,
+            "absent_subject":"urn:record:a/1",
+            "additions":[{"subject":"urn:record:a/1","predicate":"urn:detail",
+                          "value":{"integer":123}}]
+        }))
+        .unwrap();
+        let written = with_identity(Some(identity("alice")), || {
+            s.compare_and_append(&request, None).is_ok()
+        });
+        let modified = s.intern("urn:modified").unwrap();
+        let facts = s.current_facts_in_graph(graph).unwrap();
+        (written, facts.iter().any(|f| f.attribute == modified))
+    };
+    let revoke = |s: &Store, grant: &WriteGrant| {
+        let mut grant = grant.clone();
+        grant.revision = 2;
+        grant.revoked = true;
+        s.writer_grant_apply(&grant).unwrap();
+    };
+    let block = |s: &Store, grant: &WriteGrant| {
+        assert_eq!(store_raw(s, &grant.id, "x'ff00'").unwrap(), 1);
+    };
+    // Conflicting scopes refuse; the remaining one allows only its own write.
+    assert_eq!(run(&|_, _| ()), (false, false));
+    assert_eq!(run(&|s, [_, other]| revoke(s, other)), (true, true));
+    assert_eq!(run(&|s, [_, other]| block(s, other)), (true, true));
+    assert_eq!(run(&|s, [first, _]| block(s, first)), (true, false));
+    // Without a remaining grant there is no right at all.
+    assert_eq!(
+        run(&|s, grants| grants.iter().for_each(|g| block(s, g))),
+        (false, false)
+    );
 }
