@@ -47,6 +47,7 @@ impl OwnerReadPolicy {
         // Delay filtering until every revision has had a chance to veto it.
         let mut latest: BTreeMap<String, ReadGrant> = BTreeMap::new();
         let mut blocked = BTreeSet::new();
+        let mut owner_proven = false;
         let mut typed = BTreeSet::new();
         let mut recorded = BTreeSet::new();
         for fact in self.store.current_facts_in_graph(graph)? {
@@ -76,9 +77,15 @@ impl OwnerReadPolicy {
                 blocked.insert(key.to_owned());
                 continue;
             };
-            grant.validate(&self.owner)?;
-            if revision_iri(&grant) != iri {
+            // A foreign issuer or a broken binding leaves no ID to trust, so
+            // both refuse the scan before any other defect is considered.
+            if grant.issuer != self.owner || revision_iri(&grant) != iri {
                 return Err(denied());
+            }
+            owner_proven = true;
+            if grant.validate(&self.owner).is_err() {
+                blocked.insert(key.to_owned());
+                continue;
             }
             match latest.get(key) {
                 Some(old) if old.revision == grant.revision => return Err(denied()),
@@ -88,10 +95,10 @@ impl OwnerReadPolicy {
                 }
             }
         }
-        crate::metrics::refusals::BlockedGrants::Read.observe(blocked.len());
-        // A nonempty policy needs at least one validated issuer, even if
-        // another revision blocks that grant from authorizing requests.
-        if typed != recorded || (!recorded.is_empty() && latest.is_empty()) {
+        crate::metrics::refusals::BlockedGrants::Read.observe(&blocked);
+        // A nonempty policy needs at least one bound record from this issuer,
+        // even if that record's ID is blocked from authorizing requests.
+        if typed != recorded || (!recorded.is_empty() && !owner_proven) {
             return Err(denied());
         }
         let grants: BTreeMap<_, _> = latest

@@ -837,36 +837,92 @@ fn unreadable_read_revision_blocks_its_subject_across_all_revisions() {
 }
 
 #[test]
-fn invalid_read_payload_cannot_choose_which_id_to_block() {
+fn untrusted_read_issuer_or_binding_refuses_the_entire_policy() {
     let mut key = grant(P, &[A], ReadOperation::Query);
     key.revision = 2;
-    let mut payload = grant(Q, &[B], ReadOperation::Query);
-    payload.revision = 2;
-    let mut invalid = key.clone();
-    invalid.version = 0;
+    let mut other_id = grant(Q, &[B], ReadOperation::Query);
+    other_id.revision = 2;
+    let mut other_revision = key.clone();
+    other_revision.revision = 3;
+    let mut other_issuer = key.clone();
+    other_issuer.issuer = "urn:principal:impostor".into();
+    for payload in [other_id, other_revision, other_issuer] {
+        // A second defect must not downgrade the refusal to one blocked ID.
+        for max_offline_seconds in [300, 600] {
+            let mut payload = payload.clone();
+            payload.max_offline_seconds = max_offline_seconds;
+            let mut policy = policy();
+            store_revision(&mut policy, &key, serde_json::to_string(&payload).unwrap());
+            assert!(policy.snapshot().is_err());
+        }
+    }
+}
+
+#[test]
+fn unusable_read_record_blocks_only_its_own_id() {
+    use ReadOperation::{Export, Metadata, Query};
+    let mut key = grant(P, &[A], Query);
+    key.revision = 2;
+    let mut offline = key.clone();
+    offline.max_offline_seconds = 600;
+    let mut version = key.clone();
+    version.version = 0;
+    let mut empty = key.clone();
+    empty.graphs.clear();
     for json in [
-        serde_json::to_string(&payload).unwrap(),
-        serde_json::to_string(&invalid).unwrap(),
+        "{".to_owned(),
+        serde_json::to_string(&offline).unwrap(),
+        serde_json::to_string(&version).unwrap(),
+        serde_json::to_string(&empty).unwrap(),
     ] {
         let mut policy = policy();
+        let before = policy.snapshot().unwrap();
+        assert!(before.authorize(&identity(P), Query, None, 2).is_ok());
         store_revision(&mut policy, &key, json);
-        assert!(policy.snapshot().is_err());
+        let mut newer = key.clone();
+        for revision in [None, Some(3)] {
+            // First the older valid revision 1, then also a newer valid one.
+            if let Some(revision) = revision {
+                newer.revision = revision;
+                store_revision(&mut policy, &newer, serde_json::to_string(&newer).unwrap());
+            }
+            let after = policy.snapshot().unwrap();
+            assert_eq!(after.blocked, [grant_key(&key.id)].into());
+            assert!(after.authorize(&identity(P), Query, None, 2).is_err());
+            for operation in [Metadata, Export] {
+                assert!(after.authorize(&identity(P), operation, None, 2).is_ok());
+            }
+            for operation in [Query, Metadata, Export] {
+                assert!(after.authorize(&identity(Q), operation, None, 2).is_ok());
+            }
+        }
+        newer.revision = 4;
+        assert!(policy.apply(&newer, "fixture").is_err());
     }
-    {
-        let mut policy = policy();
-        store_revision(&mut policy, &key, "{".into());
-        let snapshot = policy.snapshot().unwrap();
-        assert_eq!(snapshot.blocked.len(), 1);
-        assert!(
-            snapshot
-                .authorize(&identity(P), ReadOperation::Query, None, 2)
-                .is_err()
-        );
-        assert!(
-            snapshot
-                .authorize(&identity(Q), ReadOperation::Query, None, 2)
-                .is_ok()
-        );
+}
+
+#[test]
+fn invalid_record_still_proves_the_policy_owner() {
+    let file = tempfile::NamedTempFile::new().unwrap();
+    let path = file.path().to_str().unwrap();
+    let mut invalid = grant(P, &[A], ReadOperation::Query);
+    invalid.max_offline_seconds = 600;
+    let mut policy = OwnerReadPolicy::open(path, OWNER).unwrap();
+    store_revision(
+        &mut policy,
+        &invalid,
+        serde_json::to_string(&invalid).unwrap(),
+    );
+    drop(policy);
+    assert!(OwnerReadPolicy::open(path, "urn:principal:impostor").is_err());
+    let mut policy = OwnerReadPolicy::open(path, OWNER).unwrap();
+    policy
+        .apply(&grant(Q, &[B], ReadOperation::Query), "fixture")
+        .unwrap();
+    let snapshot = policy.snapshot().unwrap();
+    for (who, allowed) in [(P, false), (Q, true)] {
+        let read = snapshot.authorize(&identity(who), ReadOperation::Query, None, 2);
+        assert_eq!(read.is_ok(), allowed);
     }
 }
 
@@ -903,5 +959,26 @@ fn refused_owner_open_preserves_all_policy_facts() {
             OwnerReadPolicy::open_existing(path, OWNER).is_ok(),
             readable
         );
+    }
+}
+
+#[test]
+fn each_blocked_read_id_is_logged_once_by_hash_without_contents() {
+    use crate::metrics::refusals::BLOCKED_LOG;
+    let mut policy = policy();
+    let mut keys = Vec::new();
+    for name in ["first", "second"] {
+        let mut bad = grant(&format!("urn:logged:{name}"), &[A], ReadOperation::Query);
+        bad.max_offline_seconds = 600;
+        store_revision(&mut policy, &bad, serde_json::to_string(&bad).unwrap());
+        for _ in 0..3 {
+            policy.snapshot().unwrap();
+        }
+        keys.push(grant_key(&bad.id));
+        let expected: Vec<_> = keys
+            .iter()
+            .map(|key| format!("blocked stored read grant ID {key:?}"))
+            .collect();
+        BLOCKED_LOG.with(|log| assert_eq!(*log.borrow(), expected));
     }
 }

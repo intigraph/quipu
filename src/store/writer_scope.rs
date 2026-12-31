@@ -339,7 +339,7 @@ impl Store {
         let mut eligible = BTreeMap::new();
         // The primary key retains just the current revision. Never infer
         // identity from a payload that may describe a different grant.
-        let mut blocked = 0;
+        let mut blocked = BTreeSet::new();
         let mut statement = self
             .conn
             .prepare("SELECT id,revision,payload FROM writer_grants")?;
@@ -355,12 +355,17 @@ impl Store {
             }
             let json = row.get_ref(2)?.as_str().map_err(|_| denied())?;
             let Ok(grant) = serde_json::from_str::<WriteGrant>(json) else {
-                blocked += 1;
+                blocked.insert(id.to_owned());
                 continue;
             };
-            grant.validate()?;
-            if grant.id != id || grant.revision as i64 != revision {
+            // A broken binding leaves no ID to trust and refuses the scan
+            // before any other defect is considered.
+            if grant.id != id || i64::try_from(grant.revision).ok() != Some(revision) {
                 return Err(denied());
+            }
+            if grant.validate().is_err() {
+                blocked.insert(id.to_owned());
+                continue;
             }
             // A stored grant covers one graph. Validate that grant on its own;
             // the final loop below still requires coverage of EVERY target.
@@ -400,7 +405,7 @@ impl Store {
                 }
             }
         }
-        crate::metrics::refusals::BlockedGrants::Write.observe(blocked);
+        crate::metrics::refusals::BlockedGrants::Write.observe(&blocked);
         if graphs.is_empty() || graphs.len() > 64 {
             return Err(denied());
         }

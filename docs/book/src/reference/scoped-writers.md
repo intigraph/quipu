@@ -13,26 +13,36 @@ to a version that isolates unreadable stored grants. Until then, omit the new
 field. Rolling back to an older version without isolation can stop all scoped
 requests of the affected kind. Enrollment still rejects unknown fields.
 
-When Quipu cannot parse a stored grant payload, it blocks every revision of
-that ID using the writer row key or the ID hash in the read revision IRI.
-Other IDs remain usable only if the rest of the scan succeeds. A nonempty
-read policy needs at least one readable revision to verify its owner.
+When Quipu cannot parse a stored grant payload, or the parsed grant fails
+validation, it blocks every revision of that ID. The ID comes from the writer
+row key or the ID hash in the read revision IRI, never from the payload.
+Other IDs remain usable only if the rest of the scan succeeds.
 
-A missing or invalid key, a readable grant that fails validation or a broken
-record binding rejects the entire scan. So does an unknown predicate in the
-read policy graph, even on a valid revision subject.
+Quipu rejects the entire scan when it cannot trust the ID or the issuer:
+
+- A key is missing or invalid.
+- A parsed grant names another ID or revision than its key.
+- A parsed read grant names another issuer than the policy owner.
+- A nonempty read policy has no parsed grant that proves its owner.
+- The read policy graph contains an unknown predicate or an incomplete record.
 
 Read policy retains revisions. Even a valid newer revision cannot override
-an unreadable older one, and an unreadable withdrawal cannot revive an older
-permission. Use a version that understands the complete history to administer
+an unreadable or invalid older one, and an unusable withdrawal cannot revive
+an older permission. Use a version that understands the complete history to administer
 that ID. The writer registry keeps only the current row per ID. An owner can
 replace it with a valid higher revision. A blocked full grant leaves any
 remaining append restrictions in force.
 
 Alert on increases in `quipu_blocked_grant_ids_total` by `kind` (`read` or
 `write`). Each scan counts each blocked ID once, so repeated requests can
-count the same ID again. The first occurrence per kind after startup logs
-the count without grant contents. Isolation requires no data migration.
+count the same ID again. Isolation requires no data migration.
+
+Quipu logs each blocked ID once per process, without grant contents. Writer
+grants show their ID. Read grants show the SHA-256 hash of their ID, which
+`printf %s "$GRANT_ID" | sha256sum` reproduces. The log remembers 1,024 IDs
+per kind. On reaching that limit, Quipu logs one notice and sets
+`quipu_blocked_grant_id_log_full` to 1 for that `kind`. Later IDs are still
+blocked and counted, but no longer logged until restart.
 
 ## Conditional writes to one ROOT predicate
 

@@ -1,13 +1,13 @@
 //! Bounded process-local refusal counters. Durable history is write.refused.
-use std::collections::BTreeMap;
-#[cfg(feature = "shacl")]
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::sync::Mutex;
 
 use serde_json::{Value, json};
 
 const MAX_SERIES: usize = 1024;
+/// Blocked IDs remembered per grant kind. Stored keys are at most 128 bytes.
+const MAX_LOGGED_IDS: usize = 1024;
 const REASONS: [&str; 9] = [
     "shacl",
     "policy",
@@ -25,36 +25,80 @@ type Key = (&'static str, String, String, String);
 struct State {
     counts: BTreeMap<Key, u64>,
     event_failures: u64,
-    blocked_reads: u64,
-    blocked_writes: u64,
+    blocked_reads: Blocked,
+    blocked_writes: Blocked,
 }
 
 #[derive(Default)]
 pub(super) struct RefusalMetrics(Mutex<State>);
 
+/// Blocked IDs of one grant kind: an exact counter plus a bounded log memory.
+#[derive(Default)]
+struct Blocked {
+    count: u64,
+    logged: BTreeSet<String>,
+}
+
+impl Blocked {
+    /// Count every ID and return the log lines for those not logged before.
+    fn record(&mut self, kind: &str, ids: &BTreeSet<String>) -> Vec<String> {
+        self.count = self.count.saturating_add(ids.len() as u64);
+        let mut lines = Vec::new();
+        for id in ids {
+            if self.full() {
+                break;
+            }
+            if self.logged.insert(id.clone()) {
+                // Debug formatting keeps control characters out of the log.
+                lines.push(format!("blocked stored {kind} grant ID {id:?}"));
+                if self.full() {
+                    lines.push(format!(
+                        "blocked {kind} grant ID log is full at {MAX_LOGGED_IDS} IDs; later IDs are counted but not logged until restart"
+                    ));
+                }
+            }
+        }
+        lines
+    }
+
+    fn full(&self) -> bool {
+        self.logged.len() >= MAX_LOGGED_IDS
+    }
+}
+
+#[derive(Clone, Copy)]
 pub(crate) enum BlockedGrants {
     Read,
     Write,
 }
 
 impl BlockedGrants {
-    pub(crate) fn observe(self, count: usize) {
-        if count == 0 {
+    /// `ids` come from the trusted key of each record, never from its payload:
+    /// the ID hash for read grants and the row ID for writer grants.
+    pub(crate) fn observe(self, ids: &BTreeSet<String>) {
+        if ids.is_empty() {
             return;
         }
-        let mut state = super::metrics().refusals.0.lock().unwrap();
-        let (kind, total) = match self {
-            Self::Read => ("read", &mut state.blocked_reads),
-            Self::Write => ("write", &mut state.blocked_writes),
+        let lines = {
+            let mut state = super::metrics().refusals.0.lock().unwrap();
+            match self {
+                Self::Read => state.blocked_reads.record("read", ids),
+                Self::Write => state.blocked_writes.record("write", ids),
+            }
         };
-        let first = *total == 0;
-        *total = total.saturating_add(count as u64);
-        drop(state);
-        // Bound repeated warnings on the request path.
-        if first {
-            eprintln!("blocked {count} stored {kind} grant IDs during validation");
+        for line in lines {
+            #[cfg(test)]
+            BLOCKED_LOG.with(|log| log.borrow_mut().push(line.clone()));
+            eprintln!("{line}");
         }
     }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Lines logged by scans on the current test thread.
+    pub(crate) static BLOCKED_LOG: std::cell::RefCell<Vec<String>> =
+        const { std::cell::RefCell::new(Vec::new()) };
 }
 
 fn label(value: &str, fallback: &str) -> String {
@@ -124,13 +168,23 @@ impl RefusalMetrics {
     pub(super) fn render(&self, out: &mut String) {
         let state = self.0.lock().unwrap();
         out.push_str("# HELP quipu_blocked_grant_ids_total Distinct blocked grant IDs counted per policy scan.\n# TYPE quipu_blocked_grant_ids_total counter\n");
-        for (kind, count) in [
-            ("read", state.blocked_reads),
-            ("write", state.blocked_writes),
-        ] {
+        let kinds = [
+            ("read", &state.blocked_reads),
+            ("write", &state.blocked_writes),
+        ];
+        for (kind, blocked) in kinds {
             let _ = writeln!(
                 out,
-                "quipu_blocked_grant_ids_total{{kind=\"{kind}\"}} {count}"
+                "quipu_blocked_grant_ids_total{{kind=\"{kind}\"}} {}",
+                blocked.count
+            );
+        }
+        out.push_str("# HELP quipu_blocked_grant_id_log_full Whether newly blocked grant IDs are no longer logged. Process-local.\n# TYPE quipu_blocked_grant_id_log_full gauge\n");
+        for (kind, blocked) in kinds {
+            let _ = writeln!(
+                out,
+                "quipu_blocked_grant_id_log_full{{kind=\"{kind}\"}} {}",
+                u8::from(blocked.full())
             );
         }
         out.push_str("# HELP quipu_write_refusals_total Gate-refused write attempts, counted once after rollback. Process-local; resets on restart. Unknown shape metadata is explicit.\n# TYPE quipu_write_refusals_total counter\n");
@@ -184,11 +238,50 @@ mod tests {
     #[test]
     fn blocked_grant_counts_have_only_fixed_kind_labels() {
         let counters = RefusalMetrics::default();
-        counters.0.lock().unwrap().blocked_reads = 2;
+        counters.0.lock().unwrap().blocked_reads.count = 2;
         let mut text = String::new();
         counters.render(&mut text);
         assert!(text.contains(r#"quipu_blocked_grant_ids_total{kind="read"} 2"#));
         assert!(text.contains(r#"quipu_blocked_grant_ids_total{kind="write"} 0"#));
+    }
+
+    #[test]
+    fn blocked_id_log_is_bounded_and_reports_its_limit_once() {
+        let counters = RefusalMetrics::default();
+        let render = || {
+            let mut text = String::new();
+            counters.render(&mut text);
+            text
+        };
+        let record = |ids: &BTreeSet<String>| {
+            let mut state = counters.0.lock().unwrap();
+            state.blocked_writes.record("write", ids)
+        };
+        let mut ids: BTreeSet<String> = (1..MAX_LOGGED_IDS).map(|n| format!("id{n}")).collect();
+        assert_eq!(record(&ids).len(), MAX_LOGGED_IDS - 1);
+        assert!(render().contains(r#"quipu_blocked_grant_id_log_full{kind="write"} 0"#));
+
+        // The last free slot logs its ID and announces the limit.
+        ids.insert("last\nforged line".into());
+        let lines = record(&ids);
+        assert_eq!(lines.len(), 2);
+        assert_eq!(
+            lines[0],
+            r#"blocked stored write grant ID "last\nforged line""#
+        );
+        assert!(lines[1].contains("log is full at 1024 IDs"));
+
+        ids.insert("beyond".into());
+        assert!(record(&ids).is_empty());
+        let text = render();
+        assert!(text.contains(r#"quipu_blocked_grant_id_log_full{kind="write"} 1"#));
+        assert!(text.contains(r#"quipu_blocked_grant_id_log_full{kind="read"} 0"#));
+        let total = 3 * MAX_LOGGED_IDS;
+        assert!(text.contains(&format!(
+            "quipu_blocked_grant_ids_total{{kind=\"write\"}} {total}\n"
+        )));
+        let state = counters.0.lock().unwrap();
+        assert_eq!(state.blocked_writes.logged.len(), MAX_LOGGED_IDS);
     }
 
     #[test]

@@ -29,6 +29,15 @@ fn grant(store: &Store, name: &str, graph: &str) -> WriteGrant {
     }
 }
 
+fn store_payload(s: &Store, id: &str, payload: &str) {
+    s.conn
+        .execute(
+            "UPDATE writer_grants SET payload=?2 WHERE id=?1",
+            [id, payload],
+        )
+        .unwrap();
+}
+
 fn ready() -> Store {
     let s = Store::open_in_memory_test_ns().unwrap();
     for (name, graph) in [("alice", "urn:g:a"), ("bob", "urn:g:b")] {
@@ -645,26 +654,81 @@ fn blocked_full_grant_cannot_lift_append_restrictions() {
 }
 
 #[test]
-fn readable_invalid_writer_record_refuses_even_an_unrelated_writer() {
+fn broken_writer_binding_refuses_even_an_unrelated_writer() {
     let s = ready();
     let alice = grant(&s, "alice", "urn:g:a");
-    let mut invalid = alice.clone();
-    invalid.version = 0;
     let mut mismatch = alice.clone();
     mismatch.id = "bob".into();
-    let mut stale = alice;
+    let mut stale = alice.clone();
     stale.revision += 1;
     with_identity(Some(identity("bob")), || {
         let targets = BTreeSet::from(["urn:g:b".into()]);
         assert!(s.writer_capability(Update, &targets).is_ok());
-        for bad in [invalid, mismatch, stale] {
-            s.conn
-                .execute(
-                    "UPDATE writer_grants SET payload=?1 WHERE id='alice'",
-                    [serde_json::to_string(&bad).unwrap()],
-                )
-                .unwrap();
-            assert!(s.writer_capability(Update, &targets).is_err());
+        for bad in [mismatch, stale] {
+            // A second defect must not downgrade the refusal to one blocked ID.
+            for credential_id in ["alice".to_owned(), "x".repeat(200)] {
+                let mut bad = bad.clone();
+                bad.credential_id = credential_id;
+                store_payload(&s, "alice", &serde_json::to_string(&bad).unwrap());
+                assert!(s.writer_capability(Update, &targets).is_err());
+            }
         }
+        store_payload(&s, "alice", &serde_json::to_string(&alice).unwrap());
+        assert!(s.writer_capability(Update, &targets).is_ok());
     });
+}
+
+#[test]
+fn invalid_writer_record_blocks_only_its_own_id() {
+    let s = ready();
+    let alice = grant(&s, "alice", "urn:g:a");
+    let permits = |identity, graph: &str| {
+        with_identity(Some(identity), || {
+            s.writer_capability(Update, &BTreeSet::from([graph.into()]))
+                .is_ok()
+        })
+    };
+    let mut credential = alice.clone();
+    credential.credential_id = "x".repeat(200);
+    let mut version = alice.clone();
+    version.version = 0;
+    // A mint operation without its scope fails before the common checks.
+    let mut mint = alice.clone();
+    mint.operations.insert(EntityRefMint);
+    for bad in [credential, version, mint] {
+        let mut holder = identity("alice");
+        holder.credential_id = Some(bad.credential_id.clone());
+        store_payload(&s, "alice", &serde_json::to_string(&bad).unwrap());
+        assert!(!permits(identity("alice"), "urn:g:a"));
+        assert!(!permits(holder, "urn:g:a"));
+        assert!(permits(identity("bob"), "urn:g:b"));
+    }
+    store_payload(&s, "alice", &serde_json::to_string(&alice).unwrap());
+    assert!(permits(identity("alice"), "urn:g:a"));
+}
+
+#[test]
+fn each_blocked_writer_id_is_logged_once_without_contents() {
+    use crate::metrics::refusals::BLOCKED_LOG;
+    let s = ready();
+    let targets = BTreeSet::from(["urn:g:b".into()]);
+    let mut expected = Vec::new();
+    for (id, readable) in [("logged-first", true), ("logged-second", false)] {
+        let mut bad = grant(&s, "alice", "urn:g:a");
+        bad.id = id.into();
+        s.writer_grant_apply(&bad).unwrap();
+        bad.credential_id = "secret".repeat(40);
+        let mut json = serde_json::to_value(&bad).unwrap();
+        if !readable {
+            json["future"] = "secret".into();
+        }
+        store_payload(&s, id, &json.to_string());
+        with_identity(Some(identity("bob")), || {
+            for _ in 0..3 {
+                s.writer_capability(Update, &targets).unwrap();
+            }
+        });
+        expected.push(format!("blocked stored write grant ID {id:?}"));
+        BLOCKED_LOG.with(|log| assert_eq!(*log.borrow(), expected));
+    }
 }
