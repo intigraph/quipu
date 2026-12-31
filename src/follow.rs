@@ -20,10 +20,11 @@
 //!   page is asked again with half the transactions, and a single transaction
 //!   over the cap ends the run with [`Halt::TooLarge`]: retrying the same
 //!   request could never succeed.
-//! - **Refusals end the run.** A source that refuses to serve the cursor, for
-//!   example because a retraction has no unambiguous valid-time close, answers
-//!   the same request the same way for ever. The run ends with
-//!   [`Halt::Refused`] and the source's own reason.
+//! - **Lasting refusals end the run.** A source that holds a retraction with no
+//!   unambiguous valid-time close, or a migration boundary, after the cursor can
+//!   never serve it. The run ends with [`Halt::Refused`] and the source's own
+//!   reason. Only a refusal known to last does this: any other error answer may
+//!   be a passing fault of the source, whatever its status, and is retried.
 //!
 //! Graphs frozen into packs are not in the change feed, so a follower does not
 //! hold them.
@@ -61,9 +62,9 @@ fn too_large(error: &std::io::Error) -> bool {
     matches!(error.get_ref(), Some(e) if e.is::<PageTooLarge>())
 }
 
-/// The source answered, and refused to serve this cursor. A [`Feed`] returns it
-/// inside an `std::io::Error`, so a refusal is never retried as a transport
-/// failure. The text is the source's reason.
+/// The source answered that it can never serve this cursor. A [`Feed`] returns
+/// it inside an `std::io::Error`, so it is not retried as a transport failure.
+/// An error answer that may pass is not this. The text is the source's reason.
 #[derive(Debug)]
 pub struct SourceRefused(pub String);
 
@@ -119,7 +120,7 @@ pub enum Halt {
     /// One source transaction is over [`PAGE_MAX_BYTES`]: no page can carry
     /// it, so retrying cannot help. The text names where.
     TooLarge(String),
-    /// The source refuses to serve the cursor, with its reason. Retrying the
+    /// The source can never serve the cursor, with its reason. Retrying the
     /// same cursor cannot help. Nothing past the cursor was written.
     Refused(String),
 }
@@ -283,18 +284,15 @@ impl<'a, F: Feed> Follower<'a, F> {
     }
 
     /// The source ended the stream with an error frame. The frame does not say
-    /// whether the cursor can ever be served, so ask for the next page: a
-    /// refusal there carries the reason and ends the run. Anything else is
-    /// retried after a wait.
+    /// whether the cursor can ever be served, so ask for the next page: its
+    /// failure says which it is. A page that is served means the fault passed.
     fn stream_ended(&mut self, message: &str) -> Halt {
-        if let Err(error) = self.feed.page(self.cursor(), 1)
-            && let Some(reason) = refusal(&error)
-        {
-            return Halt::Refused(reason.to_string());
+        match self.feed.page(self.cursor(), 1) {
+            Err(error) => feed_failure(error),
+            Ok(_) => Halt::Transport(std::io::Error::other(format!(
+                "the source ended the stream: {message}"
+            ))),
         }
-        Halt::Transport(std::io::Error::other(format!(
-            "the source ended the stream: {message}"
-        )))
     }
 
     fn apply(&mut self, event: &str, data: &str) -> Result<Step, Halt> {

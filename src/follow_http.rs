@@ -74,33 +74,40 @@ fn transport(error: &ureq::Error) -> std::io::Error {
     std::io::Error::other(error.to_string())
 }
 
-/// A feed request's failure. 400 and 409 are the source's answer about this
-/// cursor (an unservable retraction, a cursor behind a migration boundary): the
-/// same request gets the same answer, so they are [`SourceRefused`] with the
-/// source's text. Every other failure stays a transport failure to retry.
+/// A feed request's failure. Only an answer that can never change is
+/// [`SourceRefused`]: a retraction whose close is not recorded (400), or a
+/// cursor behind a migration boundary (409). The status alone does not tell:
+/// sources up to 0.19.28 answer 400 for their own passing faults too, such as a
+/// SQLite error. Every other failure stays a transport failure to retry, with
+/// the source's text.
 fn feed_error(error: ureq::Error) -> std::io::Error {
-    match error {
-        ureq::Error::Status(status @ (400 | 409), response) => {
-            let mut bytes = Vec::new();
-            // A body that cannot be read leaves the status as the reason.
-            let _ = response
-                .into_reader()
-                .take(REASON_MAX_BYTES)
-                .read_to_end(&mut bytes);
-            std::io::Error::other(SourceRefused(reason(status, &bytes)))
-        }
-        other => transport(&other),
-    }
-}
-
-fn reason(status: u16, body: &[u8]) -> String {
-    let text = String::from_utf8_lossy(body);
-    let stated = serde_json::from_str::<serde_json::Value>(&text)
-        .ok()
-        .and_then(|v| v["error"].as_str().map(str::to_string));
-    match stated.as_deref().unwrap_or(text.trim()) {
-        "" => format!("HTTP {status}"),
-        stated => format!("HTTP {status}: {stated}"),
+    let (status, response) = match error {
+        ureq::Error::Status(status, response) => (status, response),
+        other @ ureq::Error::Transport(_) => return transport(&other),
+    };
+    let mut bytes = Vec::new();
+    // A body that cannot be read leaves the status as the reason.
+    let _ = response
+        .into_reader()
+        .take(REASON_MAX_BYTES)
+        .read_to_end(&mut bytes);
+    let text = String::from_utf8_lossy(&bytes);
+    let body: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
+    let stated = body["error"].as_str().unwrap_or(text.trim());
+    let reason = if stated.is_empty() {
+        format!("HTTP {status}")
+    } else {
+        format!("HTTP {status}: {stated}")
+    };
+    let lasting = match status {
+        400 => crate::store::changes::is_unservable_retraction(stated),
+        409 => body["code"] == crate::store::member_boundary::REFUSAL_CODE,
+        _ => false,
+    };
+    if lasting {
+        std::io::Error::other(SourceRefused(reason))
+    } else {
+        std::io::Error::other(reason)
     }
 }
 
@@ -171,28 +178,49 @@ mod tests {
     }
 
     #[test]
-    fn a_refusal_keeps_the_sources_reason_and_other_statuses_stay_transport() {
-        let status = |code: u16, body: &str| {
+    fn only_a_refusal_that_lasts_ends_the_run_and_every_failure_keeps_its_text() {
+        let failure = |code: u16, body: &str| {
             let response = ureq::Response::new(code, "status", body).unwrap();
             feed_error(ureq::Error::Status(code, response))
         };
+        let close = "retraction in tx 7 has no unambiguous valid-time close";
+        let boundary = r#"{"error":"crosses","code":"member_migration_boundary"}"#;
         for (code, body, want) in [
             (
                 400,
-                r#"{"error":"tx 7 is unservable"}"#,
-                "HTTP 400: tx 7 is unservable",
+                format!(r#"{{"error":"{close}"}}"#),
+                format!("HTTP 400: {close}"),
             ),
-            (409, r#"{"error":"boundary"}"#, "HTTP 409: boundary"),
-            (400, "plain text", "HTTP 400: plain text"),
-            (400, "", "HTTP 400"),
+            (400, close.into(), format!("HTTP 400: {close}")),
+            (409, boundary.into(), "HTTP 409: crosses".into()),
         ] {
-            assert_eq!(crate::follow::refusal(&status(code, body)), Some(want));
+            let error = failure(code, &body);
+            assert_eq!(crate::follow::refusal(&error), Some(want.as_str()));
         }
-        for code in [401, 403, 404, 408, 429, 500, 503] {
-            assert!(
-                crate::follow::refusal(&status(code, "x")).is_none(),
-                "{code}"
-            );
+        // What an older source answers for a passing fault, and answers that
+        // only resemble a refusal.
+        for (code, body, want) in [
+            (
+                400,
+                r#"{"error":"sqlite error: database is locked"}"#,
+                "HTTP 400: sqlite error: database is locked",
+            ),
+            (400, r#"{"error":"store error: x"}"#, "store error: x"),
+            (400, "retraction in tx 7", "HTTP 400: retraction in tx 7"),
+            (
+                400,
+                "retraction in tx x has no unambiguous valid-time close",
+                "tx x",
+            ),
+            (400, "", "HTTP 400"),
+            (409, r#"{"error":"conflict"}"#, "HTTP 409: conflict"),
+            (500, close, close),
+            (503, boundary, "HTTP 503: crosses"),
+            (429, "later", "HTTP 429: later"),
+        ] {
+            let error = failure(code, body);
+            assert!(crate::follow::refusal(&error).is_none(), "{code} {body}");
+            assert!(error.to_string().contains(want), "{error}");
         }
     }
 

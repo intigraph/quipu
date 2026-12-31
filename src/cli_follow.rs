@@ -30,7 +30,8 @@ fn count(args: &[String], name: &str, default: u64) -> u64 {
 /// current, then tails the change stream for as long as it runs. Exit 0 after
 /// `--bootstrap-only`; 1 on a local store error; 3 when the follower must be
 /// rebuilt (another source, a digest mismatch, a refused record), when the
-/// primary refuses to serve the cursor, or when a start is refused.
+/// primary can never serve the cursor, or when a start is refused: running it
+/// again after 3 cannot help.
 pub fn cmd_follow(args: &[String], db_path: &str) {
     let Some(primary) = flag_value(args, "--primary") else {
         eprintln!("follow needs --primary <url>");

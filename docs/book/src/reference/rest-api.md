@@ -552,7 +552,8 @@ Handler errors are JSON with an `error` message:
 | 409 | A conditional write lost, or a cursor crosses a [member migration boundary](#get-changes) |
 | 422 | The query exceeds the join complexity limit |
 | 429 | [A read was shed](#shed-reads) before it started |
-| 503 | [A write did not start](#queued-write-timeouts), or a required reader, owner or upstream is unavailable |
+| 500 | The server failed on its own side: a SQLite error that the request did not cause, or a handler that crashed. The same request can succeed later |
+| 503 | [A write did not start](#queued-write-timeouts), the database is locked, or a required reader, owner or upstream is unavailable |
 
 `[quipu.server] cors_allowed_origins` limits browser origins; the default empty
 list allows any. CORS admits GET, POST and OPTIONS with the `Content-Type`,

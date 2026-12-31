@@ -7,6 +7,7 @@ use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use quipu::store::{Datum, changes::Capture};
 use quipu::{Op, Store, Value};
@@ -25,7 +26,7 @@ fn write(store: &mut Store, entity: &str, op: Op, at: &str) {
     store.transact(&[datum], at, Some("test"), None).unwrap();
 }
 
-fn answer(store: &Mutex<Store>, mut stream: TcpStream) {
+fn answer(store: &Mutex<Store>, fault: &Mutex<Option<Instant>>, mut stream: TcpStream) {
     let mut reader = BufReader::new(stream.try_clone().unwrap());
     let mut request = String::new();
     reader.read_line(&mut request).unwrap();
@@ -39,7 +40,17 @@ fn answer(store: &Mutex<Store>, mut stream: TcpStream) {
         let value = url.query_pairs().find(|(k, _)| k == name).unwrap().1;
         value.parse::<i64>().unwrap()
     };
-    let (status, body) = if target.starts_with("/changes?") {
+    let broken = fault
+        .lock()
+        .unwrap()
+        .is_some_and(|until| Instant::now() < until);
+    let (status, body) = if target.starts_with("/changes?") && broken {
+        // How sources up to 0.19.28 report a fault of their own store.
+        (
+            "400 Bad Request",
+            json!({"error": "sqlite error: disk I/O error"}),
+        )
+    } else if target.starts_with("/changes?") {
         let (since, limit) = (number("since"), number("limit"));
         let page = store.lock().unwrap().changes_after(
             since,
@@ -65,6 +76,8 @@ fn answer(store: &Mutex<Store>, mut stream: TcpStream) {
 struct Lab {
     dir: tempfile::TempDir,
     source: Arc<Mutex<Store>>,
+    /// Until when the source answers with a fault of its own store.
+    fault: Arc<Mutex<Option<Instant>>>,
     url: String,
 }
 
@@ -99,13 +112,19 @@ impl Lab {
         let source = Arc::new(Mutex::new(store));
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
-        let served = source.clone();
+        let fault = Arc::new(Mutex::new(None));
+        let served = (source.clone(), fault.clone());
         std::thread::spawn(move || {
             for stream in listener.incoming().flatten() {
-                answer(&served, stream);
+                answer(&served.0, &served.1, stream);
             }
         });
-        Self { dir, source, url }
+        Self {
+            dir,
+            source,
+            fault,
+            url,
+        }
     }
 
     fn path(&self, name: &str) -> PathBuf {
@@ -235,4 +254,53 @@ fn a_refused_or_unfinished_start_never_falls_back_to_an_empty_one() {
     lab.follow("new.db", &[], 3, "was interrupted");
     lab.follow("new.db", &FROM, 3, "was interrupted");
     assert!(!lab.path("new.db").exists());
+}
+
+#[test]
+fn a_passing_fault_of_an_older_source_is_waited_out() {
+    let lab = Lab::new();
+    lab.backup();
+    lab.follow("new.db", &FROM, 0, "started from the backup");
+    write(
+        &mut lab.source.lock().unwrap(),
+        "https://example.org/c",
+        Op::Assert,
+        "2024-01-04",
+    );
+    *lab.fault.lock().unwrap() = Some(Instant::now() + Duration::from_secs(4));
+    let output = lab.quipu(&[
+        "follow",
+        "--primary",
+        &lab.url,
+        "--db",
+        "new.db",
+        "--bootstrap-only",
+    ]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "{stderr}");
+    assert!(
+        stderr.contains("HTTP 400: sqlite error: disk I/O error; retry in"),
+        "{stderr}"
+    );
+    assert!(stderr.contains("current at source tx 4"), "{stderr}");
+}
+
+#[test]
+fn a_new_source_epoch_ends_the_follower_and_stays_recorded() {
+    let lab = Lab::new();
+    lab.backup();
+    lab.follow("new.db", &FROM, 0, "started from the backup");
+    rusqlite::Connection::open(lab.path("source.db"))
+        .unwrap()
+        .execute("UPDATE log_epoch SET epoch = 'urn:uuid:restored'", [])
+        .unwrap();
+    // Also after a restart by a supervisor.
+    for _ in 0..2 {
+        lab.follow("new.db", &[], 3, "rebuild the follower: source changed");
+    }
+    let ended: i64 = rusqlite::Connection::open(lab.path("new.db"))
+        .unwrap()
+        .query_row("SELECT COUNT(*) FROM replica_source_end", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(ended, 1);
 }

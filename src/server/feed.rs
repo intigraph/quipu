@@ -476,6 +476,9 @@ pub(crate) async fn transactions(
 }
 
 #[cfg(test)]
+#[path = "feed_fault_tests.rs"]
+mod feed_fault_tests;
+#[cfg(test)]
 #[path = "feed_graph_events_tests.rs"]
 mod feed_graph_events_tests;
 #[cfg(test)]

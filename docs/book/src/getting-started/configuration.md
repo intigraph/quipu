@@ -892,16 +892,36 @@ qp follow --primary http://primary.example:3030 --db /srv/quipu/follower.db
   removed history), a digest mismatch or a record it cannot reproduce exactly
   ends the run with exit status 3: rebuild the follower. A local store error
   exits 1.
-- A primary that refuses to serve the follower's cursor (HTTP 400 or 409) also
-  ends the run with exit status 3 and the primary's reason. The same request
-  would get the same answer, so it is not retried. One cause is an old
-  retraction whose valid-time close was never recorded; see below.
+- A primary that can never serve the follower's cursor also ends the run with
+  exit status 3 and the primary's reason. Two answers mean this: an old
+  retraction whose valid-time close was never recorded (HTTP 400, see below),
+  and a member migration boundary after the cursor (HTTP 409). Any other error
+  answer can be a passing fault of the primary, whatever its status. It is
+  printed and retried with backoff. Versions up to 0.19.28 also answer HTTP 400
+  for their own SQLite errors, and those are retried too.
 - Graphs frozen into packs are not in the change feed, so a follower does not
   hold them. The run states how many the primary has (from `GET /graphs`), or
   that the count is unknown.
 
 Run `quipu-server --read-only` on the same database to serve it; the two
 processes share it through SQLite's locking.
+
+Exit status 3 means that running `quipu follow` again cannot help. If a service
+manager runs the follower, exclude that status from its restarts, or it repeats
+the same stop for ever. In a systemd unit:
+
+```ini
+[Service]
+ExecStart=/usr/local/bin/quipu follow --primary http://primary.example:3030 --db /srv/quipu/follower.db
+Restart=on-failure
+RestartPreventExitStatus=3
+```
+
+The unit then stays failed, where monitoring can see it, and the last line that
+the follower printed gives the reason. If the primary changed or a record did
+not match, `GET /replica/ready` answers 503. If the primary cannot serve the
+cursor, the follower's data is still correct but gets no newer, and
+`/replica/ready` stays 200.
 
 #### Starting from a backup
 
@@ -958,10 +978,19 @@ A follower started this way cannot become a second writer:
 - It is a new store with its own store ID and log epoch. Terms, transactions,
   facts and the graph registry are copied by name and nothing else is, so
   leases, ownership, grants, credentials and signing enrolments stay behind.
-- Every writable handle on it, and on any copy of it, refuses writes. Only
-  `quipu follow` applies the primary's transactions. The one local write that
-  is allowed builds the keyword index. Embeddings cannot be added.
+- This Quipu version refuses every write to it, and to any copy of it. Only
+  `quipu follow` applies the primary's transactions. The one other local write
+  that is allowed builds the keyword index. Embeddings cannot be added.
+- Quipu versions that do not know this kind of follower cannot write to it
+  either. The tables have triggers that call a function only newer versions
+  provide. An older version, and any other SQLite program, stops with
+  `no such function: quipu_replica_from_backup_is_read_only`. An older version
+  stops like this whenever it opens the store for writing, which includes its
+  `quipu read`.
 - It cannot be adopted as an owner.
+
+This prevents mistakes. It does not stop a person who may write to the file and
+removes the triggers on purpose.
 
 As in any follower, shapes, stored queries, datasets, vectors and event logs of
 the primary are not present. Graphs whose facts are in other files are not
