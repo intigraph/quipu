@@ -408,10 +408,14 @@ impl Staging {
         #[cfg(unix)]
         std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
         // Exclusive: of two starts for one target, the second stops here.
-        builder
-            .create(&path)
-            .map_err(|e| local(&format!("cannot create {}", path.display()), e))?;
-        Ok(Self(path))
+        match builder.create(&path) {
+            Ok(()) => Ok(Self(path)),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => refuse(format!(
+                "another start for this path is running: {} exists",
+                path.display()
+            )),
+            Err(e) => Err(local(&format!("cannot create {}", path.display()), e)),
+        }
     }
 }
 

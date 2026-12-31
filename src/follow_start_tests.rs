@@ -812,6 +812,22 @@ fn a_target_that_appears_during_the_start_is_not_replaced() {
         "{error:?}"
     );
     assert!(!Path::new(&target).exists() && interrupted(&target).is_none());
+    // Of two starts at once, the second is refused and the first completes.
+    let mut second = None;
+    start_observed(
+        &target,
+        &backup,
+        &receipt,
+        &mut lab.live.clone(),
+        &mut |s| {
+            if s == Stage::Built {
+                let staging = Staging::create(Path::new(&target));
+                second = Some(matches!(staging, Err(StartError::Refused(_))));
+            }
+        },
+    )
+    .unwrap();
+    assert_eq!(second, Some(true));
 }
 
 /// The rows of a table, or `None` when the store has no such table.
