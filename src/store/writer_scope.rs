@@ -337,10 +337,31 @@ impl Store {
             return Err(denied());
         }
         let mut eligible = BTreeMap::new();
-        let mut statement = self.conn.prepare("SELECT payload FROM writer_grants")?;
-        for row in statement.query_map([], |r| r.get::<_, String>(0))? {
-            let grant: WriteGrant = serde_json::from_str(&row?).map_err(|_| denied())?;
-            grant.validate()?;
+        // The primary key retains just the current revision. Never infer
+        // identity from a payload that may describe a different grant.
+        let mut blocked = 0;
+        let mut statement = self
+            .conn
+            .prepare("SELECT id,revision,payload FROM writer_grants")?;
+        let mut rows = statement.query([])?;
+        while let Some(row) = rows.next()? {
+            let id = row.get_ref(0)?.as_str().map_err(|_| denied())?;
+            if id.is_empty() || id.len() > 128 {
+                return Err(denied());
+            }
+            let revision = row.get_ref(1)?.as_i64().ok();
+            let Some(grant) = row
+                .get_ref(2)?
+                .as_str()
+                .ok()
+                .and_then(|json| serde_json::from_str::<WriteGrant>(json).ok())
+                .filter(|g| {
+                    g.id == id && g.validate().is_ok() && Some(g.revision as i64) == revision
+                })
+            else {
+                blocked += 1;
+                continue;
+            };
             // A stored grant covers one graph. Validate that grant on its own;
             // the final loop below still requires coverage of EVERY target.
             let granted = BTreeSet::from([grant.instance.graph.clone()]);
@@ -379,6 +400,7 @@ impl Store {
                 }
             }
         }
+        crate::metrics::refusals::BlockedGrants::Write.observe(blocked);
         if graphs.is_empty() || graphs.len() > 64 {
             return Err(denied());
         }

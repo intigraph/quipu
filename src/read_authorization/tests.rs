@@ -773,3 +773,95 @@ fn denied_labels_shapes_and_write_history_change_no_public_output() {
     );
     assert_eq!(ma.metadata(2).unwrap(), mb.metadata(2).unwrap());
 }
+
+fn store_revision(policy: &mut OwnerReadPolicy, key: &ReadGrant, json: String) {
+    let store = &mut policy.store;
+    let graph = store.committed_graph_id(CONTROL).unwrap().unwrap();
+    let record = crate::store::Datum {
+        entity: store.intern(&revision_iri(key)).unwrap(),
+        attribute: store.intern(RECORD).unwrap(),
+        value: crate::Value::Str(json),
+        valid_from: crate::time::now_iso(),
+        valid_to: None,
+        op: crate::types::Op::Assert,
+    };
+    let typed = crate::store::Datum {
+        attribute: store.intern(crate::namespace::RDF_TYPE).unwrap(),
+        value: crate::Value::Ref(store.intern(REVISION).unwrap()),
+        ..record.clone()
+    };
+    store
+        .transact_to_graph(&[record, typed], &crate::time::now_iso(), None, None, graph)
+        .unwrap();
+}
+
+#[test]
+fn unreadable_read_revision_blocks_its_subject_across_all_revisions() {
+    use ReadOperation::{Export, Metadata, Query};
+    for bad_revision in [1, 2] {
+        let mut policy = OwnerReadPolicy::open(":memory:", OWNER).unwrap();
+        for operation in [Query, Metadata, Export] {
+            policy.apply(&grant(Q, &[B], operation), "fixture").unwrap();
+        }
+        let mut target = grant(P, &[A], Query);
+        if bad_revision == 2 {
+            policy.apply(&target, "fixture").unwrap();
+            let before = policy.snapshot().unwrap();
+            assert!(before.authorize(&identity(P), Query, None, 2).is_ok());
+            assert!(before.authorize(&identity(P), Export, None, 2).is_err());
+        }
+
+        target.revision = bad_revision;
+        let mut future = serde_json::to_value(&target).unwrap();
+        future["future"] = true.into();
+        future["revoked"] = true.into();
+        assert!(serde_json::from_value::<ReadGrant>(future.clone()).is_err());
+        store_revision(&mut policy, &target, future.to_string());
+        if bad_revision == 1 {
+            target.revision = 2;
+            store_revision(
+                &mut policy,
+                &target,
+                serde_json::to_string(&target).unwrap(),
+            );
+        }
+        let after = policy.snapshot().unwrap();
+        assert_eq!(after.blocked.len(), 1);
+        assert!(after.authorize(&identity(P), Query, None, 2).is_err());
+        for operation in [Query, Metadata, Export] {
+            assert!(after.authorize(&identity(Q), operation, None, 2).is_ok());
+        }
+        target.revision = 3;
+        assert!(policy.apply(&target, "fixture").is_err());
+    }
+}
+
+#[test]
+fn invalid_read_payload_cannot_choose_which_id_to_block() {
+    let mut key = grant(P, &[A], ReadOperation::Query);
+    key.revision = 2;
+    let mut payload = grant(Q, &[B], ReadOperation::Query);
+    payload.revision = 2;
+    let mut invalid = key.clone();
+    invalid.version = 0;
+    for json in [
+        serde_json::to_string(&payload).unwrap(),
+        serde_json::to_string(&invalid).unwrap(),
+        "{".into(),
+    ] {
+        let mut policy = policy();
+        store_revision(&mut policy, &key, json);
+        let snapshot = policy.snapshot().unwrap();
+        assert_eq!(snapshot.blocked.len(), 1);
+        assert!(
+            snapshot
+                .authorize(&identity(P), ReadOperation::Query, None, 2)
+                .is_err()
+        );
+        assert!(
+            snapshot
+                .authorize(&identity(Q), ReadOperation::Query, None, 2)
+                .is_ok()
+        );
+    }
+}

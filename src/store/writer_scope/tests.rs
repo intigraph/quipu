@@ -569,3 +569,90 @@ fn scoped_cas_requires_policy_and_rolls_back_staged_metadata_on_failure() {
         );
     });
 }
+
+#[test]
+fn unreadable_writer_replacement_leaves_three_other_grants_usable() {
+    let s = ready();
+    for name in ["carol", "dave"] {
+        s.writer_grant_apply(&grant(&s, name, "urn:g:a")).unwrap();
+    }
+    let permits = |name, graph: &str| {
+        with_identity(Some(identity(name)), || {
+            s.writer_capability(Update, &BTreeSet::from([graph.into()]))
+                .is_ok()
+        })
+    };
+    assert!(permits("alice", "urn:g:a"));
+    assert!(!permits("alice", "urn:g:b"));
+    let mut replacement = grant(&s, "alice", "urn:g:a");
+    replacement.revision = 2;
+    replacement.revoked = true;
+    let mut json = serde_json::to_value(&replacement).unwrap();
+    json["future"] = true.into();
+    assert!(serde_json::from_value::<WriteGrant>(json.clone()).is_err());
+    s.conn
+        .execute(
+            "UPDATE writer_grants SET revision=2,payload=?1 WHERE id='alice'",
+            [json.to_string()],
+        )
+        .unwrap();
+    assert!(!permits("alice", "urn:g:a"));
+    assert!(permits("bob", "urn:g:b"));
+    assert!(permits("carol", "urn:g:a"));
+    assert!(permits("dave", "urn:g:a"));
+
+    // Only the replacement row survives in a writer registry.
+    replacement.revision = 3;
+    replacement.revoked = false;
+    s.writer_grant_apply(&replacement).unwrap();
+    assert!(permits("alice", "urn:g:a"));
+    s.conn
+        .execute("UPDATE writer_grants SET id='' WHERE id='alice'", [])
+        .unwrap();
+    assert!(!permits("bob", "urn:g:b"));
+    assert!(!permits("carol", "urn:g:a"));
+    assert!(!permits("dave", "urn:g:a"));
+}
+
+#[test]
+fn blocked_full_grant_cannot_lift_append_restrictions() {
+    let s = ready();
+    let graph = "urn:g:a";
+    let g = s.committed_graph_id(graph).unwrap().unwrap();
+    let mut narrow = grant(&s, "alice", graph);
+    narrow.id = "narrow".into();
+    narrow.operations = BTreeSet::from([CommentAppend]);
+    narrow.append_scope = Some(crate::writer_scope::AppendScope {
+        subject_prefix: "urn:item:".into(),
+        predicates: BTreeSet::from(["urn:comment".into()]),
+    });
+    s.writer_grant_apply(&narrow).unwrap();
+    with_identity(Some(identity("alice")), || {
+        let targets = BTreeSet::from([graph.into()]);
+        let restricted = || {
+            s.writer_capability(CommentAppend, &targets)
+                .unwrap()
+                .append_scopes
+                .contains_key(&g)
+        };
+        assert!(!restricted());
+        let mut invalid = grant(&s, "alice", graph);
+        invalid.version = 0;
+        let mut mismatch = grant(&s, "alice", graph);
+        mismatch.id = "bob".into();
+        for payload in [
+            "{".into(),
+            serde_json::to_string(&invalid).unwrap(),
+            serde_json::to_string(&mismatch).unwrap(),
+        ] {
+            s.conn
+                .execute(
+                    "UPDATE writer_grants SET payload=?1 WHERE id='alice'",
+                    [payload],
+                )
+                .unwrap();
+            assert!(restricted());
+            assert!(s.writer_capability(Update, &targets).is_err());
+        }
+    });
+}

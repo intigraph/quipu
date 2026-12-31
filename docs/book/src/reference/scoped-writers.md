@@ -6,6 +6,29 @@ only one graph needs the separate `scoped_writer_credentials_file` profile and
 an owner-enrolled write grant. Declared actors and provenance headers cannot
 grant authority. Read grants and human WebAuthn enrollment are separate.
 
+## Stored grants and rollback
+
+Before enrolling a grant with a new field, upgrade **every rollback target**
+to a version that isolates unreadable stored grants. Until then, omit the new
+field. Rolling back to an older version without isolation can stop all scoped
+requests of the affected kind. Enrollment still rejects unknown fields.
+
+An unreadable or invalid stored grant blocks its entire ID. Other IDs still
+work. Quipu uses the writer row key or the ID hash in the read revision IRI.
+If it cannot establish that key, it refuses the whole authorization scan.
+
+Read policy retains revisions. Even a valid newer revision cannot override
+an unreadable older one, and an unreadable withdrawal cannot revive an older
+permission. Use a version that understands the complete history to administer
+that ID. The writer registry keeps only the current row per ID. An owner can
+replace it with a valid higher revision. A blocked full grant leaves any
+remaining append restrictions in force.
+
+Alert on increases in `quipu_blocked_grant_ids_total` by `kind` (`read` or
+`write`). Each scan counts each blocked ID once, so repeated requests can
+count the same ID again. The first occurrence per kind after startup logs
+the count without grant contents. Isolation requires no data migration.
+
 ## Conditional writes to one ROOT predicate
 
 To let a machine maintain a single literal, add a dedicated credential to

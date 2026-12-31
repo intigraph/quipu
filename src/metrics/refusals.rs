@@ -25,10 +25,37 @@ type Key = (&'static str, String, String, String);
 struct State {
     counts: BTreeMap<Key, u64>,
     event_failures: u64,
+    blocked_reads: u64,
+    blocked_writes: u64,
 }
 
 #[derive(Default)]
 pub(super) struct RefusalMetrics(Mutex<State>);
+
+pub(crate) enum BlockedGrants {
+    Read,
+    Write,
+}
+
+impl BlockedGrants {
+    pub(crate) fn observe(self, count: usize) {
+        if count == 0 {
+            return;
+        }
+        let mut state = super::metrics().refusals.0.lock().unwrap();
+        let (kind, total) = match self {
+            Self::Read => ("read", &mut state.blocked_reads),
+            Self::Write => ("write", &mut state.blocked_writes),
+        };
+        let first = *total == 0;
+        *total = total.saturating_add(count as u64);
+        drop(state);
+        // Bound repeated warnings on the request path.
+        if first {
+            eprintln!("blocked {count} stored {kind} grant IDs during validation");
+        }
+    }
+}
 
 fn label(value: &str, fallback: &str) -> String {
     let value: String = value
@@ -96,6 +123,16 @@ impl RefusalMetrics {
 
     pub(super) fn render(&self, out: &mut String) {
         let state = self.0.lock().unwrap();
+        out.push_str("# HELP quipu_blocked_grant_ids_total Distinct blocked grant IDs counted per policy scan.\n# TYPE quipu_blocked_grant_ids_total counter\n");
+        for (kind, count) in [
+            ("read", state.blocked_reads),
+            ("write", state.blocked_writes),
+        ] {
+            let _ = writeln!(
+                out,
+                "quipu_blocked_grant_ids_total{{kind=\"{kind}\"}} {count}"
+            );
+        }
         out.push_str("# HELP quipu_write_refusals_total Gate-refused write attempts, counted once after rollback. Process-local; resets on restart. Unknown shape metadata is explicit.\n# TYPE quipu_write_refusals_total counter\n");
         for ((reason, shape, graph, client), n) in &state.counts {
             let _ = writeln!(
@@ -143,6 +180,16 @@ pub(crate) fn shape_id<'a>(shapes_in: impl IntoIterator<Item = Option<&'a str>>)
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn blocked_grant_counts_have_only_fixed_kind_labels() {
+        let counters = RefusalMetrics::default();
+        counters.0.lock().unwrap().blocked_reads = 2;
+        let mut text = String::new();
+        counters.render(&mut text);
+        assert!(text.contains(r#"quipu_blocked_grant_ids_total{kind="read"} 2"#));
+        assert!(text.contains(r#"quipu_blocked_grant_ids_total{kind="write"} 0"#));
+    }
 
     #[test]
     fn totals_and_exposition_count_writes_not_violations_and_keep_unknowns() {
