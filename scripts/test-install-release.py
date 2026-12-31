@@ -160,14 +160,19 @@ class ReleaseInstall(unittest.TestCase):
         cache = self.root / 'shared data/quipu/models/default'
         cache.parent.mkdir(parents=True)
         cache.write_text('verified')
-        config = self.root / 'home/.config/bobbin/config.toml'
+        config = Path(self.env['HOME']) / '.config/custom/config.toml'
         config.parent.mkdir(parents=True)
         contents = '[quipu.embedding]\nmodel_path = "custom.onnx"\n'
         config.write_text(contents)
         result = self.run_installer()
+        self.assertEqual(result[0], 0, result)
         self.assertIn('Verified default model', result[1], result)
         self.assertFalse((self.root / 'downloads').exists())
         self.assertEqual(config.read_text(), contents)
+        _, cwd, home = json.loads((self.root / 'calls').read_text())
+        self.assertNotEqual(home, self.env['HOME'])
+        self.assertEqual(home, cwd)
+        self.assertFalse(Path(home).exists())
 
     def test_binary_only_opt_out(self):
         self.env['QUIPU_INSTALL_MODEL'] = '0'
