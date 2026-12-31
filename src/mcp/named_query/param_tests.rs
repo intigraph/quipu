@@ -182,3 +182,104 @@ fn compiled_in_text_params_all_stand_in_strings() {
         assert!(query.params.iter().any(|p| p.kind != ParamKind::Text));
     }
 }
+
+/// An IRI value may hold `'`, `;`, `(`, `?` and more, unescaped. It stays a
+/// value inside `<…>` and inside a double-quoted string, and nowhere else.
+#[test]
+fn an_iri_param_where_its_value_could_leave_is_refused_at_load() {
+    let store = store();
+    for template in [
+        // The IRI ends its own string, and with it every string behind it.
+        "SELECT ?v WHERE { ?item <urn:test:value> ?w \
+         FILTER(?w != '{e}' && ?w != '{t}') BIND(?w AS ?v) }",
+        "SELECT * WHERE { ?s ?p ?o FILTER(?o != '{t}' && ?o != '{e}') }",
+        // One apostrophe is legal inside this form, three end it.
+        "SELECT * WHERE { ?s ?p ?o FILTER(?o != '''{e}''' && ?o != '{t}') }",
+        "PREFIX ex: <urn:test:> SELECT * WHERE { ?s ex:{e} '{t}' }",
+        "PREFIX ex: <urn:test:> SELECT * WHERE { ?s ex:a{e} '{t}' }",
+        // A quote later in the template must not hide the bare use.
+        "PREFIX ex: <urn:test:> SELECT * WHERE { ?s ex:{e} ?o # '{t}'''\n }",
+        // One good use does not excuse the other.
+        "SELECT * WHERE { ?s <{e}> ?o FILTER(?o != '{e}' && ?o != '{t}') }",
+    ] {
+        let err = load(&store, template, &[("e", "iri"), ("t", "text")])
+            .expect_err(template)
+            .to_string();
+        assert!(
+            err.contains("iri param 'e'") && err.contains("<{e}>"),
+            "{template}: {err}"
+        );
+        assert!(store.query_get("q").unwrap().is_none(), "{template}");
+    }
+}
+
+#[test]
+fn an_iri_value_reaches_every_accepted_place_unchanged() {
+    let store = store();
+    for (template, prefix) in [
+        ("BIND(STR(<{e}>) AS ?v)", ""),
+        ("BIND(STR(<urn:test:{e}>) AS ?v)", "urn:test:"),
+        ("BIND(\"{e}\" AS ?v)", ""),
+        ("BIND(\"\"\"{e}\"\"\" AS ?v)", ""),
+        ("BIND(<{e}> AS ?i) # '{e}'\n BIND(STR(?i) AS ?v)", ""),
+    ] {
+        let template =
+            format!("SELECT ?v WHERE {{ <urn:test:item> <urn:test:value> ?any {template} }}");
+        load(&store, &template, &[("e", "iri")]).unwrap_or_else(|e| panic!("{template}: {e}"));
+        for iri in [
+            "urn:test:plain",
+            "urn:x'&&?w!=",
+            "urn:x''');?p?o",
+            "urn:x:naïve",
+        ] {
+            let out = tool_ask(&store, &json!({"name": "q", "params": {"e": iri}}))
+                .unwrap_or_else(|e| panic!("{template} {iri}: {e}"));
+            assert_eq!(
+                out["rows"],
+                json!([{"v": format!("{prefix}{iri}")}]),
+                "{template} {iri}"
+            );
+        }
+    }
+}
+
+/// An empty value is legal text. In a string that touches the next one it makes
+/// `'''`, which opens a long string and moves `<{e}>` into it.
+#[test]
+fn an_empty_text_value_cannot_move_an_iri_param_into_a_string() {
+    let store = store();
+    let params = &[("t", "text"), ("e", "iri")][..];
+    let touching = "SELECT * WHERE { VALUES ?v { '{t}''b' <{e}> 'c''{t}' } }";
+    let err = load(&store, touching, params).unwrap_err().to_string();
+    assert!(err.contains("iri param 'e'"), "{err}");
+    let spaced = "SELECT * WHERE { VALUES ?v { '{t}' 'b' <{e}> 'c' '{t}' } }";
+    load(&store, spaced, params).unwrap();
+    let args = json!({"t": "", "e": "urn:x'''y"});
+    let out = tool_ask(&store, &json!({"name": "q", "params": args})).unwrap();
+    assert_eq!(
+        out["rows"],
+        json!([{"v": ""}, {"v": "b"}, {"v": "urn:x'''y"}, {"v": "c"}, {"v": ""}])
+    );
+}
+
+/// An int is rendered from a parsed `i64`: digits and at most one minus. That
+/// cannot end a string, an IRI or a comment, so no place is refused for it.
+#[test]
+fn an_int_param_stays_a_number_in_every_place() {
+    let store = store();
+    load(
+        &store,
+        "SELECT ?v ?s ?i WHERE { <urn:test:item> <urn:test:value> ?any \
+         BIND({n} AS ?v) BIND('{n}' AS ?s) BIND(STR(<urn:n:{n}>) AS ?i) }",
+        &[("n", "int")],
+    )
+    .unwrap();
+    for n in [i64::MIN, -1, 0, i64::MAX] {
+        let out = tool_ask(&store, &json!({"name": "q", "params": {"n": n}})).unwrap();
+        assert_eq!(out["rows"][0]["s"], n.to_string(), "{out}");
+        assert_eq!(out["rows"][0]["i"], format!("urn:n:{n}"), "{out}");
+    }
+    for bad in ["1 } #", "1'", "", "0x1"] {
+        assert!(tool_ask(&store, &json!({"name": "q", "params": {"n": bad}})).is_err());
+    }
+}

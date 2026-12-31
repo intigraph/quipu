@@ -5139,7 +5139,8 @@ Stored named-query registry: `{"action": "load"|"list"|"get"|"remove",
 `/ask` alongside the compiled-in catalog; definitions are validated at load
 and versioned (mirrors `quipu_queries`). `action` defaults to `list`. `load` also
 takes `description`, `dataset` (the default dataset IRI) and `timestamp`, and
-refuses a template that uses a `text` param outside a string.
+refuses a template in which a param's value could become query syntax: a `text`
+param outside a string, or an `iri` param outside `<...>` and double quotes.
 
 ## Governance
 

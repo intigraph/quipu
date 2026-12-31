@@ -15,8 +15,9 @@
 //!
 //! - the template must PARSE, with placeholders substituted;
 //! - every `{placeholder}` must have a spec;
-//! - a `text` param must stand inside a string, the only place its escaping
-//!   protects;
+//! - a `text` param must stand inside a string, and an `iri` param inside
+//!   `<…>` or a double-quoted string, the only places that hold every value of
+//!   the kind;
 //! - an optional param must have a default.
 //!
 //! That last one closes a latent hole the compiled-in catalog still has: an
@@ -78,14 +79,44 @@ fn probe_value(kind: &str) -> &'static str {
     }
 }
 
+/// A rendered value of `kind` that parses only where NO value of the kind can
+/// leave the place its placeholder stands in. It must be one that
+/// `ParamKind::render` can produce.
+///
+/// - `iri`: `~` is legal in an IRI, a string and a comment and starts no SPARQL
+///   token, so the first one refuses every other place. `'''` ends both
+///   single-quoted forms, and the second `~` then refuses what follows. A
+///   double quote cannot occur in an IRI value.
+/// - `text`: an escaped quote is legal in a string and a comment only.
+/// - `int`: none. A parsed `i64` is digits and at most one minus, which cannot
+///   end a string, an IRI or a comment.
+fn awkward_value(kind: &str) -> Option<&'static str> {
+    match kind {
+        "iri" => Some("urn:~'''~"),
+        "text" => Some("\\\""),
+        _ => None,
+    }
+}
+
 impl StoredQuery {
     /// Reject every way this definition could be malformed (see module docs).
     ///
     /// # Errors
     /// Unknown kind, duplicate param, `{placeholder}` with no spec, spec with
     /// no placeholder, optional param with no default, a template that does not
-    /// parse once substituted, or a `text` param outside a string.
+    /// parse once substituted, or a param that stands where one of its values
+    /// could become query syntax.
     pub fn validate(&self) -> Result<()> {
+        self.check_definition()?;
+        self.check_param_places()
+    }
+
+    /// Every check but the places of the params. A definition stored before
+    /// that check existed must still leave the store in a pack or a share, so
+    /// EXPORT stops here; whatever takes a definition in calls [`validate`].
+    ///
+    /// [`validate`]: Self::validate
+    pub(crate) fn check_definition(&self) -> Result<()> {
         let mut seen: Vec<&str> = Vec::new();
         for p in &self.params {
             if !matches!(p.kind.as_str(), "iri" | "text" | "int") {
@@ -145,25 +176,56 @@ impl StoredQuery {
                 ))
             })?;
 
-        // An escaped quote is legal inside a string and nowhere else, so the
-        // parser itself decides where the param stands. (It also accepts one in
-        // a comment, which is harmless: a value's line breaks are escaped.)
-        for p in self.params.iter().filter(|p| p.kind == "text") {
-            let quoted = self.probe_with(|q| {
-                if q.name == p.name {
-                    "\\\""
-                } else {
-                    probe_value(&q.kind)
+        Ok(())
+    }
+
+    /// Refuse a param that stands where one of its values could become query
+    /// syntax. The parser decides, on [`awkward_value`]. (A placeholder in a
+    /// comment is accepted: no rendered value holds a line break.)
+    ///
+    /// Each param is tried with the other texts filled and with them empty: an
+    /// empty `'{t}'` that touches the next string opens a long one, which moves
+    /// every place behind it.
+    fn check_param_places(&self) -> Result<()> {
+        for p in &self.params {
+            let Some(awkward) = awkward_value(&p.kind) else {
+                continue;
+            };
+            for text in [probe_value("text"), ""] {
+                let probe = self.probe_with(|q| {
+                    if q.name == p.name {
+                        awkward
+                    } else if q.kind == "text" {
+                        text
+                    } else {
+                        probe_value(&q.kind)
+                    }
+                });
+                if crate::sparql_structure::parse_query(crate::sparql::sparql_parser(), &probe)?
+                    .is_ok()
+                {
+                    continue;
                 }
-            });
-            if crate::sparql_structure::parse_query(crate::sparql::sparql_parser(), &quoted)?
-                .is_err()
-            {
+                let name = &p.name;
+                let place = if p.kind == "iri" {
+                    format!(
+                        "stands where its value could become query syntax: an IRI \
+                         may hold an apostrophe and other SPARQL characters. Write \
+                         every use inside <...>, whole (<{{{name}}}>) or as part of a \
+                         longer IRI, or inside double quotes, with a space \
+                         between two strings."
+                    )
+                } else {
+                    format!(
+                        "stands outside a string, where its value could \
+                         become query syntax. Quote every use \
+                         ('{{{name}}}'); for an IRI, declare it iri and write \
+                         <{{{name}}}>."
+                    )
+                };
                 return Err(Error::InvalidValue(format!(
-                    "query '{}': text param '{}' stands outside a string, where \
-                     its value could become query syntax. Quote every use \
-                     ('{{{}}}'), or declare it iri or int.",
-                    self.name, p.name, p.name
+                    "query '{}': {} param '{name}' {place}",
+                    self.name, p.kind
                 )));
             }
         }
@@ -270,6 +332,13 @@ impl Store {
     /// Validation failures, and store errors.
     pub fn query_load(&self, q: &StoredQuery, timestamp: &str) -> Result<()> {
         q.validate()?;
+        self.query_carry(q, timestamp)
+    }
+
+    /// [`Self::query_load`] for a definition this version already stores, copied
+    /// into an export: its param places are not judged again.
+    pub(crate) fn query_carry(&self, q: &StoredQuery, timestamp: &str) -> Result<()> {
+        q.check_definition()?;
         let tx = self.latest_tx_id()?;
         self.ensure_ownership_writable()?;
         self.conn.execute_batch("SAVEPOINT quipu_query_load")?;
@@ -398,3 +467,7 @@ impl Store {
 #[cfg(test)]
 #[path = "queries_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "queries_admitted_tests.rs"]
+mod admitted_tests;

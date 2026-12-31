@@ -1064,12 +1064,22 @@ domain, callable through `quipu_ask` alongside the compiled-in catalog.
 Definitions are validated at load and versioned (re-loading a name closes the
 prior version rather than overwriting it).
 
-A `text` param must stand inside a string in the template, in any quote form
-(`'{name}'`, `"{name}"` or the triple-quoted ones). `load` refuses a template
-that uses one anywhere else, such as in an IRI, a prefixed name or a variable,
-because its value could become query syntax there; declare that param `iri` or
-`int`. The value reaches the query unchanged, whatever quotes, backslashes or
-line breaks it contains.
+`load` refuses a template in which a param's value could become query syntax:
+
+- A `text` param must stand inside a string, in any quote form (`'{name}'`,
+  `"{name}"` or the triple-quoted ones). The value reaches the query unchanged,
+  whatever quotes, backslashes or line breaks it contains.
+- An `iri` param must stand inside `<...>`, whole (`<{name}>`) or as part of a
+  longer IRI (`<https://example.org/{name}>`), or inside a double-quoted string.
+  An IRI may hold an apostrophe, `;`, `(` and other SPARQL characters, so a
+  single-quoted string, a prefixed name (`ex:{name}`) and a variable are refused.
+  Write the full IRI in place of a prefixed name.
+- An `int` param is always a plain number and may stand anywhere one parses.
+
+The rule applies when a definition enters a registry: `load`, `unpack` and a
+share import. A definition stored by an earlier version still runs, and backup,
+restore, `pack` and `share` still carry it; the receiver of a pack or a share
+refuses it by name.
 
 | Parameter | Required | Description |
 |-----------|----------|-------------|

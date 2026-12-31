@@ -523,7 +523,7 @@ fn pack_into(
         }
         for name in &opts.queries {
             if let Some(q) = store.query_get(name)? {
-                out.query_load(&q, timestamp)?;
+                out.query_carry(&q, timestamp)?;
             }
         }
         // Embeddings, RE-KEYED BY IRI. `vectors.entity_id` is a local term id

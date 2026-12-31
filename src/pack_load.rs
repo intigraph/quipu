@@ -103,6 +103,9 @@ pub fn unpack_verified(
     if let Some(shapes) = source_policy.get_combined_shapes()? {
         crate::shacl_unsupported::refuse_unsupported_shapes(&shapes)?;
     }
+    for query in source_policy.query_list()? {
+        query.validate()?;
+    }
     let mut dest = Store::open(destination)?;
     let mut combined: std::collections::BTreeMap<_, _> = dest
         .list_shapes()?
