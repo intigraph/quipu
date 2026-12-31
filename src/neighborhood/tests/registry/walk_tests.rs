@@ -231,7 +231,9 @@ fn zero_hops_includes_only_live_seed_identity() {
     let out = crate::tool_search(&store, &i).unwrap();
     assert_eq!(out["count"], 1);
     assert_eq!(out["results"][0]["entity"], "urn:a");
-    assert_eq!(out["context_results"], json!([]));
+    // The seed matches the query vector exactly despite having no shared terms.
+    assert_eq!(out["results"][0]["similarity"], 1.0);
+    assert_eq!(out["context_results"], out["results"]);
     let s = &out["neighborhood"];
     assert_eq!(s["eligible"], 2);
     assert_eq!(s["reached"], 2);

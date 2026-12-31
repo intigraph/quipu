@@ -1,0 +1,12 @@
+Built with full,bundled-onnx (including SHACL, OWL, ONNX and reactive reasoning).
+The CLI and server each embed the checksum-pinned CPU ONNX Runtime. On first
+use Quipu extracts it into a private cache. No system ONNX installation or
+runtime download is needed.
+
+An explicit ORT_DYLIB_PATH takes precedence. An invalid override fails without
+falling back to the bundled runtime. Semantic search also needs a model and
+tokenizer. install.sh sets up the default pair unless QUIPU_INSTALL_MODEL=0.
+Otherwise run: quipu model install. Quipu finds it without configuration.
+See docs/book/src/concepts/embeddings.md.
+
+The lancedb backend is available only to library users and is omitted here.

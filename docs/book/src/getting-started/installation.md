@@ -51,11 +51,34 @@ curl --fail --show-error --location \
 sh install-quipu.sh
 ```
 
+After verifying the release, the installer runs that release's
+`quipu model install` against a nonexistent database in a temporary directory.
+It downloads about 91 MB from Hugging Face on first use and verifies the pinned
+MiniLM model and tokenizer. It never opens or backfills your database.
+Repeat installs verify and reuse the same revision. For binaries only, run
+`QUIPU_INSTALL_MODEL=0 sh install-quipu.sh`. This leaves any existing model in
+place.
+
+The CLI, server and native MCP discover the cache at startup under
+`$XDG_DATA_HOME/quipu/models` (otherwise `$LOCALAPPDATA` or `~/.local/share`
+provides the data root). Run them with the same data root. Explicit model
+and tokenizer paths still take precedence. Ordinary opens never download.
+
+If model setup fails, the binaries stay installed and the installer warns you.
+Retry with network access and a release that has `quipu model install` (0.18.0
+or later). Older pinned releases install without a model, so use
+`QUIPU_INSTALL_MODEL=0` with them.
+
+Semantic search also runs on ONNX Runtime. Whether you must supply it depends
+on the release. See [runtime and model by release](#runtime-and-model-by-release).
+Check `quipu doctor search --db graph.db` for provider readiness and vector
+count. Existing data needs a separate [backfill](../concepts/embeddings.md).
+
 Set variables on the **receiving shell**, not on curl, for a pinned release or
 custom prefix:
 
 ```sh
-STACK_VERSION=quipu-ai-v0.15.0 STACK_INSTALL_ROOT="$HOME/.local" sh install-quipu.sh
+QUIPU_INSTALL_MODEL=0 STACK_VERSION=quipu-ai-v0.15.0 STACK_INSTALL_ROOT="$HOME/.local" sh install-quipu.sh
 "$HOME/.local/bin/quipu" --version
 "$HOME/.local/bin/qp" --version
 "$HOME/.local/bin/quipu-server" --version
@@ -86,12 +109,15 @@ uses the directory. Do not remove the whole `~/.local` directory.
 
 ## Release archive
 
+Before you use semantic search, check
+[runtime and model by release](#runtime-and-model-by-release).
+
 The Windows release job downloads its published archive and checksum again,
 verifies the SHA-256 digest, and checks that both executables and the alias are present.
 
 Windows x64 release archives use the target `x86_64-pc-windows-msvc` and
 contain `quipu.exe`, `qp.exe` and `quipu-server.exe` together. Keep the server
-beside the CLI for `quipu mcp`. The Windows release CI builds the `full`
+beside the CLI for `quipu mcp`. The Windows release CI builds the `full,bundled-onnx`
 feature bundle and tests the extracted archive, including a write followed
 by MCP recall in a new process. Windows permits one writable store handle per
 database: a second writable open fails with `native writer lease` until the
@@ -100,8 +126,7 @@ refusal and a successful writable reopen after the holding process exits.
 Download the matching `.tar.gz` and `.sha256`
 from the release assets, verify with PowerShell `Get-FileHash -Algorithm SHA256`,
 and extract with `tar -xzf <archive>`. The shell installer above supports
-Linux and macOS; on Windows use the archive directly. ONNX embeddings also
-need `onnxruntime.dll`, model files and embedding configuration.
+Linux and macOS; on Windows use the archive directly.
 
 Use the archive matching your operating system and architecture. For Linux
 x86_64, with an explicit published version:
@@ -153,6 +178,25 @@ Do not extract a new archive over a running installation.
 and any archive/checksum files you separately retained. The example above
 cleans its temporary downloads automatically. No service is installed by
 extraction. Database removal is independent.
+
+### Runtime and model by release
+
+Semantic search needs a CPU runtime and a model. `FEATURES.txt` in the archive,
+or in `PREFIX/lib/quipu/TAG` after using the installer, shows which runtime
+the release has.
+
+| `FEATURES.txt` | ONNX Runtime | Default model |
+|----------------|--------------|---------------|
+| Lists `bundled-onnx` | Included in both executables. Quipu extracts it to a private cache on first use. | Set up by the installer, or run `quipu model install`. |
+| Does not list it (older releases) | Install it yourself. Put the library on the loader path or set `ORT_DYLIB_PATH` to its full path before launch. | The same from 0.18.0. Earlier releases have no `quipu model install`. |
+
+An explicit `ORT_DYLIB_PATH` always takes precedence, and an invalid path fails
+without falling back to the included runtime.
+
+Extracting an archive yourself never downloads a model. Run
+`quipu model install --db graph.db` once. If `graph.db` exists, this also
+[prepares vectors in it](../concepts/embeddings.md). The default model needs no
+embedding configuration. A custom model needs both paths set.
 
 ## Homebrew
 
@@ -272,7 +316,8 @@ then compressed into the executables. Default CPU startup never downloads a
 runtime. The optional GPU acquisition API verifies pinned downloads when
 explicitly requested after device eligibility checks.
 The default bundle supports Linux GNU x86-64/arm64, macOS x86-64/arm64 and
-Windows x86-64. A model and tokenizer are still separate inputs.
+Windows x86-64. Cargo does not install a model. Run `quipu model install` to add
+the default one.
 
 An explicit `ORT_DYLIB_PATH` remains authoritative, including for a matched GPU
 runtime. It must be selected before ONNX initialization; a failed explicit path

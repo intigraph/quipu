@@ -498,7 +498,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: scripts/ci/restage-docs.sh "${{ github.repository }}" docs.yml main
 
-  # Attach release binaries built with the `full` feature bundle (Cargo.toml):
+  # Attach release binaries built with `full` plus the pinned CPU ONNX Runtime:
   # every feature the shipped binaries can actually use. NOT `--all-features` —
   # that would pull in lancedb, a backend the binaries cannot select.
   #
@@ -595,9 +595,9 @@ jobs:
       # stripped from PATH (aegis-oifbu9). If a build here starts failing on a
       # missing protoc, a feature change dragged lancedb into `full` -- fix that,
       # do not paper over it with an install step.
-      - name: Build (full feature bundle)
+      - name: Build (full with bundled CPU runtime)
         run: |
-          cargo build --release --locked --no-default-features --features full \
+          cargo build --release --locked --no-default-features --features full,bundled-onnx \
             --target ${{ matrix.target }} \
             --bin quipu --bin quipu-server
 
@@ -683,41 +683,7 @@ jobs:
           cp -R packaging/man "dist/${NAME}/man"
           cp -R packaging/completions "dist/${NAME}/completions"
 
-          # The binaries carry every feature, and two of them have runtime
-          # requirements the archive itself cannot satisfy. Saying so here is
-          # the difference between "semantic search is off" and a silent empty
-          # result (cf. quipu #53).
-          #
-          # The onnx note names the runtime library for THIS platform. It said
-          # libonnxruntime.so unconditionally when Linux was the only target,
-          # which on macOS points the reader at a file that cannot exist there.
-          case "${RUNNER_OS}" in
-            macOS) ORT_LIB="libonnxruntime.dylib" ;;
-            *)     ORT_LIB="libonnxruntime.so" ;;
-          esac
-          sed "s/@ORT_LIB@/${ORT_LIB}/" > "dist/${NAME}/FEATURES.txt" <<'EOF'
-          Built with the `full` feature bundle:
-            shacl, owl, onnx, reactive-reasoner
-
-          NOT included: lancedb. That backend is reachable only by an embedder
-          via Store::set_local_vector_backend -- the CLI and server cannot select
-          it from config -- so shipping it would add a large build dependency for
-          a capability these binaries do not expose.
-
-          One feature needs something at RUNTIME that this archive cannot ship:
-
-            onnx - links the ONNX Runtime dynamically (ort "load-dynamic"), so
-                   @ORT_LIB@ must be on the loader path (or named by
-                   ORT_DYLIB_PATH) before any embedding or semantic search
-                   works. Without it everything else runs normally and
-                   embeddings report that no provider is configured. You
-                   also need model files plus a [quipu.embedding] block in
-                   .bobbin/config.toml -- see
-                   docs/book/src/concepts/embeddings.md.
-
-          Everything else -- SPARQL, SHACL, the reasoner, the REST API and the
-          web UI -- works from these binaries with no extra runtime deps.
-          EOF
+          cp packaging/FEATURES.txt "dist/${NAME}/"
 
           # COPYFILE_DISABLE: macOS bsdtar otherwise adds AppleDouble `._*`
           # entries for any file carrying extended attributes, which unpack on
@@ -737,6 +703,7 @@ jobs:
           LISTING="$(tar -tzf "dist/${NAME}.tar.gz")"
           grep -qx "${NAME}/quipu" <<<"${LISTING}"
           grep -qx "${NAME}/quipu-server" <<<"${LISTING}"
+          grep -qx "${NAME}/FEATURES.txt" <<<"${LISTING}"
           grep -qx "${NAME}/qp" <<<"${LISTING}"
           test "$(readlink "dist/${NAME}/qp")" = quipu
           grep -qx "${NAME}/man/quipu.1" <<<"${LISTING}"

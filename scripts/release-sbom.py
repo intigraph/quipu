@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Write the CycloneDX SBOM for one release archive, from the build's own resolve.
 
-The binaries job builds `--locked --no-default-features --features full
+The binaries job builds `--locked --no-default-features --features full,bundled-onnx
 --target <triple>`. This asks cargo for exactly that resolve (same lockfile,
 same features, same target platform) and lists every package reachable from
 quipu-ai over normal and build edges (dev-only packages are not in a release
@@ -35,7 +35,7 @@ if sys.version_info < (3, 11):
              + ".".join(map(str, sys.version_info[:3])))
 import tomllib  # noqa: E402
 
-FEATURES = ("--no-default-features", "--features", "full")
+FEATURES = ("--no-default-features", "--features", "full,bundled-onnx")
 
 
 def lock_checksums(lock_text):

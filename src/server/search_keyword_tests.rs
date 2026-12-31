@@ -444,7 +444,7 @@ async fn default_http_search_admits_a_lexical_only_match_with_a_provider() {
     ).unwrap();
     let entity = store.lookup("https://example.org/vector").unwrap().unwrap();
     store
-        .embed_entity(entity, "Distant topic", &[1., 0.], "2026-01-01T00:00:00Z")
+        .embed_entity(entity, "Distant topic", &[0., 1.], "2026-01-01T00:00:00Z")
         .unwrap();
     store.set_embedding_provider(Arc::new(FixedEmbed));
     let readers = super::super::ReadPool::open(path, &store, 1);

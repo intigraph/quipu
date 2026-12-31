@@ -340,4 +340,64 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn paraphrases_survive_projection_only_with_semantic_evidence() {
+        use crate::mcp::tools::search_confidence::Policy;
+        let input = json!({"query":"automobile repairs","context_similarity_floor":0.8});
+        let policy = Policy::parse(&input).unwrap();
+        for (mode, parallel) in [
+            ("semantic", false),
+            ("semantic", true),
+            ("hybrid", false),
+            ("hybrid", true),
+            ("keyword", false),
+            ("keyword", true),
+        ] {
+            let mut row = json!({"entity":"urn:garage","text":"fixing cars","ranking_reason":mode,
+            "similarity":0.8,"score":0.99});
+            if mode == "hybrid" {
+                row = crate::mcp::tools::search_fusion::fuse(
+                &[json!({"entity":"urn:garage","text":"fixing cars","similarity":0.8,"score":0.8})],
+                &[],
+                (0.5, "rrf", 60.),
+                1,
+                &input,
+                false,
+            )
+            .pop()
+            .unwrap();
+            } else if mode == "keyword" {
+                row["keyword_rank"] = json!(1);
+            }
+            if parallel {
+                row["shard_rank"] = json!(1);
+                row["evidence_score"] = json!(0.95);
+            }
+            let mut body = json!({"ranking":mode,"results":[row]});
+            if parallel {
+                body["shard_fusion"] = json!("rrf");
+            }
+            policy.annotate(&input, &mut body).unwrap();
+            let view: Value = serde_json::from_str(&render(&body.to_string()).unwrap()).unwrap();
+            assert_eq!(view["context"]["top_term_coverage"], 0.0);
+            if mode == "keyword" {
+                assert_eq!(view["results"], json!([]));
+                continue;
+            }
+            assert_eq!(view["results"], json!([row]), "{body}");
+            let mut wrong_id = body.clone();
+            wrong_id["context"]["required_identifiers"] = json!(["garage-42"]);
+            assert!(render(&wrong_id.to_string()).is_err());
+            for bad in [Value::Null, json!(0.79), json!(1.1), json!("0.9")] {
+                let mut forged = body.clone();
+                forged["context_results"][0]["similarity"] = bad.clone();
+                assert!(render(&forged.to_string()).is_err());
+                forged["results"][0]["similarity"] = bad;
+                policy.annotate(&input, &mut forged).unwrap();
+                assert_eq!(forged["context"]["outcome"], "NO CONTEXT");
+                assert!(!render(&forged.to_string()).unwrap().contains("garage"));
+            }
+        }
+    }
 }
