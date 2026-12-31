@@ -27,6 +27,16 @@ of the same attribute to remove.
   the replica's old value in March too. The producer recovers this bound from
   the actual closed assertion rows, including existing promoted history; it
   refuses missing or disagreeing closes rather than inventing a timestamp.
+- **A retraction by one of several owners keeps the value.** Sources that
+  assert the same value own it independently, and the store shows it until the
+  last one retracts it. When one leaves, its `retract` record is followed, in
+  the same transaction, by an `assert` of the claim that still holds the value,
+  marked `"carried": true`. A consumer that applies records in order and keeps
+  one row per value therefore keeps the value. The transaction's `actor` and
+  `source` are those of the retraction, not of the carried claim. The last
+  owner's retraction has no carried record.
+- **A served transaction does not change.** Its records read the same at every
+  later time within one log epoch, so redelivery can be checked by content.
 - **The cursor is a transaction id, and pages end on transaction
   boundaries.** Every cursor is therefore a consistent prefix of commit
   history: a reader never observes half a transaction.
@@ -139,6 +149,45 @@ Reading existing source history with the new producer recovers available close
 bounds, but does not repair replicas that already applied the wrong interval.
 Any rebuild, replay or stored-data repair requires separate operational
 admission. This source change performs none of those actions.
+
+### Followers that lost a value to another owner's retraction
+
+Sources before the `carried` record sent only the `retract`. From 0.16.1, the
+first version with followers, a follower of such a source dropped the value
+although another owner still held it, and kept reporting that it was current.
+This affects page and stream followers, relays and their children, and a
+follower started from an as-of share, for retractions after the share. The
+share itself is right. Signed logical-store replicas copy table rows and are
+not affected.
+
+**Upgrade the source first.** The records are derived when they are read, so an
+upgraded source also serves its older history correctly, and existing follower
+versions apply them unchanged. Upgrading only the follower does not help. The
+upgrade does not repair a follower that has already passed such a retraction.
+
+**Recognize an affected follower.** On the upgraded source, page through the
+feed and list the transactions with a carried record:
+
+```bash
+quipu changes --from 0 --limit 10000 --db source.db \
+  | jq -r '.records[] | select(.carried) | "\(.tx) \(.graph) \(.entity) \(.attribute)"'
+```
+
+Repeat from `next_tx` until the page is empty. A follower is suspect if it
+applied any listed transaction while the source ran an older version. Check it
+by asking source and follower for the listed statements at the same position. A
+suspect follower does not stop by itself, because it is past the transaction.
+It stops with a `digest_mismatch` naming the transaction only if that
+transaction is delivered to it again.
+
+**Repair it with a new start.** Stop the follower, set its database file aside,
+and start it with an empty one against the upgraded source, from transaction 0
+or from a new as-of share. Do not copy single facts into it.
+
+**Known limit.** A follower keeps the first claim it is sent on a value. If
+another owner then claims the same value from an earlier `valid_from`, the
+follower shows the value now, as the source does, but not over the added earlier
+time, until the first owner retracts.
 
 The intended first consumer is incremental index/embedding maintenance
 (bobbin): re-embed exactly the entities whose facts changed rather than
