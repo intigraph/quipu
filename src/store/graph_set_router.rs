@@ -21,8 +21,12 @@ use super::{GraphSetBatch, GraphSetOwner};
 use crate::{
     Error, Result,
     graph_catalog::{GraphSetCatalog, WriteRequest},
-    store::Store,
+    store::{Store, retraction::OwnerEpisodeFacts},
 };
+
+/// How long [`GraphSetRouter::episode_facts`] may wait in total for busy owner
+/// readers. Its caller holds the central writer, so this stays short.
+const EPISODE_READ_WAIT: std::time::Duration = std::time::Duration::from_millis(250);
 
 fn refused(message: impl std::fmt::Display) -> Error {
     Error::PolicyDenied(format!("graph-set router: {message}"))
@@ -195,6 +199,39 @@ impl GraphSetRouter {
             .iter()
             .find(|(key, _)| members.contains(&key.as_str()))
             .map(|(_, owner)| owner.as_ref())
+    }
+
+    /// The current facts of one episode in every routed member, read now from
+    /// each owner file. Members without one are listed with zero, so a caller
+    /// can tell "none there" from "not read". One unreadable owner refuses the
+    /// whole answer. Authorization is the caller's: this grants nothing.
+    ///
+    /// # Errors
+    /// Any refusal of an owner read. An owner whose readers stay busy is
+    /// [`Error::WriteAdmissionTimeout`]: the caller's write has not started.
+    pub fn episode_facts(&self, episode: &str) -> Result<OwnerEpisodeFacts> {
+        let started = std::time::Instant::now();
+        let mut facts = OwnerEpisodeFacts::new();
+        for (key, owner) in &self.owners {
+            let held = loop {
+                match owner.owner.read(|store| store.episode_fact_counts(episode)) {
+                    Err(error) if crate::error::capture_contention::is_transient(&error) => {
+                        let waited = started.elapsed();
+                        if waited >= EPISODE_READ_WAIT {
+                            return Err(Error::WriteAdmissionTimeout {
+                                waited_ms: waited.as_millis(),
+                            });
+                        }
+                        std::thread::sleep(std::time::Duration::from_millis(5));
+                    }
+                    other => break other?,
+                }
+            };
+            for member in self.catalog.owner_graphs(key)? {
+                facts.insert(member.to_owned(), held.get(member).copied().unwrap_or(0));
+            }
+        }
+        Ok(facts)
     }
 
     /// Immutable request revision; grants no graph or writer capability.

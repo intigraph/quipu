@@ -548,7 +548,7 @@ ro_handler!(path_cone, quipu::tool_path_cone);
 ro_handler!(path_backtest, quipu::tool_path_backtest);
 rw_handler!(retract, quipu::tool_retract);
 rw_handler!(set_predicate, quipu::tool_set);
-rw_handler!(retract_episode, quipu::tool_retract_episode);
+rw_handler!(retract_episode, episode_handler::tool_retract_episode);
 // aegis-rz75m6: retract-only repair of a legacy transaction source. It is a
 // write even when `apply` is false — the plan path reads only, but the SAME
 // route applies, so classifying it by its cheapest arm would leave the

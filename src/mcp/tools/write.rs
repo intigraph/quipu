@@ -6,7 +6,7 @@ use serde_json::Value as JsonValue;
 use crate::episode::{self, Episode};
 use crate::error::{Error, Result};
 use crate::store::Store;
-use crate::store::ops::OrphanPolicy;
+use crate::store::ops::{OrphanPolicy, OwnerEpisodeFacts};
 use crate::types::Fact;
 
 use crate::mcp::value_to_json;
@@ -223,7 +223,28 @@ pub fn tool_set(store: &mut Store, input: &JsonValue) -> Result<JsonValue> {
 /// When per-principal scopes (hq-azs) and crew identity (hq-otm) land,
 /// retraction should require an elevated/authorized principal rather than the
 /// same token that gates assertion.
+///
+/// **Moved graphs.** A graph that moved to an owner file is never reached from
+/// here. If the episode still has facts in one, the call is refused with
+/// [`Error::GraphMoved`] and nothing is written. If nobody read an owner, the
+/// answer has `"complete": false` and names the graph in `moved_graphs`. Both
+/// fields are absent otherwise.
 pub fn tool_retract_episode(store: &mut Store, input: &JsonValue) -> Result<JsonValue> {
+    tool_retract_episode_with_owners(store, input, |_| Ok(OwnerEpisodeFacts::new()))
+}
+
+/// [`tool_retract_episode`] for a server that can read the owner files of moved
+/// graphs. `owners` gets the episode name and returns the present facts of that
+/// episode in every moved graph it read.
+///
+/// # Errors
+/// Any error of `owners`, before anything is written, and every refusal of
+/// [`tool_retract_episode`].
+pub fn tool_retract_episode_with_owners(
+    store: &mut Store,
+    input: &JsonValue,
+    owners: impl FnOnce(&str) -> Result<OwnerEpisodeFacts>,
+) -> Result<JsonValue> {
     let episode_name = input
         .get("episode")
         .or_else(|| input.get("episode_id"))
@@ -254,7 +275,9 @@ pub fn tool_retract_episode(store: &mut Store, input: &JsonValue) -> Result<Json
         None => OrphanPolicy::default(),
     };
 
-    let outcome = store.retract_episode_with_policy(episode_name, timestamp, actor, policy)?;
+    let owners = owners(episode_name)?;
+    let outcome =
+        store.retract_episode_with_owners(episode_name, timestamp, actor, policy, &owners)?;
 
     fn to_statement(store: &Store, f: &Fact) -> JsonValue {
         serde_json::json!({
@@ -299,7 +322,7 @@ pub fn tool_retract_episode(store: &mut Store, input: &JsonValue) -> Result<Json
         })
         .collect();
 
-    Ok(serde_json::json!({
+    let mut response = serde_json::json!({
         "tx_id": outcome.tx_id,
         "retracted": outcome.retracted.len(),
         "episode": episode_name,
@@ -313,7 +336,12 @@ pub fn tool_retract_episode(store: &mut Store, input: &JsonValue) -> Result<Json
         "identity_preserved_statements": preserved,
         "identity_orphans": orphans.len(),
         "identity_orphan_entities": orphans
-    }))
+    });
+    if !outcome.moved_graphs.is_empty() {
+        response["complete"] = serde_json::json!(false);
+        response["moved_graphs"] = serde_json::json!(outcome.moved_graphs);
+    }
+    Ok(response)
 }
 
 /// MCP tool: `quipu_episode` -- Ingest structured knowledge from an agent episode.

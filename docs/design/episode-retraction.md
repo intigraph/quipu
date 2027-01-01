@@ -88,6 +88,13 @@ the last transaction.
 When the last claim closes, the fact leaves current reads (including `/cord`).
 The original assertion and retraction remain available in history.
 
+A graph that moved to its own owner file is outside that savepoint. No write
+spans two files, so the store does not try. `retract_episode_with_owners` takes
+the owners' present fact counts for the episode and refuses with `GraphMoved`,
+before any write, if one is above zero or if the frozen copy of an unread graph
+holds such facts. Moved graphs nobody read are listed in
+`RetractEpisodeOutcome::moved_graphs`.
+
 A repeat with no remaining removable claims is a no-op
 (`tx_id == NOOP_TX`, `retracted == 0`). Unknown episodes are likewise no-ops.
 

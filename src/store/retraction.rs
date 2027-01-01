@@ -77,4 +77,13 @@ pub struct RetractEpisodeOutcome {
     pub orphans: Vec<IdentityOrphan>,
     /// The policy that was applied.
     pub policy: OrphanPolicy,
+    /// Graphs that moved to an owner file nobody read for this retraction. The
+    /// episode may still have facts there, so the retraction is complete only
+    /// when this is empty.
+    pub moved_graphs: Vec<String>,
 }
+
+/// What the owner files of moved graphs hold of one episode: its number of
+/// current facts for every graph that was read, zero included. A moved graph
+/// that is absent was not read.
+pub type OwnerEpisodeFacts = std::collections::BTreeMap<String, usize>;

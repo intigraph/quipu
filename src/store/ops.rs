@@ -7,7 +7,9 @@ use crate::types::{Fact, Op, Value};
 
 use super::{Datum, Store};
 
-pub use super::retraction::{IdentityOrphan, OrphanPolicy, RetractEpisodeOutcome};
+pub use super::retraction::{
+    IdentityOrphan, OrphanPolicy, OwnerEpisodeFacts, RetractEpisodeOutcome,
+};
 
 #[path = "ops_post_commit.rs"]
 mod post_commit;
@@ -479,12 +481,17 @@ impl Store {
     ///
     /// Returns `(tx_id, retracted_facts)`. `tx_id` is the retraction
     /// transaction, or [`crate::episode::NOOP_TX`] when nothing was retracted.
+    ///
+    /// # Errors
+    /// [`Error::GraphMoved`](crate::Error::GraphMoved) in a store with moved
+    /// graphs: this pair cannot name the ones the retraction did not reach.
     pub fn retract_episode(
         &mut self,
         episode_name: &str,
         timestamp: &str,
         actor: Option<&str>,
     ) -> Result<(i64, Vec<Fact>)> {
+        crate::moved_graphs::refuse_unnamed(self)?;
         let outcome = self.retract_episode_with_policy(
             episode_name,
             timestamp,

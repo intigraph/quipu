@@ -2321,6 +2321,28 @@ value stays current for the remaining owner, in ROOT and named graphs alike.
 Facts in a frozen graph live in its archive pack and are not selected; thaw the
 graph first to retract them.
 
+**Graphs that moved to an owner file.** With
+[graph sets](../getting-started/configuration.md#graph-sets-several-graphs-per-owner-file),
+a retraction writes only to the central file. No write spans two files. The
+server first reads every owner file:
+
+- If the episode still has facts in a moved graph, the call returns HTTP 400 with
+  `"code": "graph_moved"`. `reason` lists each such graph with its number of
+  facts. Nothing is retracted, in the central file either. Delete those facts
+  with `/update` in the named graphs, then repeat the call. `/update` removes a
+  value for every source, so assert again what another source still needs.
+- If no moved graph has facts of the episode, the central facts are retracted as
+  usual. The old copies of moved graphs in the central file stay as history and
+  are not counted.
+- If an owner file stays busy, the call returns HTTP 503 with
+  `"code": "write_not_started"`, and nothing is retracted. Retry later.
+
+A process that cannot read the owner files, such as a server on the central file
+without `[quipu.graph_sets]`, refuses in the same way if its old copy has facts of
+the episode. Otherwise it retracts the central facts and adds `"complete": false`
+and `moved_graphs`, the graphs it did not check. Both fields are absent from a
+complete answer.
+
 ```bash
 curl -s localhost:3030/episode/retract -X POST \
   -H "Content-Type: application/json" \
