@@ -18,7 +18,8 @@
 //! - a `text` param must stand inside a string, and an `iri` param inside
 //!   `<…>` or a double-quoted string, the only places that hold every value of
 //!   the kind;
-//! - a string that holds a param must not touch another string;
+//! - a string that holds a param must not touch another string, and a long one
+//!   must hold no bare quote of its own kind;
 //! - an optional param must have a default.
 //!
 //! That last one closes a latent hole the compiled-in catalog still has: an
@@ -184,23 +185,25 @@ impl StoredQuery {
     /// syntax. The parser decides, on [`awkward_value`]. (A placeholder in a
     /// comment is accepted: no rendered value holds a line break.)
     ///
-    /// A string that holds a param must also touch no other quote character, or
-    /// an empty value would join the two (see [`template::touching_string`]).
-    /// An escaped value holds no bare quote, so the strings then begin and end
-    /// where the template puts them for every mix of values, and trying one
-    /// param at a time is enough. The exception is a bare quote of the string's
-    /// own kind beside a param INSIDE a long string (`'''it'{t}'''`): an empty
-    /// value joins that one with the closing quotes, and only the forms that
-    /// fail below are refused. Trying the other texts empty as well narrows it.
+    /// A string that holds a param must also pass [`template::string_faults`],
+    /// or an empty value could move where the strings begin and end.
     fn check_param_places(&self) -> Result<()> {
-        if let Some(string) = template::touching_string(&self.template) {
+        if let Some(fault) = self.string_faults().first() {
             return Err(Error::InvalidValue(format!(
-                "query '{}': the string {string} holds a param and touches another \
-                 quote. An empty value would join the quotes and move where the \
-                 strings begin and end. Put a space between the two strings.",
+                "query '{}': {fault}",
                 self.name
             )));
         }
+        self.check_each_param()
+    }
+
+    pub(crate) fn string_faults(&self) -> Vec<template::StringFault> {
+        template::string_faults(&self.template, &self.values(|p| probe_value(&p.kind)))
+    }
+
+    /// Try the awkward value of each param, with the other texts filled and
+    /// empty.
+    pub(crate) fn check_each_param(&self) -> Result<()> {
         for p in &self.params {
             let Some(awkward) = awkward_value(&p.kind) else {
                 continue;
@@ -257,12 +260,17 @@ impl StoredQuery {
     }
 
     fn probe_with(&self, value: impl Fn(&StoredParam) -> &'static str) -> String {
-        let values = self
-            .params
+        template::fill(&self.template, &self.values(value))
+    }
+
+    fn values(
+        &self,
+        value: impl Fn(&StoredParam) -> &'static str,
+    ) -> std::collections::BTreeMap<&str, String> {
+        self.params
             .iter()
             .map(|p| (p.name.as_str(), value(p).to_string()))
-            .collect();
-        template::fill(&self.template, &values)
+            .collect()
     }
 
     /// Build executable SPARQL by validating and substituting `args`.

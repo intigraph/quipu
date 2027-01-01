@@ -3,7 +3,10 @@
 use std::collections::BTreeMap;
 use std::ops::Range;
 
-use crate::sparql_structure::{iri_end, skip_string};
+mod strings;
+pub(crate) use strings::{StringFault, string_faults};
+#[cfg(test)]
+pub(crate) use strings::{Token, tokens};
 
 /// Escape `text` for the inside of a SPARQL string literal.
 ///
@@ -63,60 +66,27 @@ pub(crate) fn placeholders(template: &str) -> Vec<(Range<usize>, &str)> {
 /// escaped for one place into another: an IRI may hold an apostrophe, which
 /// ends a `'…'` string. A placeholder with no value stays as it is.
 pub(crate) fn fill(template: &str, values: &BTreeMap<&str, String>) -> String {
+    fill_at(template, values).0
+}
+
+/// [`fill`], and for each value where it stands in the result and where its
+/// placeholder stands in the template.
+fn fill_at(
+    template: &str,
+    values: &BTreeMap<&str, String>,
+) -> (String, Vec<(Range<usize>, Range<usize>)>) {
     let mut out = String::with_capacity(template.len());
+    let mut filled = Vec::new();
     let mut copied = 0;
     for (range, name) in placeholders(template) {
         if let Some(value) = values.get(name) {
             out.push_str(&template[copied..range.start]);
+            let start = out.len();
             out.push_str(value);
             copied = range.end;
+            filled.push((start..out.len(), range));
         }
     }
     out.push_str(&template[copied..]);
-    out
-}
-
-/// The first string in `template` that holds a placeholder and touches another
-/// quote character, before or after it.
-///
-/// An empty value would join its two quotes with that neighbour: `'{t}''y'`
-/// becomes `'''y'`, which opens a long string and moves the start or the end
-/// of every string behind it.
-pub(crate) fn touching_string(template: &str) -> Option<&str> {
-    // Ordinary values, of the same length so that the ranges stay true.
-    let mut text = template.as_bytes().to_vec();
-    let found = placeholders(template);
-    for (range, _) in &found {
-        text[range.clone()].fill(b'x');
-    }
-    let quote = |i: usize| matches!(text.get(i), Some(b'\'' | b'"'));
-    let mut i = 0;
-    while i < text.len() {
-        let start = i;
-        match text[i] {
-            b'#' => {
-                while i < text.len() && !matches!(text[i], b'\r' | b'\n') {
-                    i += 1;
-                }
-            }
-            b'<' => i = iri_end(&text, i).map_or(i + 1, |end| end + 1),
-            // An escape in a prefixed name.
-            b'\\' => i += 2,
-            q @ (b'\'' | b'"') => {
-                i = skip_string(&text, i, q);
-                if i >= text.len() && text[start..].starts_with(&[q, q, q]) {
-                    // Three quotes that open no long string: an empty one first.
-                    i = start + 2;
-                }
-                let holds = found
-                    .iter()
-                    .any(|(range, _)| (start..i).contains(&range.start));
-                if holds && (quote(i) || start.checked_sub(1).is_some_and(quote)) {
-                    return Some(&template[start..i]);
-                }
-            }
-            _ => i += 1,
-        }
-    }
-    None
+    (out, filled)
 }

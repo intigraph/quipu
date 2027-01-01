@@ -388,3 +388,8 @@ fn an_int_param_stays_a_number_in_every_place() {
         assert!(tool_ask(&store, &json!({"name": "q", "params": {"n": bad}})).is_err());
     }
 }
+
+#[path = "search_tests.rs"]
+mod search_tests;
+#[path = "string_tests.rs"]
+mod string_tests;

@@ -1075,13 +1075,18 @@ prior version rather than overwriting it).
   single-quoted string, a prefixed name (`ex:{name}`) and a variable are refused.
   Write the full IRI in place of a prefixed name.
 - An `int` param is always a plain number and may stand anywhere one parses.
+  Directly behind a name or a number (`?v{n}`) it becomes part of that.
 - A string that holds a param must not touch another string. An empty value would
   join the quotes: `'{name}''b'` becomes `'''b'`, which opens a long string. Put
   a space between the two strings, as in `'{name}' 'b'`.
+- A triple-quoted string that holds a param must hold no bare quote of its own
+  kind. An empty value can join that quote with the closing ones and end the
+  string early. Write it as an escape (`\'` or `\"`), as in `'''it\'s {name}'''`.
 
-Inside a triple-quoted string that holds a param, write a quote of the string's
-own kind as an escape (`\'` or `\"`). `load` does not refuse every template that
-leaves it bare, and an empty value beside it can end the string early.
+Put a space between any two strings, also when neither holds a param. Three
+quotes that open no triple-quoted string (`'''x'`, an empty string and `'x'`)
+can become one when a later value is empty, and `load` does not refuse every
+template of that form.
 
 The rule applies when a definition enters a registry: `load`, `unpack` and a
 share import. A definition stored by an earlier version still runs, and backup,
