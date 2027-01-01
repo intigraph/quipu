@@ -2,7 +2,13 @@
 
 Packet for the record `enforced-restore-explicit-recovery`. It is a runbook, not
 an authorization. Tested on Linux x86-64 with invented stores, with the 0.19.27
-release and a development build of 0.20.0. The other platforms were not tested.
+release and a development build of 0.20.0. macOS was not tested.
+
+**Windows:** these steps cannot succeed there. Ownership needs a stable host
+identity, which Quipu reads only on Linux and macOS. On Windows, step 3 stops
+with `disk ownership requires a supported stable host identity`, with or without
+the option. 0.19.27 has the same limit. Run the steps and the restored store on
+Linux or macOS. This comes from the code; it was not tried on Windows.
 
 In the commands, `snapshot.db` is a consistent copy of the store, such as one
 made with `sqlite3 store.db ".backup snapshot.db"`.
@@ -18,9 +24,16 @@ sqlite3 "file:snapshot.db?mode=ro" \
 - `1`: affected. 0.20.0 refuses this snapshot unless you follow the steps below.
 - An error: unknown. Do not continue with this file.
 
-A store is enforced after `quipu store adopt` or any earlier
-`quipu store restore`. So the second restore in a store's life is affected, even
-if nobody ever ran `adopt`.
+A store is enforced after any of these commands:
+
+- `quipu store adopt`
+- `quipu store restore`
+- `quipu restore`, which restores a full pack
+- `quipu db respace`, for the new file that it writes
+
+So a store can be affected even if nobody ever ran `adopt`. `quipu restore` and
+`quipu db respace` themselves still work as before. What 0.20.0 refuses is a
+later `quipu store restore` of a copy of their result.
 
 ## Correct
 
@@ -42,8 +55,24 @@ if nobody ever ran `adopt`.
    quipu store status --db restored.db
    ```
 
-5. Start the server on `restored.db`.
-6. Start every follower again with an empty database. `quipu follow` on an old
+5. If you use scoped write grants, store each of them again. A restore gives every
+   graph a new `generation`, so the server answers 403 `scoped writer denied` to
+   the old grants. For each graph, read the new values:
+
+   ```sh
+   quipu graph writer-instance GRAPH_IRI --db restored.db
+   ```
+
+   Put the output into the grant file as `instance`, raise `revision`, check
+   `valid_until`, and store the grant:
+
+   ```sh
+   quipu graph writer-grant grant.json --db restored.db
+   ```
+
+   The same `revision` as before is refused.
+6. Start the server on `restored.db`.
+7. Start every follower again with an empty database. `quipu follow` on an old
    follower stops with exit status 3 and `rebuild the follower`.
 
 If you used `quipu store adopt` on a copied file, use step 3 instead. 0.20.0

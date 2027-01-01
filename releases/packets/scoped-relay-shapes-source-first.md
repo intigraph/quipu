@@ -12,7 +12,7 @@ with `[quipu.server.replica]`, kept up by `quipu follow`, needs none of this.
 List every relay with its upstream, down to the last child. For each client of a
 relay, answer these questions:
 
-- Does it name the graph in each query, with `FROM`, `FROM NAMED` or `graph`?
+- Does each query use one of the three forms in step 7?
 - Does it use anything besides `/query` and keyword `/search`?
 - May it get no answer while the relay has lost its source?
 
@@ -42,8 +42,20 @@ relay, answer these questions:
    ```
 
    The answer has `"ready":true` and a `shapes_revision`.
-7. Change clients that do not name a graph, and send everything else to the
-   source. For example, `/stats` and `/search_nodes` on a relay answer 403.
+7. Change the queries of each client to one of these three forms. `GRAPH_IRI` is
+   a graph from the `graphs` list of the relay:
+
+   | Form | Example |
+   |------|---------|
+   | `FROM` | `SELECT ?s FROM <GRAPH_IRI> WHERE { ?s ?p ?o }` |
+   | `FROM NAMED` with `GRAPH` | `SELECT ?s FROM NAMED <GRAPH_IRI> WHERE { GRAPH <GRAPH_IRI> { ?s ?p ?o } }` |
+   | `graph` field of the request | `{"query": "SELECT ?s WHERE { ?s ?p ?o }", "graph": "GRAPH_IRI"}` |
+
+   `GRAPH <GRAPH_IRI>` alone is not enough and gets 403 `outside_replica_scope`,
+   like a query that names no graph. `FROM NAMED` without a `GRAPH` block gets
+   200 with no rows. `DESCRIBE` always gets 403.
+8. Send everything else to the source. For example, `/stats` and `/search_nodes`
+   on a relay answer 403.
 
 To keep answering reads while the source is away, set `request_shapes = false`
 in the same table. The relay then copies facts only. `shapes_revision` is

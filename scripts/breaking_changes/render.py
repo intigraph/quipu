@@ -6,6 +6,10 @@ from .contract import ROOT, readiness, records
 OUTPUTS = [ROOT / 'releases/BREAKING-CHANGES.md',
            ROOT / 'docs/book/src/reference/breaking-changes.md']
 
+# One body serves the changelog and the book, so the link cannot be relative.
+OTHERS = ('https://github.com/intigraph/quipu/blob/main/'
+          'releases/other-breaking-changes-0.20.0.md')
+
 
 def text(value):
     # Supplied Markdown/HTML is prose, never raw directives or executable fences.
@@ -24,7 +28,9 @@ def render():
     lines = ['# Breaking changes and running-system corrections', '',
              '<!-- Generated from releases/changes/*.json; use just breaking render. -->', '',
              'Draft records are incomplete and cannot satisfy release readiness. '
-             'Doctor produces read-only plans; a plan never grants migration authority.', '']
+             'Doctor produces read-only plans; a plan never grants migration authority.', '',
+             'Breaking changes in 0.20.0 without a record of their own, including some that can '
+             'lose data or stop a service: [other breaking changes in 0.20.0](' + OTHERS + ').', '']
     for _, record, _ in records():
         missing = readiness(record)
         lines.extend(['## ' + text(record['title']), '',

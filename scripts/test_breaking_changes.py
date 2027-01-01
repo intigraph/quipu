@@ -16,7 +16,7 @@ from unittest.mock import patch
 
 from breaking_changes.contract import ROOT, load, readiness, records, validate
 from breaking_changes.doctor import assess
-from breaking_changes.render import OUTPUTS, render
+from breaking_changes.render import OTHERS, OUTPUTS, render
 
 FIXTURE = ROOT / 'releases/changes/w3id-writer-vocabulary-transition.json'
 RELAY = ROOT / 'releases/changes/scoped-relay-shapes-source-first.json'
@@ -360,6 +360,7 @@ class Contracts(unittest.TestCase):
 
     def test_renderers_share_one_body_and_escape_untrusted_prose(self):
         body = render()
+        self.assertTrue((ROOT / OTHERS.partition('/blob/main/')[2]).is_file())
         for path in OUTPUTS:
             self.assertEqual(path.read_text(), body)
         record = copy.deepcopy(self.record)

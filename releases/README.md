@@ -38,6 +38,10 @@ A record stays a `draft` until its review and approval are recorded, even if
 everything else is complete. `validate --release` then lists only `review_ref`,
 `approval_ref` and `status=ready`.
 
+Breaking changes without a record of their own are listed per release in one
+document, one line each: [other breaking changes in 0.20.0](other-breaking-changes-0.20.0.md).
+It is not a record, and `just breaking validate` does not read it.
+
 Candidate `payload.frozen.plan.breaking_records` entries are ordered `{id, sha256}`
 file bindings. For each selected entry, consumers can run:
 
