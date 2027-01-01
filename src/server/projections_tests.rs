@@ -410,3 +410,43 @@ async fn validity_proves_held_pages_and_is_absent_when_off() {
         .0;
     assert_eq!(counts["validity"], v["validity"]);
 }
+
+/// `POST /projections` is limited by COUNT, not by size: a listing holds at
+/// most 1,000 rows and a larger `limit` is refused, but each row carries its
+/// whole values. An aggregate returns 1,000 groups unless the caller raises
+/// `max_groups`, which has no ceiling.
+#[tokio::test]
+async fn listings_are_limited_by_rows_and_aggregates_only_by_default() {
+    let (_dir, s) = handle();
+    let wide = "x".repeat(100_000);
+    let mut turtle = format!("@prefix ex: <{EX}> .\n");
+    for i in 0..1_100 {
+        let assignee = if i < 5 { wide.as_str() } else { "wu" };
+        turtle.push_str(&format!(
+            "ex:n{i} ex:status \"s{i}\" ; ex:assignee \"{assignee}\" .\n"
+        ));
+    }
+    quipu::tool_knot(&mut s.lock(), &json!({"turtle": turtle})).unwrap();
+    let ask = |body: serde_json::Value| projections(State(s.clone()), axum::Json(body));
+
+    let rows = ask(json!({"action": "rows", "name": "items"}))
+        .await
+        .unwrap()
+        .0;
+    assert_eq!(rows["rows"].as_array().unwrap().len(), 1_000);
+    assert_eq!(rows["truncated"], true);
+    assert!(rows["next_after"].is_object());
+    assert!(rows.to_string().len() > 5 * wide.len(), "values are whole");
+    let over = ask(json!({"action": "rows", "name": "items", "limit": 1_001})).await;
+    assert!(over.is_err());
+
+    for (max_groups, groups, truncated) in
+        [(json!(null), 1_000, true), (json!(5_000), 1_102, false)]
+    {
+        let body = json!({"action": "aggregate", "name": "items", "group_by": "key",
+            "max_groups": max_groups});
+        let answer = ask(body).await.unwrap().0;
+        assert_eq!(answer["groups"].as_array().unwrap().len(), groups);
+        assert_eq!(answer["truncated"], truncated);
+    }
+}

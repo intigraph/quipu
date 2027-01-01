@@ -422,19 +422,12 @@ async fn sse_sends_the_transport_neutral_frames_unchanged() {
         .collect();
     let tx = store.transact(&big, "2026-01-01", None, None).unwrap();
     let shared = Arc::new(super::super::handle::StoreHandle::writer_only(store));
-    let page = feed::changes_get(
-        State(shared.clone()),
+    let page = feed::changes_body(
+        &shared,
         headers_for_feed(),
-        Query(
-            serde_json::from_value(
-                json!({"since": 0, "limit": 1, "capture": "old_and_new_values"}),
-            )
-            .unwrap(),
-        ),
+        json!({"since": 0, "limit": 1, "capture": "old_and_new_values"}),
     )
-    .await
-    .unwrap()
-    .0;
+    .await;
     let neutral: Vec<Frame> = chunk_transaction(&page, tx)
         .unwrap()
         .into_iter()

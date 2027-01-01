@@ -3583,7 +3583,7 @@ endpoint. Body `action`:
   is `[since, until)`, inclusive at the start and exclusive at the end; each
   bound must be a whole second, and a non-zero fractional second is refused,
   although stored values with fractions are compared and bucketed correctly),
-  `max_groups` (default 1000) and `certificate`. `group_by` is one dimension or a list of at most two; a
+  `max_groups` (default 1000, no upper limit) and `certificate`. `group_by` is one dimension or a list of at most two; a
   dimension is `"key"`, a column, or `{"column": "<time column>", "bucket":
   "day"}`, the UTC calendar day computed from the instant (so offsets and
   fractional seconds land on the right day). Values are strings, integers or
@@ -5256,7 +5256,7 @@ Pull a batch of events in offset order.
 |---|---|
 | `since=<offset>` | start after this offset |
 | `consumer=<id>` | omit `since` to resume from this consumer's committed offset |
-| `limit=<n>` | batch size, clamped to `1..=10_000` (default 100) |
+| `limit=<n>` | batch size, clamped to `1..=10_000` (default 100); there is no byte limit, but the entity and edge events of a write carry IRIs, not its literal values |
 | `types=<a,b>` | filter by event type |
 | `group=<g>` | filter by provenance group |
 
@@ -5405,8 +5405,9 @@ the stream sends `quipu.changes.tx_too_large` with no ID and ends, and the
 cursor is unchanged.
 
 The process admits up to 64 streams, reads one transaction/event per page and
-limits output frames to 1 MiB. A large transaction is still read whole before
-it is split into parts, so this is not a total heap bound. See the
+limits output frames to 1 MiB. A transaction over the
+[`GET /changes`](#get-changes) page limits is read twice in batches, once for
+the digest in `begin` and once to send its parts, and is never held whole. See the
 [committed-feed protocol](../architecture/event-stream.md).
 
 ### `GET /feed/ws`
@@ -5907,6 +5908,13 @@ and a watermark so consumers can distinguish an idle feed from a stalled one.
 With `member`, one page walks at most 256 transactions: a page that reaches
 that bound returns what it kept (possibly no records) with `next_tx` at the
 last transaction walked, and the next page continues from there.
+
+A page holds at most 10,000 records and 16 MiB of encoded records. It ends
+before the transaction that would pass either limit, so it may hold fewer
+transactions than `limit`; page on from `next_tx`. A single transaction over
+the limits is the whole page, sent in pieces without a `Content-Length`. If it
+cannot be finished the body breaks off; discard it and ask again from the same
+cursor. See [page size](../architecture/change-feed.md#page-size).
 
 A graph migration can introduce a durable **member migration boundary** without
 changing the file's `log_epoch`. A cursor before the crossing (or inside its

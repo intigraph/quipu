@@ -47,8 +47,9 @@ transaction; the commit's `digest` is SHA-256 over the parts' `data` in order,
 and each part's `digest_before` covers the parts before it. Reassemble every part and apply the
 transaction before you durably store that cursor. A single record larger than a
 frame cannot be split: the stream ends with `quipu.changes.tx_too_large` and the
-cursor is not advanced. The frame limit is an output budget, not a bound on the
-memory needed to read one large transaction. Consumers must refuse incomplete frames and retain the
+cursor is not advanced. The server reads a transaction over 10,000 records or
+16 MiB in batches, once for the digest and once to send it, and never holds it
+whole. Consumers must refuse incomplete frames and retain the
 last applied cursor on errors, with bounded reconnect backoff. Event filters
 use `types`, `group` and `graph` (one registered committed named graph);
 transaction filters use `graph`, `predicate`, `subject` and `member` (design:

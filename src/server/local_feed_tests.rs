@@ -216,3 +216,63 @@ async fn local_reader_socket_checks_each_subscription() {
         }
     }
 }
+
+/// A reader of every graph from an old cursor, over transactions that are all
+/// of a moved graph: a small one and one over the page budget. The pull answers
+/// them without records, and the stream passes over both to the next local one.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn old_records_of_a_moved_graph_are_passed_over_at_any_size() {
+    use futures::StreamExt as _;
+    let over = quipu::store::changes::PAGE_MAX_ROWS + 1;
+    let write = |s: &mut Store, graph: &str, tag: &str, rows: usize| {
+        let datums = crate::feed::page::tests::facts(s, tag, rows, "v");
+        let g = s.registered_graph_id(graph).unwrap().unwrap();
+        s.transact_to_graph(&datums, "2026-01-01T00:00:00Z", None, None, g)
+            .unwrap()
+    };
+    let (mut since, mut small, mut big, mut local) = (0, 0, 0, 0);
+    let f = fx_with(|s| {
+        since = s.latest_tx_id().unwrap();
+        small = write(s, P, "small", 1);
+        big = write(s, P, "big", over);
+        local = write(s, LEG, "local", over);
+    });
+    let state = &f.legacy;
+    assert!(state.local_catalog.set(f.catalog.clone()).is_ok());
+    let app = app(state);
+    let pull = |since: i64| {
+        let request = Request::get(format!("/changes?since={since}"));
+        let app = app.clone();
+        async move {
+            let response = app.oneshot(request.body(Body::empty()).unwrap()).await;
+            let body = response.unwrap().into_body();
+            let bytes = axum::body::to_bytes(body, usize::MAX).await.unwrap();
+            let page: Value = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(page["coverage"], COVERAGE);
+            let records = page["records"].as_array().unwrap().clone();
+            (page["next_tx"].as_i64().unwrap(), records)
+        }
+    };
+    assert_eq!(pull(since).await, (small, vec![]));
+    assert_eq!(pull(small).await, (big, vec![]));
+    let (next, records) = pull(big).await;
+    assert_eq!((next, records.len()), (local, over));
+    assert!(records.iter().enumerate().all(|(i, r)| r["sequence"] == i));
+
+    let request = Request::get(format!("/changes/stream?since={since}"));
+    let response = app.oneshot(request.body(Body::empty()).unwrap()).await;
+    let mut body = response.unwrap().into_body().into_data_stream();
+    let first = tokio::time::timeout(std::time::Duration::from_secs(60), async {
+        loop {
+            let frame = body.next().await.unwrap().unwrap();
+            let frame = String::from_utf8(frame.to_vec()).unwrap();
+            if !frame.starts_with(':') {
+                return frame;
+            }
+        }
+    })
+    .await
+    .expect("the stream reaches the local transaction");
+    assert!(first.contains("quipu.changes.begin"), "{first}");
+    assert!(first.contains(&format!("\"source_tx\":{local}")), "{first}");
+}

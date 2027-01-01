@@ -104,6 +104,29 @@ quipu changes --from 42 --limit 2 --db homelab.db
 quipu changes --from 43 --limit 2 --db homelab.db
 ```
 
+### Page size
+
+`GET /changes` also limits what a page holds: 10,000 records and 16 MiB of
+encoded records, whichever comes first. The page ends before the transaction
+that would pass either limit, and `next_tx` is the last transaction it holds,
+so a page may carry fewer transactions than `limit` while more are waiting. It
+is not marked. Page on from `next_tx` until it reaches `watermark_tx` or a page
+is empty, as always; never take a page with fewer transactions than `limit` for
+the end.
+
+One transaction larger than a page is not refused, because a cursor can only
+move past it by reading it. It is the whole page, in the same JSON, sent in
+pieces while the server reads it: the response has no `Content-Length`, and the
+server holds one batch of records at a time. If the server cannot finish it,
+the body breaks off and the client sees an incomplete response. Discard it and
+ask again from the same cursor. A client that parses a whole page must be able to
+hold the largest transaction; `GET /changes/stream` delivers the same
+transaction in parts of at most 1 MiB.
+
+`quipu changes` and the library's `changes_after` run in the caller's own
+process and are limited by transactions only. Use a smaller `--limit` over a
+bulk load.
+
 Pass `next_tx` back as the cursor (`--from` / `since`). On an empty page it
 stays put, so polling is a fixpoint, not a rewind. `since` echoes the cursor
 the page answers: the page holds every transaction in scope in

@@ -67,6 +67,13 @@ pub(crate) struct EventParams {
     consumer: Option<String>,
 }
 
+/// `GET /changes`: pages under a budget, and one oversized transaction.
+#[path = "feed_page.rs"]
+pub(crate) mod page;
+#[cfg(test)]
+pub(crate) use page::changes_body;
+pub(crate) use page::{ChangesRead, Oversized, changes_get, changes_read};
+
 /// Query parameters for the change feed (quipu-2ae).
 #[derive(serde::Deserialize)]
 pub(crate) struct ChangeParams {
@@ -120,99 +127,6 @@ fn term_ids(
         }
     }
     Ok(Some(ids))
-}
-
-/// GET /changes — pull fact-level change records in commit order.
-///
-/// The page's `next_tx` is the cursor for the next call; `watermark_tx` /
-/// `watermark_timestamp` distinguish an idle store from a broken feed. Per
-/// entity, records arrive in commit order; across entities there is no
-/// ordering promise. See `store::changes` for the full contract.
-pub(crate) async fn changes_get(
-    State(store): State<SharedStore>,
-    headers: HeaderMap,
-    Query(p): Query<ChangeParams>,
-) -> Result<axum::Json<JsonValue>, AppError> {
-    let mut page = changes_get_with_cursor(State(store.clone()), headers, Query(p), None).await?;
-    crate::protection::local_changes(&store, &mut page.0);
-    Ok(page)
-}
-
-/// Catch-up may scan from a proven floor, but boundaries validate the original
-/// delivered cursor as well. This argument is internal, never a query option.
-pub(crate) async fn changes_get_with_cursor(
-    State(store): State<SharedStore>,
-    headers: HeaderMap,
-    Query(p): Query<ChangeParams>,
-    delivered: Option<i64>,
-) -> Result<axum::Json<JsonValue>, AppError> {
-    let split = store.local_catalog.get().is_some();
-    let client = super::query_usage::client(&headers);
-    blocking(move || {
-        // READ POOL, not the writer (aegis-4cfnck). Every call below is a
-        // SELECT; on the writer mutex each poll of the feed serialised against
-        // every write in the store, and a reactor polling it is the heaviest
-        // steady reader it has.
-        let waiting = std::time::Instant::now();
-        let store = store.read();
-        let _timing = StoreTiming::acquired(client, "/changes", waiting.elapsed());
-        let capture = match p.capture.as_deref() {
-            None => quipu::store::changes::Capture::NewValues,
-            Some(name) => quipu::store::changes::Capture::parse(name).ok_or_else(|| {
-                quipu::Error::InvalidValue(format!(
-                    "capture must be new_values, old_and_new_values, or new_row; got {name:?}"
-                ))
-            })?,
-        };
-        let graph =
-            match p.graph.as_deref() {
-                None => None,
-                Some("ROOT" | quipu::schema::ROOT_GRAPH_IRI) if split => Some(0),
-                Some(iri) => Some(store.lookup(iri)?.ok_or_else(|| {
-                    quipu::Error::InvalidValue(format!("unknown graph IRI: {iri}"))
-                })?),
-            };
-        let scope = quipu::store::changes::TermScope {
-            attributes: term_ids(&store, p.predicate.as_deref(), "predicate")?,
-            entities: term_ids(&store, p.subject.as_deref(), "subject")?,
-        };
-        let limit = usize::try_from(p.limit.unwrap_or(100).clamp(1, 10_000)).unwrap_or(100);
-        let since = p.since.unwrap_or(0);
-        let member = match p.member.as_deref() {
-            None => None,
-            Some(text) => {
-                let spec = quipu::store::changes::member::MemberSpec::parse(text)?;
-                Some(store.member_condition(&spec)?)
-            }
-        };
-        let page = store.with_change_snapshot(|store| {
-            if let Some(delivered) = delivered {
-                store.check_member_migration_boundary(
-                    delivered,
-                    since,
-                    graph.as_ref().map(std::slice::from_ref),
-                )?;
-            }
-            let page = match member {
-                None => store.changes_after_scoped(since, limit, capture, graph, &scope)?,
-                Some(Some(member)) => {
-                    store.changes_after_member(since, limit, capture, graph, &scope, &member)?
-                }
-                // A predicate or IRI value the store has never seen: no subject
-                // satisfies the condition, so nothing matches.
-                Some(None) => {
-                    let nothing = quipu::store::changes::TermScope {
-                        attributes: Some(Vec::new()),
-                        entities: None,
-                    };
-                    store.changes_after_scoped(since, limit, capture, graph, &nothing)?
-                }
-            };
-            Ok(page)
-        })?;
-        Ok(axum::Json(page.to_json()))
-    })
-    .await
 }
 
 /// GET /events — pull a batch of ROOT's graph-change events in offset order.

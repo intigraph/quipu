@@ -357,7 +357,7 @@ impl RecordFilter<'_> {
 
 #[cfg(test)]
 #[path = "feed_hub_tests.rs"]
-mod tests;
+pub(crate) mod tests;
 
 #[cfg(test)]
 #[path = "feed_member_tests.rs"]
