@@ -330,6 +330,14 @@ fn a_good_question_is_never_refused() {
                 &[("a", "'''"), ("b", "\"\"\"")],
             ],
         ),
+        // A number that is a part of a name.
+        (
+            "PREFIX t: <urn:t:> SELECT ?v{n} { VALUES ?v{n} { t:a.b{n}.c } \
+             _:b{n} t:{n} ?v{n}, ?v3 . ?v3 ?p _:b{n} }"
+                .into(),
+            &[("n", "int")],
+            &[&[("n", "3")], &[("n", "0")]],
+        ),
         // The forms of a query, a subquery, and a name of the template's own
         // that looks like a random one.
         (

@@ -652,6 +652,61 @@ async fn split_ask_plans_each_named_query_independently() {
     );
 }
 
+/// The routed path writes a query over a dataset anew from its parsed form. A
+/// parameter value is still only a value there, or the ask is refused.
+#[tokio::test]
+async fn split_ask_checks_the_values_of_a_query_it_writes_anew() {
+    use quipu::store::{
+        datasets::DatasetMember,
+        queries::{StoredParam, StoredQuery},
+    };
+    let f = split();
+    let template = "PREFIX p: <urn:p:> SELECT ?s (COUNT(*) AS ?n) FROM <urn:dataset:both> \
+                    WHERE { ?s <urn:p> ?v FILTER(?v<5&&?v='{a}'||true) \
+                    VALUES ?x { '''a'\n p:x.y.z ''' '{b}' } } GROUP BY ?s";
+    for state in [&f.single, &f.split] {
+        let mut store = state.writer.lock();
+        let members = [CENTRAL, OWNED].map(DatasetMember::new);
+        store
+            .dataset_create("urn:dataset:both", &members, "2026-01-01T00:00:01Z", None)
+            .unwrap();
+        let params = ["a", "b"].map(|name| StoredParam {
+            name: name.into(),
+            kind: "text".into(),
+            required: true,
+            default: None,
+            description: String::new(),
+        });
+        let query = StoredQuery {
+            name: "both".into(),
+            description: String::new(),
+            template: template.into(),
+            dataset: None,
+            params: params.into(),
+        };
+        store.query_load(&query, "2026-01-01T00:00:02Z").unwrap();
+    }
+    let attack = "} GRAPH ?g { ?other ?p ?leak } } GROUP BY ?s #";
+    for b in ["", "it's \"a\\\n", attack] {
+        let input = json!({"name": "both", "params": {"a": "x", "b": b}});
+        let (status, single) = ask(&f.single, &input, false).await;
+        assert_eq!(status, StatusCode::OK, "{single}");
+        // One subject is in both graphs.
+        assert_eq!(single["count"], 3, "{single}");
+        let (status, split) = ask(&f.split, &input, true).await;
+        assert_eq!(status, StatusCode::OK, "{split}");
+        assert_eq!(split, single);
+    }
+    let input = json!({"name": "both", "params": {"a": ">", "b": attack}});
+    for (state, authenticated) in [(&f.single, false), (&f.split, true)] {
+        let (status, body) = ask(state, &input, authenticated).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        let body = body.to_string();
+        assert!(body.contains("named query 'both' is refused"), "{body}");
+        assert!(!body.contains("leak"), "{body}");
+    }
+}
+
 async fn ask(
     state: &SharedStore,
     input: &JsonValue,
