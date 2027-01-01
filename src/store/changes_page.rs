@@ -93,7 +93,7 @@ pub enum BoundedPage {
     /// Whole transactions that fit the budget together.
     Page(ChangePage),
     /// The next transaction alone is over the budget.
-    Oversized(OversizedTx),
+    Oversized(Box<OversizedTx>),
 }
 
 /// One transaction larger than a page budget, not built.
@@ -350,7 +350,7 @@ impl Store {
             None => BoundedPage::Page(page),
             Some(mut reader) => {
                 reader.source = Some((page.store_id.clone(), page.log_epoch.clone()));
-                BoundedPage::Oversized(OversizedTx { page, reader })
+                BoundedPage::Oversized(Box::new(OversizedTx { page, reader }))
             }
         })
     }

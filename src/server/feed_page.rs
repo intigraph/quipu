@@ -79,7 +79,7 @@ pub(crate) async fn changes_read(
     let pooled = shared.clone();
     let caller = client.clone();
     let page = blocking(move || {
-        // READ POOL, not the writer . Every call below is a
+        // READ POOL, not the writer. Every call below is a
         // SELECT; on the writer mutex each poll of the feed serialised against
         // every write in the store, and a reactor polling it is the heaviest
         // steady reader it has.

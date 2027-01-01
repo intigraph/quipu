@@ -148,9 +148,9 @@ fn paging_under_any_budget_delivers_the_same_records_once() {
                         let (read, oversized) = read_all(&store, max_txs, &scope, budget);
                         assert_eq!(read, whole, "{scope:?} {max_txs} {budget:?}");
                         if oversized > 0 {
-                            met.0 += 1
+                            met.0 += 1;
                         } else {
-                            met.1 += 1
+                            met.1 += 1;
                         }
                     }
                 }
