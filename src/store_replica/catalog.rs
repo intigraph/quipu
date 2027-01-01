@@ -109,6 +109,7 @@ const LOCAL: &[&str] = &[
     "replica_subscription",
     "replica_tx_map",
     "replica_source_end",
+    "replica_signed_end",
     "replica_bootstrap_admission",
     "follow_caught_up",
     // Operator enrollment, write grants, nonces and live ceremonies stay

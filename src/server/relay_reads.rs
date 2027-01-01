@@ -167,6 +167,14 @@ impl Relay {
     ) -> quipu::Result<T> {
         let applier = self.applier.lock();
         store.query_snapshot(|_| {
+            // An authenticated end invalidates shape coverage too. In this
+            // same snapshot relay_page can only emit the signed end control.
+            if let Some((source, _, _)) = quipu::applier::map::position(store)?
+                && quipu::applier::map::ended(store, &source)?
+            {
+                drop(applier);
+                return poll();
+            }
             if self.failed.load(std::sync::atomic::Ordering::Acquire)
                 || applier
                     .relay_position(store, &self.upstream_store_id)?

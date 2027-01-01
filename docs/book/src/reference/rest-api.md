@@ -809,8 +809,9 @@ return 503 `coverage_unknown`. The setting widens no grant: the source still
 refuses every graph outside it.
 
 Upgrade the source before every pinned relay, including relays using
-full-store credentials, unless the relay sets `request_shapes = false`. Only
-scoped credentials that request shapes need the grant. To revoke
+full-store credentials and relays with `request_shapes = false`. A relay that
+is not upgraded keeps working with an upgraded source. Only scoped credentials
+that request shapes need the grant. To revoke
 it, unset the variable, restart the source and verify that a scoped stream
 request with `X-Quipu-Shapes: v1` returns 403.
 A `[quipu.server.replica]` hot standby fed by
@@ -5611,10 +5612,21 @@ The scoped replication stream (design: `docs/design/local-sync-mode.md` §5). It
 
 ```json
 {"graphs": ["https://example.org/graph/hosts"], "context_graphs": [],
- "since": 742611, "expected_store_id": "urn:uuid:..."}
+ "since": 742611, "expected_store_id": "urn:uuid:...",
+ "expected_log_epoch": "urn:uuid:..."}
 ```
 
 - **Request.** The scope is chosen as for `POST /share/asof`, by the same rules, and has the same `scope_digest`, except that a graph frozen into a pack is refused here (400): the stream serves graphs from the main store only. `since` is the follower's cursor, usually the share's `watermark_tx`; it must lie between 0 and the source's head. Unknown fields are refused.
+- **Resume.** Save the signed source's `log_epoch` with the store ID and transaction number. Send it as `expected_log_epoch` on every resume, including through a relay. Send it as well after a signed coverage frame when no transaction has arrived yet, for example because the scope holds no rows. `since` may then still be 0. A relay checks the upstream epoch. A mismatch returns 400 before streaming, even when the transaction number still exists. Take a fresh share and rebuild. Never substitute a newer epoch on an old cursor.
+- **Clients that send no epoch.** `expected_log_epoch` is optional, for clients that predate it. A request without it, or with `null`, is served as before the field existed.
+  - **Protection such a client does not have:** the source does not compare epochs for it. After a new log epoch, a cursor of the old epoch whose number still exists returns 200 and the rows of the new epoch. The client must compare `log_epoch` in the signed session with the one it saved before it applies any row, and rebuild when they differ. The shared applier does this. A client that does not check mixes two histories without an error.
+  - It also gets no signed end from a relay whose source has already ended the epoch: that relay answers 400. A stream that is open at that moment still ends with the signed `epoch_end`.
+  - `quipu_replicate_resumes_without_epoch_total` in `GET /metrics` counts admitted requests with a nonzero `since` and no epoch, whatever the answer. It has no labels. A request from `since: 0` is not counted, because a first stream has no epoch to name. An open stream is counted once, when it is opened, so restart the server and let all clients reconnect before you read 0 as "none left". A relay counts its own children.
+- **Newer clients, older source.** A source that predates the field refuses it with 422. A relay then logs `HTTP Some(422)` with the advice to upgrade the upstream, keeps its store, retries every 2 seconds and never drops the epoch. Upgrade the source first. See [Breaking changes and corrections](breaking-changes.md).
+- **Epoch changes.** An open stream ends with a signed `epoch_end`, including for children requesting shapes. If an HTTP relay misses the end and its resume returns 400, it requests a fresh opening from zero and checks only the signed session for a change of source. It applies no transactions from that probe.
+  - A relay records the end once it has verified its source's signature: on an `epoch_end`, or on the opening of a session with a newer epoch of the same store. The record survives a restart of the relay.
+  - A child that connects later and sends the ended epoch as `expected_log_epoch` gets 200, a signed session and a signed `epoch_end`. The relay then closes the stream and sends no data. As on every relayed stream, the relay signs with its own key, which is the key the child pins. A child relay then reports `rebuild` from `GET /replica/ready`.
+  - Any other request to an ended relay returns 400. So does a request with the ended epoch when the relay stopped for a reason its source did not sign as an epoch end, such as `tx_too_large`. That child relay keeps retrying and, when it requests shapes, reports `shapes_revision_unknown`. Check the relay above it.
 - **Graph moves.** A legacy stream refuses a graph or context graph fenced for another owner (400). Existing sessions end on the next boundary check, even if the legacy epoch has not changed. A poll can send a signed `epoch_end` control. A queued proof or heartbeat can instead be dropped and the stream closed. Treat freshness as unknown and never reuse the legacy cursor against the owner. Graph grants do not authorize reading an entire owner store.
 - **Authorization.** The same admission rules as `POST /share/asof` apply. A scoped follower receives 403 if any graph lacks a current grant. The source rechecks grants on each poll and before delivering each frame.
 - **Response.** Server-Sent Events, one session. Every frame's data carries `session` and `frame_seq`, which starts at 0 and rises by exactly 1. The frames are:
@@ -5625,6 +5637,7 @@ The scoped replication stream (design: `docs/design/local-sync-mode.md` §5). It
 - **Signatures.** They are hex ed25519 by the server's signing key (the verdict key, `QUIPU_SIGNING_KEY`), over `quipu::replicate_wire::message`. That is the domain tag `quipu-replicate/v1`, then length-prefixed fields. A follower pins the public key out of band.
 - **Refusals** are sent before any frame:
   - `400` for a scope the source does not serve, a store identity mismatch, or a `since` that is not a transaction of this source;
+  - `400` for an `expected_log_epoch` that is not the source's current epoch (`replication log epoch mismatch, rebuild required`). A relay whose own source ended its log also returns 400, except to a child that names the ended epoch (see **Epoch changes**);
   - `403` when an enrolled store's server holds no valid startup admission. A revoked admission also ends open sessions;
   - `409` with `code: "member_migration_boundary"` when `since` is older than the end of a graph's migration to or from another owner. The body names the graph. Take a new as-of share and follow from its `watermark_tx`;
   - `503` with `Retry-After` for `stream_capacity_exhausted` (the 64 shared stream slots), or `stream_signing_unavailable` (the server has no signing key, so it serves no unsigned stream). `stream_session_unavailable`, `stream_aborted: <reason>` and `stream_closed` are also 503.

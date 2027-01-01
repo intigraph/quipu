@@ -5,6 +5,7 @@
 use std::sync::Arc;
 
 use ring::signature::Ed25519KeyPair;
+use sha2::{Digest, Sha256};
 
 use super::*;
 use crate::applier::{Applier, Outcome};
@@ -56,6 +57,7 @@ pub(super) fn request(src: &Store, since: i64) -> StreamRequest {
         graphs: vec![BOARD.into()],
         context_graphs: vec![],
         since,
+        expected_log_epoch: Some(src.log_epoch().unwrap()),
         expected_store_id: src.store_id().unwrap(),
     }
 }
@@ -1010,6 +1012,94 @@ fn relay_shapes_bootstrap_and_tail_require_authenticated_history() {
             assert_ne!(dst.list_shapes().unwrap(), src.list_shapes().unwrap());
         }
     }
+}
+
+/// What a bound relay holds names an epoch only once its source signed it: an
+/// opening alone, a forged frame and an unsigned feed all leave it empty.
+#[test]
+fn a_bound_relay_holds_no_epoch_its_source_did_not_sign() {
+    let src = source();
+    let (key, stranger) = (identity(), identity());
+    let mut req = request(&src, 0);
+    req.graphs = vec!["ROOT".into()];
+    let (mut session, open) = Session::open(&src, &req, "empty".into(), key.clone()).unwrap();
+    let scope = session.scope().to_string();
+    let bind = |store: &Store| {
+        let mut applier = Applier::open(store).unwrap();
+        applier
+            .bind_relay(store, &req.expected_store_id, &key.public_key_hex(), &scope)
+            .unwrap();
+        applier.trust_stream(&key.public_key_hex(), &scope);
+        applier.follow_facts_only();
+        applier
+    };
+    let mut dst = Store::open_in_memory().unwrap();
+    let mut applier = bind(&dst);
+
+    // The unsigned feed of the same store, naming an epoch nobody signed.
+    let records = src
+        .changes_after(0, 1, Capture::OldAndNewValues, None)
+        .unwrap()
+        .records;
+    let (records, count) = (json!(records), records.len());
+    let tx = records[0]["tx"].clone();
+    let fake = json!({"store_id": req.expected_store_id, "log_epoch": "urn:uuid:unsigned"});
+    let page = json!({"since": 0, "source": fake, "records": records});
+    let part = json!({"source_tx": tx, "index": 0, "records": records,
+                      "digest_before": hex::encode(Sha256::digest(b""))})
+    .to_string();
+    let digest = hex::encode(Sha256::digest(part.as_bytes()));
+    let begin = json!({"source_tx": tx, "parts": 1, "records": count,
+                       "digest": digest, "since": 0});
+    let commit = json!({"source_tx": tx, "digest": digest, "since": 0, "source": fake});
+    for (name, data) in [
+        ("quipu.changes", page.to_string()),
+        ("quipu.changes.begin", begin.to_string()),
+        ("quipu.changes.part", part),
+        ("quipu.changes.commit", commit.to_string()),
+        ("quipu.asof", "{}".into()),
+        ("quipu.asof.begin", "{}".into()),
+    ] {
+        let outcome = applier.apply_frame(&mut dst, name, &data, 1).unwrap();
+        assert!(matches!(outcome, Outcome::Refused { .. }), "{name}");
+        assert_eq!(applier.held(), None, "{name}");
+    }
+    assert_eq!(dst.latest_tx_id().unwrap(), 0);
+
+    let (_, forged) = Session::open(&src, &req, "forged".into(), stranger.clone()).unwrap();
+    feed(&mut dst, &mut applier, &[forged], 1);
+    assert_eq!(applier.held(), None, "an opening under another key");
+    feed(&mut dst, &mut applier, std::slice::from_ref(&open), 1);
+    assert!(applier.session().is_some());
+    assert_eq!(applier.held(), None, "a signed opening alone");
+
+    let (frames, _) = session.poll(&src, 100, None).unwrap();
+    assert_eq!(frames.len(), 1, "only coverage: the scope has no row");
+    let mut altered = frames.clone();
+    let mut data: Json = serde_json::from_str(&frames[0].data).unwrap();
+    data["source"]["log_epoch"] = json!("urn:uuid:unsigned");
+    altered[0].data = data.to_string();
+    feed(&mut dst, &mut applier, &altered, 2);
+    assert_eq!(applier.held(), None, "coverage altered after signing");
+
+    // Verified coverage is enough, also after a restart.
+    feed(&mut dst, &mut applier, &[open], 3);
+    feed(&mut dst, &mut applier, &frames, 3);
+    let epoch = src.log_epoch().unwrap();
+    for applier in [&applier, &bind(&dst)] {
+        assert!(applier.progress().is_none());
+        assert_eq!(applier.held().unwrap().log_epoch, epoch);
+    }
+    // A newer signed epoch never replaces it: the replica must rebuild.
+    src.mint_log_epoch("replace log").unwrap();
+    let renewed = StreamRequest {
+        expected_log_epoch: None,
+        ..req.clone()
+    };
+    let (_, newer) = Session::open(&src, &renewed, "newer".into(), key.clone()).unwrap();
+    let outcomes = feed(&mut dst, &mut applier, &[newer], 4);
+    assert!(matches!(outcomes[0], Outcome::Rebootstrap { .. }));
+    assert_eq!(applier.held().unwrap().log_epoch, epoch);
 }
 
 #[test]

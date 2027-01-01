@@ -332,6 +332,22 @@ bootstrap watermark, is refused.
   key. A child pins its relay's key, never the master's: a coverage frame is
   an assertion by its signer, and the relay is the one asserting what it has
   sent.
+- A child that connects after the relay's source ended its epoch, and names
+  that epoch, gets a session that holds only the signed `epoch_end`. The relay
+  signs it only from a durable record that it verified its source's signature
+  on the end: an `epoch_end`, or a session opened on a newer epoch of the same
+  store. Without that record it refuses the child.
+- A follower names the epoch it holds (`Applier::held`): the epoch of its
+  applied progress or, before any transaction, of its verified coverage. A
+  scope without rows has only coverage, and its follower must still learn of
+  the end. Both come from frames that the pinned key signed. A bound relay
+  refuses unsigned `quipu.changes` and as-of frames, so no unsigned epoch can
+  become the held one.
+- `expected_log_epoch` in a stream request is optional. A source or relay
+  refuses a wrong one before it streams. A request without one comes from a
+  client that predates the field and is served unchecked, so that a source can
+  be upgraded before its followers. The signed session still names the epoch,
+  and `Rebootstrap` on a different one is then the follower's only protection.
 
 **Scope.** A relay serves only a subset of its own scope. A child request is
 resolved against the relay's pinned scope lists, never against graphs the

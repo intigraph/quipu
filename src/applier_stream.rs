@@ -248,7 +248,7 @@ impl Applier {
             return Ok(self.fault());
         };
         if name == event::SESSION {
-            return Ok(self.open_session(&frame));
+            return self.open_session(store, &frame);
         }
         // Every later frame continues the open session, exactly in order.
         let (Some(session), Some(seq)) = (frame["session"].as_str(), frame["frame_seq"].as_u64())
@@ -344,24 +344,26 @@ impl Applier {
         verify(&trust.public_key_hex, signed, signature)
     }
 
-    fn open_session(&mut self, frame: &Json) -> Outcome {
+    fn open_session(&mut self, store: &Store, frame: &Json) -> Result<Outcome> {
         self.chunk = None;
         self.end_session();
         let Some(trust) = self.stream.trust.clone() else {
-            return refused("no stream key is pinned for this replica");
+            return Ok(refused("no stream key is pinned for this replica"));
         };
         let (Some(id), Some(since), Some(scope)) = (
             frame["session"].as_str(),
             frame["since"].as_i64(),
             frame["scope"].as_str(),
         ) else {
-            return refused("session frame is incomplete");
+            return Ok(refused("session frame is incomplete"));
         };
         if frame["frame_seq"].as_u64() != Some(0) {
-            return self.fault();
+            return Ok(self.fault());
         }
         let Some(source) = source_of(frame) else {
-            return refused("session frame does not name its source store and log epoch");
+            return Ok(refused(
+                "session frame does not name its source store and log epoch",
+            ));
         };
         let signed = Signed::Session {
             session: id,
@@ -371,28 +373,38 @@ impl Applier {
             since,
         };
         if !self.signed_by_source(frame, &signed) {
-            return refused("session frame is not signed by the pinned stream key");
+            return Ok(refused(
+                "session frame is not signed by the pinned stream key",
+            ));
         }
         if let Some(outcome) = self.check_source(&source) {
-            return outcome;
+            // A store has one log epoch at a time. Its key signed another one
+            // for the store held here, so the held epoch is over.
+            if let Some(held) = self.held()
+                && held.store_id == source.store_id
+                && held.log_epoch != source.log_epoch
+            {
+                super::map::record_signed_end(store, held)?;
+            }
+            return Ok(outcome);
         }
         if scope != trust.scope {
-            return Outcome::Rebootstrap {
+            return Ok(Outcome::Rebootstrap {
                 reason: format!("stream scope {scope} is not this replica's {}", trust.scope),
-            };
+            });
         }
         let from = self.resume_point();
         if since > from {
-            return Outcome::Resume { from };
+            return Ok(Outcome::Resume { from });
         }
         self.stream.session = Some(Session {
             id: id.to_string(),
             frame_seq: 0,
             last_tx: since,
         });
-        Outcome::SessionOpened {
+        Ok(Outcome::SessionOpened {
             session: id.to_string(),
-        }
+        })
     }
 
     fn stream_tx(&mut self, store: &mut Store, frame: &Json) -> Result<Outcome> {
@@ -506,6 +518,7 @@ impl Applier {
                 }
             }
             "epoch_end" => {
+                super::map::record_signed_end(store, &source)?;
                 super::map::record_end(store, &source, reason)?;
                 self.end_session();
                 Outcome::Rebootstrap {

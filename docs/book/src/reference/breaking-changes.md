@@ -60,6 +60,62 @@ Rolling back Quipu does not undo a restore, stop a second writer or merge diverg
 
 **Required release approver:** Stiwi.
 
+## Upgrade a replication source before its relays
+
+**ID:** relay-log-epoch-source-first — **Status:** draft
+
+**Affected:** quipu (versions unknown)
+
+**Target platforms:** unknown (draft)
+
+An upgraded &#91;quipu.server.relay&#93; sends expected_log_epoch when it resumes POST /replicate/stream from its saved cursor, with any request_shapes setting. An older source does not know that field and refuses the request with 422, so a relay that is upgraded before its source stops. The stop starts when the open stream closes, for example at the restart of the relay. The relay retries every 2 seconds and keeps its store and cursor. It never retries without the field, because that would drop the check. With request_shapes = true (the default), its reads and GET /replica/ready return 503 shapes_revision_unknown. With request_shapes = false, it still answers reads from the data it already covers, but that data no longer advances and GET /replica/ready returns 503 staleness_unknown. The other order has no stop: an upgraded source, or an upgraded relay with children, serves a client that sends no expected_log_epoch as before. Such a client does not get the new check, see the steps below. A client of your own that sends a wrong expected_log_epoch gets 400. A &#91;quipu.server.replica&#93; hot standby follows /changes and is unaffected.
+
+**Source:** `https://github.com/intigraph/quipu/pull/2035`
+
+### Detect
+
+Read the relay's own log. A relay that was upgraded first repeats: relay upstream stream refused or unavailable (HTTP Some(422)): the upstream does not accept expected_log_epoch. Confirm with GET /version on the relay and on its upstream. On an upgraded source, the counter quipu_replicate_resumes_without_epoch_total in GET /metrics shows whether clients without the check remain. GET /replica/ready returning 503 rebuild is a different state: the source's log epoch really changed, and the relay needs a new copy.
+
+### Correct
+
+Operation: managed-source-first-relay-upgrade/v1. Separate admission required.
+
+**Correction packet:** `not supplied (draft)` — SHA256: unknown.
+
+1. Upgrade and restart the source. Older relays and other clients reconnect and continue from their cursors. Nothing below the source has to change in the same window.
+2. Upgrade the relays later, from upstream to downstream. Each one resumes from its stored cursor and the log epoch it already saved. It needs no new copy.
+3. If a relay went first and is stopped with 422, upgrade its source. The relay then reconnects without a restart. Do not delete its store, and do not reset its cursor.
+4. Change your own clients to save source.log_epoch from the signed session or the as-of share manifest with the cursor, and to send it as expected_log_epoch when they resume. Do this only after every source they use is upgraded, because an older source answers 422.
+5. Until a client sends the field, the source does not compare its epoch. After a new log epoch, a cursor of the old epoch whose number still exists gets 200 and the rows of the new epoch. The client must compare the log_epoch of the signed session with its own before it applies a row, and rebuild when they differ. The quipu applier does this.
+6. After all clients are changed, restart the source and watch quipu_replicate_resumes_without_epoch_total on the source and on each relay that has children. A restart closes every stream, so each remaining client is counted when it reconnects. An open stream is not counted again.
+7. If an upgraded relay reports rebuild, its saved epoch is no longer the source's epoch. Rebuild it from a fresh copy. Never put the new epoch on the old cursor.
+
+### Prerequisites
+
+- Exact affected and target releases are unknown until the release that ships this check is cut; this draft cannot ship.
+- Inventory every POST /replicate/stream client below each source: relays at every level, and any client of your own.
+- Know which of your own clients compare the log_epoch in the signed session with the one they saved. A client that does neither this nor sends expected_log_epoch cannot notice a new log epoch.
+
+### Validate
+
+- After the source upgrade, each older relay reports ready from GET /replica/ready with a source_tx that advances after a write to a subscribed graph.
+- After the relay upgrade, the relay log shows no new refused line, and the same check passes.
+- On the upgraded source, POST /replicate/stream with the current head as since returns 200 without expected_log_epoch, 400 with an old epoch, and 200 with the current epoch.
+
+### Roll back
+
+Roll back the relays first, then the source. An older relay works with an upgraded source, but an upgraded relay gets 422 from an older source.
+
+New writes do not change the procedure. An older source does not compare log epochs for any client, so each client must check the signed session itself.
+
+**Rollback packet:** `not supplied (draft)` — SHA256: unknown.
+
+**Data-loss limit:** The check runs before any frame is sent and writes nothing. The source, the relay's store and its cursor are unchanged by a refusal.
+
+**Release readiness:** incomplete: review_ref, approval_ref, status=ready, targets, affected exact versions, reviewed correction packet, reviewed rollback packet
+
+**Required release approver:** Stiwi.
+
 ## Upgrade the source before every pinned relay
 
 **ID:** scoped-relay-shapes-source-first — **Status:** draft

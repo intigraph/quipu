@@ -260,11 +260,13 @@ pub(crate) fn start(store: SharedStore, relay: Arc<Relay>) -> tokio::task::JoinH
 }
 
 fn request(relay: &Relay) -> StreamRequest {
-    let since = relay.applier.lock().progress().map_or(0, |p| p.source_tx);
+    let applier = relay.applier.lock();
     StreamRequest {
         graphs: relay.graphs.clone(),
         context_graphs: relay.context_graphs.clone(),
-        since,
+        since: applier.progress().map_or(0, |p| p.source_tx),
+        // Verified coverage counts too: a scope without rows never gets progress.
+        expected_log_epoch: applier.held().map(|s| s.log_epoch.clone()),
         expected_store_id: relay.upstream_store_id.clone(),
     }
 }
@@ -328,6 +330,34 @@ impl HttpUpstream {
     }
 }
 
+/// What a refusal's status says beyond its number. An upstream that predates
+/// `expected_log_epoch` refuses the unknown field with 422. The relay never
+/// retries without it: that would drop the check it asked for.
+fn refusal_hint(status: Option<u16>, sent_epoch: bool) -> &'static str {
+    if sent_epoch && status == Some(422) {
+        ": the upstream does not accept expected_log_epoch, so it is probably older than this \
+         relay. Upgrade the upstream; this relay keeps its store and then reconnects by itself"
+    } else {
+        ""
+    }
+}
+
+// A probe may return a full page in one read. Only pass its first
+// session frame to the normal signature and source checks.
+fn probe_session(reader: impl std::io::Read) -> Option<String> {
+    use std::io::{BufRead, BufReader};
+    let mut reader = BufReader::new(reader.take(64 * 1024));
+    let mut frame = String::new();
+    while reader.read_line(&mut frame).ok()? != 0 {
+        if frame.ends_with("\n\n") {
+            let events = SseParser::default().push(&frame);
+            return matches!(events.as_slice(), [(event, _)] if event == quipu::replicate_wire::event::SESSION)
+                .then_some(frame);
+        }
+    }
+    None
+}
+
 impl Upstream for HttpUpstream {
     fn requests_shapes(&self) -> bool {
         self.request_shapes
@@ -340,10 +370,7 @@ impl Upstream for HttpUpstream {
         let url = format!("{}/replicate/stream", self.url.trim_end_matches('/'));
         let credential_file = self.credential_file.clone();
         let request_shapes = self.request_shapes;
-        let body = serde_json::json!({
-            "graphs": request.graphs, "context_graphs": request.context_graphs,
-            "since": request.since, "expected_store_id": request.expected_store_id,
-        });
+        let mut body = request;
         Box::pin(async move {
             let (chunks, received) = tokio::sync::mpsc::channel::<String>(64);
             let (opened, ready) = tokio::sync::oneshot::channel::<bool>();
@@ -373,17 +400,33 @@ impl Upstream for HttpUpstream {
                 if let Some(header) = credential {
                     request = request.set("Authorization", &header);
                 }
-                let response = match request.send_string(&body.to_string()) {
-                    Ok(response) if response.status() == 200 => response,
-                    result => {
-                        // Never format an upstream body/error: it may reflect
-                        // the credential. A redirect is not an open stream.
-                        let status = match result {
-                            Ok(response) => Some(response.status()),
-                            Err(ureq::Error::Status(status, _)) => Some(status),
-                            Err(_) => None,
-                        };
-                        eprintln!("relay upstream stream refused or unavailable (HTTP {status:?})");
+                let send = |body: &StreamRequest| {
+                    // Keep only the status. An error body may reflect credentials.
+                    let json = serde_json::to_string(body).expect("serializable stream request");
+                    match request.clone().send_string(&json) {
+                        Ok(response) if response.status() == 200 => Ok(response),
+                        Ok(response) => Err(Some(response.status())),
+                        Err(ureq::Error::Status(status, _)) => Err(Some(status)),
+                        Err(_) => Err(None),
+                    }
+                };
+                let mut result = send(&body);
+                // A cursor refusal is unsigned. Probe only the signed opening
+                // of a fresh session so the applier can authenticate a change
+                // of lineage even if we missed the live epoch_end.
+                let probe = body.expected_log_epoch.is_some() && matches!(result, Err(Some(400)));
+                if probe {
+                    body.since = 0;
+                    body.expected_log_epoch = None;
+                    result = send(&body);
+                }
+                let response = match result {
+                    Ok(response) => response,
+                    Err(status) => {
+                        eprintln!(
+                            "relay upstream stream refused or unavailable (HTTP {status:?}){}",
+                            refusal_hint(status, body.expected_log_epoch.is_some())
+                        );
                         let _ = opened.send(false);
                         return;
                     }
@@ -400,6 +443,12 @@ impl Upstream for HttpUpstream {
                 }
                 let _ = opened.send(true);
                 let mut reader = response.into_reader();
+                if probe {
+                    if let Some(frame) = probe_session(reader) {
+                        let _ = chunks.blocking_send(frame);
+                    }
+                    return;
+                }
                 let mut buffer = [0u8; 8192];
                 let mut pending = Vec::new();
                 while let Ok(n) = reader.read(&mut buffer) {

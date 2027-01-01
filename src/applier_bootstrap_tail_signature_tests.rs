@@ -24,6 +24,7 @@ fn altered_tail_is_refused(remove_signature: bool) {
         graphs: vec!["ROOT".into(), BOARD.into()],
         context_graphs: vec![],
         since: manifest["watermark_tx"].as_i64().unwrap(),
+        expected_log_epoch: Some(manifest["source"]["log_epoch"].as_str().unwrap().into()),
         expected_store_id: src.store_id().unwrap(),
     };
     let (mut session, opening) = crate::replicate_source::Session::open(
@@ -113,6 +114,7 @@ fn recomputed_chunk_chain_cannot_replace_a_source_transaction_signature() {
         graphs: vec!["ROOT".into(), BOARD.into()],
         context_graphs: vec![],
         since: manifest["watermark_tx"].as_i64().unwrap(),
+        expected_log_epoch: Some(manifest["source"]["log_epoch"].as_str().unwrap().into()),
         expected_store_id: src.store_id().unwrap(),
     };
     let (session, opening) = crate::replicate_source::Session::open(

@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, VecDeque};
 #[serde(deny_unknown_fields)]
 pub(crate) struct Coordinate {
     pub(crate) store_id: String,
-    log_epoch: String,
+    pub(crate) log_epoch: String,
     pub(crate) local_tx: i64,
 }
 

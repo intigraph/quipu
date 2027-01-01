@@ -563,6 +563,7 @@ fn owner_stream_hides_apply_and_requires_delivery_before_nonce() {
                 let request = StreamRequest {
                     graphs: vec![B_DATA.into()],
                     context_graphs: vec![],
+                    expected_log_epoch: None,
                     expected_store_id: read.route.store_id.clone(),
                     since: 0,
                 };
@@ -702,6 +703,7 @@ fn owner_copy_hides_an_unpublished_apply_and_the_stream_continues_it() {
             let request = StreamRequest {
                 graphs: copy.manifest.scope.clone(),
                 context_graphs: vec![],
+                expected_log_epoch: Some(copy.manifest.source.log_epoch.clone()),
                 expected_store_id: copy.manifest.source.store_id.clone(),
                 since: copy.manifest.watermark_tx,
             };

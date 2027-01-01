@@ -296,6 +296,7 @@ pub(super) async fn open(
                 graphs: request.graphs,
                 context_graphs: request.context_graphs,
                 since: owner.pin.local_tx,
+                expected_log_epoch: Some(owner.pin.log_epoch.clone()),
                 expected_store_id: owner.pin.store_id.clone(),
             };
             let opened =

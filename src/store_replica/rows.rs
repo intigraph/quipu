@@ -67,6 +67,7 @@ pub(crate) fn require_fresh_target(store: &Store, catalog: &[Table]) -> Result<(
         "replica_applied_tx",
         "replica_bootstrap_admission",
         "replica_source_end",
+        "replica_signed_end",
         "replica_coverage",
         "replica_stop",
     ] {

@@ -14,7 +14,7 @@ pub(crate) mod asof;
 #[path = "replicate_challenge_timing.rs"]
 pub(crate) mod replicate_challenge_timing;
 #[path = "replicate_stream.rs"]
-mod replicate_stream;
+pub(crate) mod replicate_stream;
 
 pub(crate) fn acquisition_routes() -> axum::Router<SharedStore> {
     axum::Router::new()

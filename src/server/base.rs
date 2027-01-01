@@ -210,6 +210,7 @@ pub(crate) async fn metrics_handler(
     super::handle::writer_timing::render(&mut body);
     super::handle::resolution_cache::render(&mut body);
     super::publication::replicate_challenge_timing::render(&mut body);
+    super::publication::replicate_stream::render(&mut body);
     Ok((
         [(
             axum::http::header::CONTENT_TYPE,

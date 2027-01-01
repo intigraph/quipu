@@ -271,6 +271,7 @@ fn unknown_frame_invalidates_a_previously_valid_freshness_proof() {
         graphs: vec!["ROOT".into(), BOARD.into()],
         context_graphs: vec![],
         since: manifest["watermark_tx"].as_i64().unwrap(),
+        expected_log_epoch: Some(manifest["source"]["log_epoch"].as_str().unwrap().into()),
         expected_store_id: src.store_id().unwrap(),
     };
     let (mut session, opening) = crate::replicate_source::Session::open(
