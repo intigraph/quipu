@@ -47,7 +47,7 @@ Operation: managed-source-first-relay-upgrade/v1. Separate admission required.
 
 ### Roll back
 
-Start the earlier release on the same source database. The stored data has the same form in both versions. Followers keep what they have.
+Start the earlier release on the same source database. The facts are stored in the same form in both versions. Followers keep what they have. If the source has &#96;cas&#96; write grants, also revoked ones, replace them first. Otherwise 0.19.27 refuses all scoped writers with 403. The packet links to the commands.
 
 The fault returns with the earlier release: followers lose a fact again at the next such retraction, and a follower that starts from transaction 0 lacks these facts. Read them from the source.
 
@@ -106,7 +106,7 @@ Operation: explicit-independent-recovery/v1. Separate admission required.
 
 ### Roll back
 
-Install the earlier release and remove --independent-recovery from your commands. 0.19.27 does not know the option and exits with status 2. The refusal is gone again, so check by hand that no other writer is running. The stored data has the same form in both versions.
+Install the earlier release and remove --independent-recovery from your commands. 0.19.27 does not know the option and exits with status 2. The refusal is gone again, so check by hand that no other writer is running. The facts are stored in the same form in both versions. If the store has &#96;cas&#96; write grants, also revoked ones, replace them first. Otherwise 0.19.27 refuses all scoped writers with 403. The packet links to the commands.
 
 0.19.27 opens, reads and writes a store that 0.20.0 restored. Going back does not undo a restore and does not stop a second writer. If two copies were written to, stop both, keep both databases with their ownership files, and compare them before you choose one.
 
@@ -165,7 +165,7 @@ Operation: managed-source-first-relay-upgrade/v1. Separate admission required.
 
 ### Roll back
 
-Go back from the last child up to the source. On each relay, remove &#96;max_staleness_ms&#96; and &#96;request_shapes&#96; first, because 0.19.27 refuses unknown fields in this table and does not start. On the source, remove &#91;quipu.server.scoped_replication&#93; if you added it.
+Go back from the last child up to the source. On each relay, remove &#96;max_staleness_ms&#96; and &#96;request_shapes&#96; first, because 0.19.27 refuses unknown fields in this table and does not start. On the source, remove &#91;quipu.server.scoped_replication&#93; if you added it. If the source has &#96;cas&#96; write grants, also revoked ones, replace them first. Otherwise 0.19.27 refuses all scoped writers with 403. The packet links to the commands.
 
 0.19.27 opens the databases that 0.20.0 made, on the source and on the relays, and goes on copying. To stop sending shape history to graph-scoped followers, unset QUIPU_SCOPED_REPLICATION_ALLOW_SHAPES and restart the source. Histories that were already copied stay on the relay.
 

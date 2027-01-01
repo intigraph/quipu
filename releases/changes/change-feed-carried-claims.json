@@ -30,7 +30,7 @@
       "If a retraction on an older store answers `claim takeover refused`, nothing was written. Retract the later source first, then the first one."
     ],
     "packet_ref": "https://github.com/intigraph/quipu/blob/main/releases/packets/change-feed-carried-claims.md#correct",
-    "packet_sha256": "6d6ac362480167c13f56729a551c03651dd5d16cd96c33e95e66da0923db567f"
+    "packet_sha256": "52cd69918840e1e1c23923640086941e1862bd86a5a2c2d781b3a51b04d92810"
   },
   "validation": [
     "After one of two sources takes a fact back, the source store and every follower still have it.",
@@ -38,11 +38,11 @@
     "Each listed fact is present on the source and on the followers that were built again."
   ],
   "rollback": {
-    "before_new_writes": "Start the earlier release on the same source database. The stored data has the same form in both versions. Followers keep what they have.",
+    "before_new_writes": "Start the earlier release on the same source database. The facts are stored in the same form in both versions. Followers keep what they have. If the source has `cas` write grants, also revoked ones, replace them first. Otherwise 0.19.27 refuses all scoped writers with 403. The packet links to the commands.",
     "after_new_writes": "The fault returns with the earlier release: followers lose a fact again at the next such retraction, and a follower that starts from transaction 0 lacks these facts. Read them from the source.",
     "data_loss_limit": "The source loses nothing in either direction. Followers of an earlier release can lack facts that the source holds.",
     "packet_ref": "https://github.com/intigraph/quipu/blob/main/releases/packets/change-feed-carried-claims.md#roll-back",
-    "packet_sha256": "6d6ac362480167c13f56729a551c03651dd5d16cd96c33e95e66da0923db567f"
+    "packet_sha256": "52cd69918840e1e1c23923640086941e1862bd86a5a2c2d781b3a51b04d92810"
   },
   "required_approver": "Stiwi",
   "review_ref": null,

@@ -48,7 +48,7 @@
       "For graph-scoped credentials only: set `request_shapes = false`, or assign the shape histories under [quipu.server.scoped_replication.shape_scopes] and then start the source with QUIPU_SCOPED_REPLICATION_ALLOW_SHAPES=true. Histories that are not assigned are not sent."
     ],
     "packet_ref": "https://github.com/intigraph/quipu/blob/main/releases/packets/scoped-relay-shapes-source-first.md#correct",
-    "packet_sha256": "007b2d26b44827c5d80f4619f4f32336fc7086b074ad9b1f878e292f27bd8e7f"
+    "packet_sha256": "fba5b93f3b080a6a37f1b9a70b69462c933692bf137e16b61d935a62a34e4e10"
   },
   "validation": [
     "GET /replica/ready on each relay answers 200 with a `shapes_revision`. With `request_shapes = false` the revision is null.",
@@ -58,11 +58,11 @@
     "A read-only standby with [quipu.server.replica] keeps following its source without a change."
   ],
   "rollback": {
-    "before_new_writes": "Go back from the last child up to the source. On each relay, remove `max_staleness_ms` and `request_shapes` first, because 0.19.27 refuses unknown fields in this table and does not start. On the source, remove [quipu.server.scoped_replication] if you added it.",
+    "before_new_writes": "Go back from the last child up to the source. On each relay, remove `max_staleness_ms` and `request_shapes` first, because 0.19.27 refuses unknown fields in this table and does not start. On the source, remove [quipu.server.scoped_replication] if you added it. If the source has `cas` write grants, also revoked ones, replace them first. Otherwise 0.19.27 refuses all scoped writers with 403. The packet links to the commands.",
     "after_new_writes": "0.19.27 opens the databases that 0.20.0 made, on the source and on the relays, and goes on copying. To stop sending shape history to graph-scoped followers, unset QUIPU_SCOPED_REPLICATION_ALLOW_SHAPES and restart the source. Histories that were already copied stay on the relay.",
     "data_loss_limit": "No source data is changed. A relay holds only copies and can be built again from its source.",
     "packet_ref": "https://github.com/intigraph/quipu/blob/main/releases/packets/scoped-relay-shapes-source-first.md#roll-back",
-    "packet_sha256": "007b2d26b44827c5d80f4619f4f32336fc7086b074ad9b1f878e292f27bd8e7f"
+    "packet_sha256": "fba5b93f3b080a6a37f1b9a70b69462c933692bf137e16b61d935a62a34e4e10"
   },
   "required_approver": "Stiwi",
   "review_ref": null,

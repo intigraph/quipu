@@ -47,7 +47,7 @@
       "If the refusal names an enrolled, retired, incomplete or malformed store, stop and keep the files. The option does not lift these refusals."
     ],
     "packet_ref": "https://github.com/intigraph/quipu/blob/main/releases/packets/enforced-restore-explicit-recovery.md#correct",
-    "packet_sha256": "d7b2eadec4d6c52ea9b932fd2aba594e79435b04281dd8bd315e0441f66ea9dc"
+    "packet_sha256": "4c9322a6aee2f465fd61929ade3e3e2d05c2c11bd0787c5b5d10f4e2a05ff42b"
   },
   "validation": [
     "Without the option, restoring an enforced snapshot exits with status 1 and creates no file at the new path.",
@@ -57,11 +57,11 @@
     "Restoring a copy of a store that was never enforced still works without the option."
   ],
   "rollback": {
-    "before_new_writes": "Install the earlier release and remove --independent-recovery from your commands. 0.19.27 does not know the option and exits with status 2. The refusal is gone again, so check by hand that no other writer is running. The stored data has the same form in both versions.",
+    "before_new_writes": "Install the earlier release and remove --independent-recovery from your commands. 0.19.27 does not know the option and exits with status 2. The refusal is gone again, so check by hand that no other writer is running. The facts are stored in the same form in both versions. If the store has `cas` write grants, also revoked ones, replace them first. Otherwise 0.19.27 refuses all scoped writers with 403. The packet links to the commands.",
     "after_new_writes": "0.19.27 opens, reads and writes a store that 0.20.0 restored. Going back does not undo a restore and does not stop a second writer. If two copies were written to, stop both, keep both databases with their ownership files, and compare them before you choose one.",
     "data_loss_limit": "The refusal itself loses nothing. A restore never contains what was written after the snapshot. If two copies were written to, choosing one drops the later writes of the other unless you carry them over.",
     "packet_ref": "https://github.com/intigraph/quipu/blob/main/releases/packets/enforced-restore-explicit-recovery.md#roll-back",
-    "packet_sha256": "d7b2eadec4d6c52ea9b932fd2aba594e79435b04281dd8bd315e0441f66ea9dc"
+    "packet_sha256": "4c9322a6aee2f465fd61929ade3e3e2d05c2c11bd0787c5b5d10f4e2a05ff42b"
   },
   "required_approver": "Stiwi",
   "review_ref": null,

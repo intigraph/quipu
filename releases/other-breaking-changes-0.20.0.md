@@ -11,8 +11,9 @@ an error, or stop a service. Most of group D only refuses a call that was wrong 
 had no effect before.
 
 Groups A to C were tried on Linux x86-64 with invented stores, with the 0.19.27
-release and a development build of 0.20.0. Group D was checked against the merged
-changes; only part of it was tried.
+release and a development build of 0.20.0. That includes each command and setting
+to type in, but the witness was a test server. Group D was checked against the
+merged changes; only part of it was tried.
 
 ## A. Can lose data
 
@@ -20,14 +21,15 @@ changes; only part of it was tried.
 |---|---|---|
 | **Webhooks skip events (#1743).** After 8 failed attempts, about 2 to 6 minutes, the server gives up on a batch and goes on with the next one. Before, it kept trying. | Everyone with a webhook subscription whose receiver can be away for longer, or refuses the new body field `delivery_id` | Let the receiver accept `delivery_id` and repeated events. Raise `push_max_attempts` in `[quipu.events]`; 600 covers at least a day. Alert on `quipu_push_undelivered_total`. [Send skipped events again](#send-skipped-webhook-events-again) before they are pruned, by default after 30 days. |
 | **Retracting an episode now also removes its facts in named graphs (#1744).** Before, the answer counted them as retracted, but they stayed. | Everyone who calls `/episode/retract` or `quipu_retract_episode` for an episode with facts in a named graph | Before each call, check that nobody still needs these facts. After a mistake, send the episode again; the history also keeps the facts. To remove facts that an earlier version left behind, repeat the call. |
-| **Removing a rule also withdraws the facts that only this rule derived (#1909).** Replacing a shape set without the rule does the same. Before, they stayed. A new rule now derives from all stored facts at once. A file with a rule that cannot run is refused as a whole. | Everyone who loads shapes with rules into a server | Keep every rule whose results you need. Loading the rule again derives them again. Correct the rules that the error names. To withdraw what a rule removed earlier left behind, send `{"withdraw": ["RULE_ID"]}` to `/reason`. |
+| **Removing a rule also withdraws the facts that only this rule derived (#1909).** Replacing a shape set without the rule does the same. Before, they stayed. A new rule now derives from all stored facts at once. A file with a rule that cannot run is refused as a whole. | Everyone who loads or removes shapes with rules, on a server (`/shapes`) or on the command line (`quipu shapes load` and `quipu shapes remove`) | Keep every rule whose results you need. Loading the rule again derives them again. Correct the rules that the error names. To withdraw what a rule removed earlier left behind, send `{"withdraw": ["RULE_ID"]}` to `/reason`. On the command line, load the old shape set once more and remove it again. |
 
 ## B. Changes answers without an error
 
 | What changes | Who is affected | What to do |
 |---|---|---|
-| **Named queries use the `graph` that you name (#1741).** Before, the answer came from ROOT. An unknown graph, `graphs`, `fork` and `include_kinds` are now refused. | Everyone who sends `graph` to `/ask` or `quipu_ask` | Name a registered graph, a dataset or ROOT. If you relied on the old answer, leave out `graph` or name ROOT. |
+| **Named queries use the `graph` that you name (#1741).** Before, the answer came from ROOT. An unknown graph, `graphs`, `fork` and `include_kinds` are now refused. | Everyone who sends `graph` to `/ask` or `quipu_ask` | Name a registered graph or a dataset. If you relied on the old answer, leave out `graph` or send `"graph": "urn:quipu:graph:root"`. The short name `ROOT` gets HTTP 400. |
 | **Search returns an IRI once for each graph that holds it (#1534).** Before, it came once. With the same `limit` you can get fewer different IRIs. | Everyone who searches more than one graph | Use `graph` and `entity` together as the key, or combine the rows yourself. Raise `limit` if you need as many IRIs as before. |
+| **Keyword search leaves frozen graphs out (#1981).** Before, it found their entries. Now the answer is still 200, but says `"complete": false` and lists the graphs in `search_scope.frozen_graphs`. A search that names a frozen graph fails. | Everyone who searches after `quipu graph freeze` | Check `complete` before you treat "not found" as true. Run `quipu graph thaw <IRI>` if the graph must be found, or read it with SPARQL and `FROM <IRI>`. |
 
 On a server with graph sets, the first lines about moved graphs in group C also
 belong here. `COUNT` over attached files can also return a lower, correct number
@@ -38,9 +40,10 @@ belong here. `COUNT` over attached files can also return a lower, correct number
 | What changes | Who is affected | What to do |
 |---|---|---|
 | **The server does not start if its witness fails a check (#1957, #1984).** The witness must refuse a second create of the same key. Dry runs of set cutover and set reverse check it too. | Enrolled stores, including the owners in `[quipu.graph_sets]` | Before you upgrade, allow read and conditional create on `<prefix>-probe/*`, and make sure that [the witness server is suitable](../docs/book/src/getting-started/configuration.md#what-the-witness-server-must-do). Garage 2.2.0 and 2.6.0 are not. If the witness accepts a second create, do not go back to 0.19.27 to get around the check: two hosts could then own one store. |
-| **Feeds and projections answer 503 for a moved graph (#1876, #1882).** Without a graph name, `/changes` answers 200 but leaves moved graphs out, and its cursor moves on. Before, both gave old records from the central file. | Readers of a server with `[quipu.graph_sets]` enabled | Read a moved graph from the feed of its owner, with a new checkpoint. For current data, send `/query` with `FROM` or `GRAPH` and turn on `central_reads`. Check the header `X-Quipu-Coverage`. |
-| **Searches, exports and writes that need a moved graph fail with `graph_moved` (#1959, #1963, #1987).** A search that does not name it answers, but leaves it out and says `"complete": false`. Before, all of them used the old copy and said nothing. | Users of a server with `[quipu.graph_sets]` enabled | Send the request to the owner. Check `complete` and `search_scope.moved_graphs` before you treat "not found" as true. Keep class graphs and policy evidence in the file of the writer. |
-| **Exports of a frozen graph fail (#1981).** Before, they wrote an empty result and reported success. Keyword search leaves frozen graphs out and lists them in `search_scope.frozen_graphs`; if you name one, it fails. | Everyone who uses `quipu graph freeze`, above all with scheduled exports | Run `quipu graph thaw <IRI>` before the export, or read the graph with SPARQL. Check the exports that you already have: those of frozen graphs are empty. |
+| **Feeds and projections answer 503 for a moved graph (#1876, #1882).** Without a graph name, `/changes` answers 200 but leaves moved graphs out, and its cursor moves on. Before, both gave old records from the central file. | Readers of a server with `[quipu.graph_sets]` enabled | For current data, turn on `central_reads` and send `/query` with `FROM <IRI>` or `GRAPH <IRI>`. The request field `graph` gets 400. The server has no feed for a moved graph. To follow one, [start a reader on the owner file](#follow-a-moved-graph) and begin with a new checkpoint. Check the header `X-Quipu-Coverage`. |
+| **Searches, exports and writes that need a moved graph fail with `graph_moved` (#1959, #1963, #1987).** A search that does not name it answers, but leaves it out and says `"complete": false`. Before, all of them used the old copy and said nothing. | Users of a server with `[quipu.graph_sets]` enabled | Write with `/update`, which reaches the owner file, not with `/knot`. `/episode` needs [`episodes = true`](../docs/book/src/getting-started/configuration.md#graph-sets-several-graphs-per-owner-file). `/episode/retract` answers 200 but leaves facts in a moved graph; delete those with `/update`. Search and export with `/query` and `FROM <IRI>`, or on a [reader of the owner file](#follow-a-moved-graph). Check `complete` and `search_scope.moved_graphs` before you treat "not found" as true. Keep class graphs and policy evidence in the file of the writer. |
+| **Exports of a frozen graph fail (#1981).** Before, they wrote an empty result and reported success. | Everyone who uses `quipu graph freeze`, above all with scheduled exports | Run `quipu graph thaw <IRI>` before the export, or read the graph with SPARQL and `FROM <IRI>`. The request field `graph` finds nothing in a frozen graph and reports no error. Check the exports that you already have: those of frozen graphs are empty. |
+| **The Python client raises an error when a call with a token is redirected (#1735).** Before, it followed the redirect and sent the token to the new address too. Writes did not work that way either: they arrived as `GET` and failed, for example with HTTP 405. | Python programs whose `base_url` redirects, for example from HTTP to HTTPS | Set `base_url` to the final address. |
 
 ## D. All others
 
@@ -74,7 +77,6 @@ These calls now stop with exit status 2 and do nothing.
 | `quipu_search` refuses a `context_similarity_floor` below 0.52 (#1719). | MCP clients that set it | Use 0.52 or more. |
 | A SPARQL `SERVICE` call is refused if the remote is below a trust or freshness floor, also with `SERVICE SILENT` (#1765). | Servers with a floor in `[quipu.labels]` | Correct the label of the remote, or lower the floor. |
 | Two principals in a delegation chain that each hold `*` beside named graphs no longer pass on `*` (#1891). Together they could write to every graph before. | Setups with such grants | Name the graphs that both share, or make `*` the only `authorityOver` value. |
-| The Python client does not follow a redirect for a request with a credential and raises an error (#1735). | Python programs behind a redirect, for example from HTTP to HTTPS | Set `base_url` to the final address. |
 
 ### Rust library and removed files
 
@@ -93,12 +95,17 @@ Change such programs before you upgrade the server. 0.20.0 adds these fields:
 | Answer | New fields |
 |---|---|
 | `GET /events` | `history_lost`, `pruned_through` (#1775) |
-| `GET /changes` with graph sets | `coverage` (#1882) |
+| `GET /changes`, `/events` and `/events/graph`, and `POST /projections`, with graph sets | `coverage` (#1882) |
+| Messages on `/feed/ws` with graph sets | `coverage`, in the message and in the `data` of changes (#1882) |
+| `GET /graphs` with graph sets | `moved`, on a moved graph |
 | Webhook body | `delivery_id` (#1743) |
 | `entity.lapsed` event | `event_id` in the payload (#1743) |
 | `POST /episode/retract` | `graphs` (#1744) |
 | `POST /shapes`, if rules are involved | `rules` (#1909) |
-| `POST /search` | more fields in `search_scope` |
+| `POST /reason` | `rejected` (#1909) |
+| `POST /search` | `excluded_graph_prefixes`, `prefix_excluded`, `searched` and `skipped` in `search_scope` |
+| `POST /hybrid_search` | `excluded_graph_prefixes`, `prefix_excluded` in `search_scope` |
+| Searches that leave out a frozen or moved graph | `frozen_graphs` or `moved_graphs` in `search_scope`, and `complete` is false (#1981, #1959) |
 | `quipu store restore` | `exclusive`, `store_id` (#1890) |
 
 `GET /changes` on a single store has no new field. That changes only if #2042 is
@@ -106,23 +113,85 @@ part of the release: it adds `carried`.
 
 ## Send skipped webhook events again
 
-1. Find the line in the server log that contains `push: ALERT`. It names the
-   subscription and the skipped offsets, for example `offsets (0, 13] skipped`.
-2. Make sure that the receiver works again and accepts repeated events.
-3. Set the cursor back to the first number of that line:
+1. Make sure that the receiver works again and accepts repeated events.
+2. Find all lines in the server log that contain `push: ALERT` and name the
+   subscription, from the start of the outage on. One outage writes a line for
+   each skipped batch:
+
+   ```text
+   push: ALERT delivery d-1-2-4 to 'board' UNDELIVERED after 8 attempts; offsets (2, 4] skipped ...
+   push: ALERT delivery d-1-4-6 to 'board' UNDELIVERED after 8 attempts; offsets (4, 6] skipped ...
+   ```
+
+3. Take the **lowest** first number of all these lines, here `2`. If you take the
+   number of a later line, the events before it stay lost.
+4. Ask whether these events still exist. `"history_lost": true` in the answer
+   means that some of them are already deleted:
+
+   ```sh
+   curl -s "http://SERVER/events?since=LOWEST&limit=1" -H "Authorization: Bearer $TOKEN"
+   ```
+
+5. Set the cursor back to that number. Do this for each subscription with its own
+   lowest number:
 
    ```sh
    curl -s -X POST http://SERVER/events/commit \
      -H 'Content-Type: application/json' -H "Authorization: Bearer $TOKEN" \
-     -d '{"consumer_id": "sub:SUBSCRIPTION", "offset": 0}'
+     -d '{"consumer_id": "sub:SUBSCRIPTION", "offset": LOWEST}'
    ```
 
 The server sends every event after that offset again, also those that the
 receiver already has.
 
+## Follow a moved graph
+
+Start a second, read-only server on the owner file, on the same host. The owner
+file is `<file_id>.db` in the `root` directory of `[quipu.graph_sets]`. Start it
+in a directory with its own configuration, without `[quipu.graph_sets]`:
+
+```sh
+quipu-server --read-only --primary-url http://SERVER --db OWNER_FILE --bind 127.0.0.1:3031
+```
+
+It answers `/changes`, `/events/graph`, `/search` and `/export` for the graphs in
+that file and refuses writes. Its feed has its own `store_id`, `log_epoch` and
+offsets, so old checkpoints do not fit. It has its own access settings; protect it
+like the main server.
+
 ## Going back
 
-0.19.27 ignores `push_max_attempts`, so you can leave it in. New settings for
-relays and scoped replication must go first; see the relay record in
-[BREAKING-CHANGES.md](BREAKING-CHANGES.md). Going back does not bring back
-retracted or withdrawn facts and does not send skipped events.
+Do these steps before you start 0.19.27. All of them concern things that exist
+only since 0.20.0, so skip those that you never used.
+
+1. **Replace every stored `cas` grant.** One is enough, even a revoked one, to
+   make 0.19.27 refuse all scoped writers with HTTP 403. List them:
+
+   ```sh
+   sqlite3 store.db "SELECT payload FROM writer_grants WHERE payload LIKE '%\"cas\"%'"
+   ```
+
+   Save each one as a file. Set `operations` to `["update"]` and `revoked` to
+   `true`, remove `cas_scope`, and raise `revision`. Then store it:
+
+   ```sh
+   quipu graph writer-grant grant.json --db store.db
+   ```
+
+   If you have already gone back, the same command of 0.19.27 works too.
+2. **Remove credentials with `read_only` or `grant`** from the registry files,
+   each as a whole entry. With a `read_only` entry, 0.19.27 starts but refuses
+   every named credential in that file with 401. With a `grant` entry it does not
+   start. Do not remove only the field `read_only`: the reader could then write.
+3. **Remove `episodes` from `[quipu.graph_sets]`.** 0.19.27 does not start with
+   it. New settings for relays and scoped replication must go too; see the relay
+   record in [BREAKING-CHANGES.md](BREAKING-CHANGES.md).
+4. **Do not go back with `legacy_witness_config`.** 0.19.27 refuses this setting,
+   and without it, it refuses the enrolled store.
+5. **List each graph that `exclude_graph_prefixes` hides** by its full name in
+   `exclude_graphs`. 0.19.27 ignores the prefixes, so its search would show these
+   graphs.
+
+0.19.27 also ignores `push_max_attempts` and `push_signing_key_file`. You can
+leave them in, but webhooks go out without a signature. Going back does not bring
+back retracted or withdrawn facts and does not send skipped events.

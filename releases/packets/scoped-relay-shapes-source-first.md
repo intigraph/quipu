@@ -92,6 +92,11 @@ still request shapes answer 503. Histories already copied stay on the relay.
    not start while either is present.
 3. Start 0.19.27 on the relay. It can use the database that 0.20.0 made.
 4. On the source, remove `[quipu.server.scoped_replication]` if you added it.
-   0.19.27 does not start with it. Then start 0.19.27 on the same database.
+   0.19.27 does not start with it.
+5. If the source store has `cas` write grants, also revoked ones, replace them
+   before you go on. Otherwise 0.19.27 refuses all scoped writers with 403.
+   [Going back](../other-breaking-changes-0.20.0.md#going-back) has the
+   commands, and more settings that 0.19.27 does not accept.
+6. Start 0.19.27 on the source with the same database.
 
 No source data is changed in either direction.

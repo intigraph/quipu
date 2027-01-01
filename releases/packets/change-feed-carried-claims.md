@@ -44,8 +44,12 @@ present:
 
 ## Roll back
 
-1. Start the earlier release on the same source database. The stored data has
+1. If the source store has `cas` write grants, also revoked ones, replace them
+   first. Otherwise 0.19.27 refuses all scoped writers with 403.
+   [Going back](../other-breaking-changes-0.20.0.md#going-back) has the
+   commands, and more settings that 0.19.27 does not accept.
+2. Start the earlier release on the same source database. The facts are stored in
    the same form in both versions.
-2. Followers keep what they have. But the next time one of several sources takes
+3. Followers keep what they have. But the next time one of several sources takes
    a fact back, they lose it again, and so does every follower that starts from
    transaction 0. Read such facts from the source until you upgrade again.

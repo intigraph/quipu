@@ -84,10 +84,14 @@ report the refusal. Do not let them try again with `--independent-recovery`.
 
 ## Roll back
 
-1. Stop the server and install the earlier release.
-2. Remove `--independent-recovery` from your commands. 0.19.27 does not know the
+1. If the restored store has `cas` write grants, also revoked ones, replace them
+   first. Otherwise 0.19.27 refuses all scoped writers with 403.
+   [Going back](../other-breaking-changes-0.20.0.md#going-back) has the
+   commands, and more settings that 0.19.27 does not accept.
+2. Stop the server and install the earlier release.
+3. Remove `--independent-recovery` from your commands. 0.19.27 does not know the
    option and exits with status 2.
-3. Start the earlier release on the same database. 0.19.27 opened, read and
+4. Start the earlier release on the same database. 0.19.27 opened, read and
    wrote a store that the new version had restored.
 
 The earlier release restores and adopts copies without a question again. Check
