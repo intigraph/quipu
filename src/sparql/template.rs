@@ -69,12 +69,15 @@ pub(crate) fn fill(template: &str, values: &BTreeMap<&str, String>) -> String {
     fill_at(template, values).0
 }
 
-/// [`fill`], and for each value where it stands in the result and where its
-/// placeholder stands in the template.
-fn fill_at(
-    template: &str,
-    values: &BTreeMap<&str, String>,
-) -> (String, Vec<(Range<usize>, Range<usize>)>) {
+/// Where a value stands in a filled template, and its placeholder in the
+/// template.
+struct Filled {
+    value: Range<usize>,
+    placeholder: Range<usize>,
+}
+
+/// [`fill`], and the place of each value.
+fn fill_at(template: &str, values: &BTreeMap<&str, String>) -> (String, Vec<Filled>) {
     let mut out = String::with_capacity(template.len());
     let mut filled = Vec::new();
     let mut copied = 0;
@@ -84,7 +87,10 @@ fn fill_at(
             let start = out.len();
             out.push_str(value);
             copied = range.end;
-            filled.push((start..out.len(), range));
+            filled.push(Filled {
+                value: start..out.len(),
+                placeholder: range,
+            });
         }
     }
     out.push_str(&template[copied..]);

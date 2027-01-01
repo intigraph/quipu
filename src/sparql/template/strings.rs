@@ -79,16 +79,14 @@ pub(crate) fn string_faults(template: &str, values: &BTreeMap<&str, String>) -> 
     let (text, holes) = super::fill_at(template, values);
     // The place in the template of a place in the text outside every value.
     let at = |place: usize| {
-        let before = holes.iter().rev().find(|(filled, _)| filled.end <= place);
-        before.map_or(place, |(filled, hole)| hole.end + place - filled.end)
+        let before = holes.iter().rev().find(|hole| hole.value.end <= place);
+        before.map_or(place, |hole| hole.placeholder.end + place - hole.value.end)
     };
     let bytes = text.as_bytes();
     let is_quote = |i: usize| matches!(bytes.get(i), Some(b'\'' | b'"'));
     let mut out = Vec::new();
     for Token { range, quote, long } in tokens(&text) {
-        let holds = holes
-            .iter()
-            .any(|(filled, _)| range.contains(&filled.start));
+        let holds = holes.iter().any(|hole| range.contains(&hole.value.start));
         if quote == b'#' || !holds {
             continue;
         }
