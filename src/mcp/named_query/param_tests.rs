@@ -244,22 +244,127 @@ fn an_iri_value_reaches_every_accepted_place_unchanged() {
 }
 
 /// An empty value is legal text. In a string that touches the next one it makes
-/// `'''`, which opens a long string and moves `<{e}>` into it.
+/// `'''`, which opens a long string and moves every place behind it. Which of
+/// several params is empty decides where the places go, so the form is refused.
 #[test]
-fn an_empty_text_value_cannot_move_an_iri_param_into_a_string() {
+fn a_string_with_a_param_that_touches_another_is_refused_at_load() {
     let store = store();
-    let params = &[("t", "text"), ("e", "iri")][..];
-    let touching = "SELECT * WHERE { VALUES ?v { '{t}''b' <{e}> 'c''{t}' } }";
-    let err = load(&store, touching, params).unwrap_err().to_string();
-    assert!(err.contains("iri param 'e'"), "{err}");
-    let spaced = "SELECT * WHERE { VALUES ?v { '{t}' 'b' <{e}> 'c' '{t}' } }";
+    let params = &[("a", "text"), ("t", "text"), ("e", "iri")][..];
+    for strings in [
+        // Only `a` empty and `t` filled puts `<{e}>` into a string.
+        "'{a}''y''{t}' <{e}> '{t}' 'c'''",
+        "'{a}' <{e}> '{t}''b'",
+        "'b''{t}' <{e}> '{a}'",
+        "\"{a}\"\"y\" <{e}> '{t}'",
+        "'''{a}''''y' <{e}> '{t}'",
+        "'y'\"\"\"{a}\"\"\" <{e}> '{t}'",
+        "'{a}'\"y\" <{e}> '{t}'",
+        "\"{e}\"'y' <{e}> '{t}' '{a}'",
+        // An empty string, then one with a param.
+        "'''{t}' <{e}> '{a}'",
+    ] {
+        let template = format!("SELECT * WHERE {{ VALUES ?v {{ {strings} }} }}");
+        let err = load(&store, &template, params)
+            .expect_err(&template)
+            .to_string();
+        assert!(
+            err.contains("Put a space between the two strings"),
+            "{template}: {err}"
+        );
+        assert!(store.query_get("q").unwrap().is_none(), "{template}");
+    }
+}
+
+/// The same strings with spaces, and quotes that are no neighbouring string.
+#[test]
+fn strings_apart_are_accepted_and_keep_their_rows() {
+    let store = store();
+    let params = &[("a", "text"), ("t", "text"), ("e", "iri")][..];
+    let spaced = "SELECT * WHERE { VALUES ?v { '{a}' 'y' '{t}' <{e}> '{t}' 'c' '' } } # '{a}''{t}'";
     load(&store, spaced, params).unwrap();
-    let args = json!({"t": "", "e": "urn:x'''y"});
-    let out = tool_ask(&store, &json!({"name": "q", "params": args})).unwrap();
-    assert_eq!(
-        out["rows"],
-        json!([{"v": ""}, {"v": "b"}, {"v": "urn:x'''y"}, {"v": "c"}, {"v": ""}])
-    );
+    for a in ["", "a'"] {
+        for t in ["", "} GRAPH <urn:test:graph-hidden> { ?i ?p ?leak } } #"] {
+            for e in ["urn:z", "urn:z''''"] {
+                let args = json!({"a": a, "t": t, "e": e});
+                let out = tool_ask(&store, &json!({"name": "q", "params": args})).unwrap();
+                let want = [a, "y", t, e, t, "c", ""].map(|v| json!({"v": v}));
+                assert_eq!(out["rows"], json!(want), "{args}");
+            }
+        }
+    }
+    for strings in [
+        "'x''y' '{a}' '{t}' <{e}>",
+        "<urn:o'{e}'> '{a}' '{t}'",
+        "\"'{a}'\" '\"{t}\"' <{e}>",
+        "ex:o\\'b '{a}' '{t}' <{e}>",
+    ] {
+        let template =
+            format!("PREFIX ex: <urn:test:> SELECT * WHERE {{ VALUES ?v {{ {strings} }} }}");
+        load(&store, &template, params).unwrap_or_else(|e| panic!("{template}: {e}"));
+    }
+}
+
+/// Made-up templates with two and three params, in every quote form, apart and
+/// touching. Whichever values are empty, an accepted template parses to the
+/// structure it has for ordinary values.
+#[test]
+fn no_mix_of_empty_and_filled_values_changes_an_accepted_template() {
+    crate::sparql_structure::on_deep_stack(|| {
+        let parse = |sparql: &str| {
+            crate::sparql::sparql_parser()
+                .parse_query(sparql)
+                .unwrap_or_else(|e| panic!("{sparql}: {e}"))
+                .to_string()
+        };
+        const QUOTES: [&str; 4] = ["'", "\"", "'''", "\"\"\""];
+        let (mut accepted, mut refused) = (0, 0);
+        for (i, form) in (0..4 * 4 * 4 * 8 * 2).map(|i| (i, i / 2)) {
+            let [q1, q2, q3] = [form % 4, form / 4 % 4, form / 16 % 4].map(|q| QUOTES[q]);
+            let [g1, g2, g3] = [64, 128, 256].map(|bit| if form & bit == 0 { " " } else { "" });
+            let iri = if i % 2 == 0 { "<{e}>" } else { "<urn:x>" };
+            let template = format!(
+                "SELECT * WHERE {{ VALUES ?v {{ {q1}{{a}}{q1}{g1}{q2}y{q2}{g2}{q3}{{t}}{q3} \
+                 {iri} {q3}{{t}}{q3}{g3}{q1}c{q1} }} }}"
+            );
+            let mut params = vec![param("a", "text"), param("t", "text")];
+            if i % 2 == 0 {
+                params.push(param("e", "iri"));
+            }
+            let query = StoredQuery {
+                name: "q".into(),
+                description: String::new(),
+                template,
+                dataset: None,
+                params,
+            };
+            let apart = [g1, g2, g3].iter().all(|gap| *gap == " ");
+            assert_eq!(query.validate().is_ok(), apart, "{}", query.template);
+            if !apart {
+                refused += 1;
+                continue;
+            }
+            accepted += 1;
+            let fill = |a: &str, t: &str, e: &str| {
+                let args = [("a", a), ("t", t), ("e", e)];
+                let args = args.map(|(k, v)| (k.to_string(), v.to_string())).into();
+                parse(&query.render(&args).unwrap())
+            };
+            let ordinary = fill("AAA", "TTT", "urn:EEE");
+            for a in ["", "a", "'''"] {
+                for t in ["", "t", "' <urn:x> '"] {
+                    for e in ["urn:z", "urn:z''''"] {
+                        let want = ordinary
+                            .replace("AAA", a)
+                            .replace("TTT", t)
+                            .replace("urn:EEE", e);
+                        assert_eq!(fill(a, t, e), want, "{}", query.template);
+                    }
+                }
+            }
+        }
+        assert_eq!((accepted, refused), (128, 896));
+    })
+    .unwrap();
 }
 
 /// An int is rendered from a parsed `i64`: digits and at most one minus. That

@@ -18,6 +18,7 @@
 //! - a `text` param must stand inside a string, and an `iri` param inside
 //!   `<…>` or a double-quoted string, the only places that hold every value of
 //!   the kind;
+//! - a string that holds a param must not touch another string;
 //! - an optional param must have a default.
 //!
 //! That last one closes a latent hole the compiled-in catalog still has: an
@@ -183,10 +184,23 @@ impl StoredQuery {
     /// syntax. The parser decides, on [`awkward_value`]. (A placeholder in a
     /// comment is accepted: no rendered value holds a line break.)
     ///
-    /// Each param is tried with the other texts filled and with them empty: an
-    /// empty `'{t}'` that touches the next string opens a long one, which moves
-    /// every place behind it.
+    /// A string that holds a param must also touch no other quote character, or
+    /// an empty value would join the two (see [`template::touching_string`]).
+    /// An escaped value holds no bare quote, so the strings then begin and end
+    /// where the template puts them for every mix of values, and trying one
+    /// param at a time is enough. The exception is a bare quote of the string's
+    /// own kind beside a param INSIDE a long string (`'''it'{t}'''`): an empty
+    /// value joins that one with the closing quotes, and only the forms that
+    /// fail below are refused. Trying the other texts empty as well narrows it.
     fn check_param_places(&self) -> Result<()> {
+        if let Some(string) = template::touching_string(&self.template) {
+            return Err(Error::InvalidValue(format!(
+                "query '{}': the string {string} holds a param and touches another \
+                 quote. An empty value would join the quotes and move where the \
+                 strings begin and end. Put a space between the two strings.",
+                self.name
+            )));
+        }
         for p in &self.params {
             let Some(awkward) = awkward_value(&p.kind) else {
                 continue;
@@ -212,8 +226,7 @@ impl StoredQuery {
                         "stands where its value could become query syntax: an IRI \
                          may hold an apostrophe and other SPARQL characters. Write \
                          every use inside <...>, whole (<{{{name}}}>) or as part of a \
-                         longer IRI, or inside double quotes, with a space \
-                         between two strings."
+                         longer IRI, or inside double quotes."
                     )
                 } else {
                     format!(
