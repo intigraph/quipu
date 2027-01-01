@@ -531,3 +531,58 @@ fn an_entity_whose_facts_all_fit_is_not_marked_capped() {
         "the LIMIT max+1 probe row must never survive into the result"
     );
 }
+
+/// The fallback puts the query between single quotes, so every character of it
+/// has to survive there; a line break used to make the whole request an error.
+#[test]
+fn a_query_with_quotes_and_line_breaks_matches_literally() {
+    let mut store = Store::open_in_memory().unwrap();
+    ingest_rdf(
+        &mut store,
+        br#"<http://example.org/note> <http://example.org/text> "it's \"one\"\r\ntwo\\" ."#
+            .as_slice(),
+        RdfFormat::Turtle,
+        None,
+        "2026-01-01T00:00:00Z",
+        None,
+        None,
+    )
+    .unwrap();
+    let pipeline = ContextPipeline::new(&store, ContextPipelineConfig::default());
+    for (query, hits) in [("it's \"one\"\r\ntwo\\", 1), ("it's \"one\"\ntwo\\", 0)] {
+        let ctx = pipeline.query(query).unwrap();
+        assert_eq!(ctx.entities.len(), hits, "{query:?}");
+    }
+}
+
+/// An apostrophe is legal in an IRI and `\'` is not: escaping it there made the
+/// entity's own lookup a syntax error, and the entity silently disappeared.
+#[test]
+fn an_entity_whose_iri_has_an_apostrophe_is_returned_and_linked() {
+    let mut store = Store::open_in_memory().unwrap();
+    ingest_rdf(
+        &mut store,
+        br#"<http://example.org/o'brien> <http://example.org/knows> <http://example.org/d'arcy> .
+            <http://example.org/d'arcy> <http://example.org/text> "neighbour" ."#
+            .as_slice(),
+        RdfFormat::Turtle,
+        None,
+        "2026-01-01T00:00:00Z",
+        None,
+        None,
+    )
+    .unwrap();
+    let pipeline = ContextPipeline::new(
+        &store,
+        ContextPipelineConfig {
+            expand_links: true,
+            ..Default::default()
+        },
+    );
+    let ctx = pipeline.query("o'brien").unwrap();
+    let iris: Vec<&str> = ctx.entities.iter().map(|e| e.iri.as_str()).collect();
+    assert_eq!(
+        iris,
+        ["http://example.org/o'brien", "http://example.org/d'arcy"]
+    );
+}

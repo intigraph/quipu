@@ -5347,3 +5347,5 @@ mod knot_on_violation {
 
 #[path = "search_graph_tests.rs"]
 mod search_graph_tests;
+#[path = "search_quoting_tests.rs"]
+mod search_quoting_tests;

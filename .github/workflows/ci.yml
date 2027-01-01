@@ -317,6 +317,7 @@ jobs:
           pilot pilot_set_stream enrolled_legacy_store_streams_through_cutover_and_reverse
           pilot pilot_reverse_probes refuses_a_partial_last_journal_record matches_members_by_whole_iri
           pilot pilot_episode pilot_episode_round_trip
+          pilot named_query_text_params a_text_param_stays_a_value_through_quipu_mcp
           pilot pilot_cli_enroll mini_cli_enrolled::mini_adapter_uses_enrolled_owner_and_preserves_credentials
           # Required as soon as the target is in the tree; reported, not hidden, until then.
           if [[ -e tests/pilot_recovery.rs ]]; then

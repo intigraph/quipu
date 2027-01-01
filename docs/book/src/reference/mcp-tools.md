@@ -1064,6 +1064,33 @@ domain, callable through `quipu_ask` alongside the compiled-in catalog.
 Definitions are validated at load and versioned (re-loading a name closes the
 prior version rather than overwriting it).
 
+`load` refuses a template in which a param's value could become query syntax:
+
+- A `text` param must stand inside a string, in any quote form (`'{name}'`,
+  `"{name}"` or the triple-quoted ones). The value reaches the query unchanged,
+  whatever quotes, backslashes or line breaks it contains.
+- An `iri` param must stand inside `<...>`, whole (`<{name}>`) or as part of a
+  longer IRI (`<https://example.org/{name}>`), or inside a double-quoted string.
+  An IRI may hold an apostrophe, `;`, `(` and other SPARQL characters, so a
+  single-quoted string, a prefixed name (`ex:{name}`) and a variable are refused.
+  Write the full IRI in place of a prefixed name.
+- An `int` param is always a plain number and may stand anywhere one parses.
+  Directly behind a name or a number (`?v{n}`) it becomes part of that.
+- A string that holds a param must not touch another string. An empty value would
+  join the quotes: `'{name}''b'` becomes `'''b'`, which opens a long string. Put
+  a space between the two strings, as in `'{name}' 'b'`.
+- A triple-quoted string that holds a param must hold no bare quote of its own
+  kind. An empty value can join that quote with the closing ones and end the
+  string early. Write it as an escape (`\'` or `\"`), as in `'''it\'s {name}'''`.
+- Three quotes outside a string must open a triple-quoted one, also where no
+  param is near. `'''x'` is an empty string that touches `'x'`, and an empty
+  value further on could complete a triple-quoted one. Write `'' 'x'`.
+
+The rules apply when a definition enters a registry: `load`, `unpack` and a
+share import. A definition stored by an earlier version still runs, and backup,
+restore, `pack` and `share` still carry it; the receiver of a pack or a share
+refuses it by name.
+
 | Parameter | Required | Description |
 |-----------|----------|-------------|
 | `action` | No | `load`, `list` (default), `get`, or `remove` |

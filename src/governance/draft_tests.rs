@@ -223,3 +223,24 @@ fn the_verbatim_label_and_authority_are_kept() {
         "declared authority must be emitted"
     );
 }
+
+/// Free text stands in short `"..."` literals and must read back unchanged.
+#[test]
+fn free_text_with_quotes_and_line_breaks_reads_back_unchanged() {
+    let label = "it's \"never\"\r\nback\\slash\\";
+    let turtle = draft_turtle(&DraftIntent {
+        label: label.into(),
+        ..intent()
+    })
+    .unwrap();
+    let labels: Vec<_> = oxttl::TurtleParser::new()
+        .for_slice(turtle.as_bytes())
+        .map(|t| t.unwrap())
+        .filter(|t| t.predicate.as_str().ends_with("#label"))
+        .map(|t| t.object)
+        .collect();
+    assert_eq!(
+        labels,
+        [oxrdf::Term::from(oxrdf::Literal::new_simple_literal(label))]
+    );
+}

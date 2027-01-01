@@ -51,6 +51,7 @@ pub mod string_pushdown;
 #[cfg(test)]
 mod string_pushdown_tests;
 mod substring_project;
+pub(crate) mod template;
 #[cfg(test)]
 mod tests;
 mod text_match;

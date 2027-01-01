@@ -101,13 +101,21 @@ pub fn read_only_form(query: &StoredQuery) -> Result<(&'static str, spargebra::Q
     }
 }
 
-/// Parse, classify and inspect one definition for carriage.
+/// Parse, classify and inspect one incoming definition.
 ///
 /// # Errors
 /// See [`read_only_form`] and [`StoredQuery::validate`].
 pub fn inspect(query: StoredQuery) -> Result<SharedQuery> {
+    let shared = describe(query)?;
+    shared.query.validate()?;
+    Ok(shared)
+}
+
+/// [`inspect`] for a definition already in this store. A receiver applies the
+/// whole of [`StoredQuery::validate`] when it reads the member.
+fn describe(query: StoredQuery) -> Result<SharedQuery> {
     let (form, parsed) = read_only_form(&query)?;
-    query.validate()?;
+    query.check_definition()?;
     let targets: BTreeSet<String> = crate::sparql::rdfs::type_constants(&parsed)
         .into_iter()
         .collect();
@@ -168,7 +176,7 @@ pub fn select(
         .into_iter()
         .map(|mut query| {
             query.dataset = None;
-            inspect(query)
+            describe(query)
         })
         .collect()
 }

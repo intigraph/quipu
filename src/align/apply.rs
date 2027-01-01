@@ -281,6 +281,7 @@ fn escape(value: &str) -> String {
         .replace('\\', "\\\\")
         .replace('"', "\\\"")
         .replace('\n', "\\n")
+        .replace('\r', "\\r")
 }
 
 /// Write a decided set's knots into `graph`, in ONE transaction.
