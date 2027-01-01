@@ -26,6 +26,9 @@
 //! optional param with no default is simply `continue`d in `render`, leaving
 //! `{param}` **verbatim in the SPARQL**. Compiled-in entries are reviewed, so
 //! it has never bitten; a stored entry is not, so it is refused here.
+//!
+//! The rules for strings and places are early messages to the author. That a
+//! value stays a value is checked at every ask, by `sparql::template::bind`.
 
 use rusqlite::OptionalExtension;
 use rusqlite::params;
@@ -275,14 +278,23 @@ impl StoredQuery {
 
     /// Build executable SPARQL by validating and substituting `args`.
     ///
+    /// # Errors
+    /// A missing required param, a value the kind rejects, or a value that would
+    /// change the query itself and not only a value in it.
+    pub fn render(&self, args: &std::collections::BTreeMap<String, String>) -> Result<String> {
+        Ok(self.bind(args)?.text)
+    }
+
+    /// [`Self::render`], with what the text was checked against.
+    ///
     /// Renders through `ParamKind::render` — the SAME function the compiled-in
     /// catalog uses — so a stored query and an identical builtin one produce
     /// byte-identical SPARQL. A second renderer would drift, and the drift
     /// would surface as two queries that look the same behaving differently.
-    ///
-    /// # Errors
-    /// A missing required param, or a value the kind rejects.
-    pub fn render(&self, args: &std::collections::BTreeMap<String, String>) -> Result<String> {
+    pub(crate) fn bind(
+        &self,
+        args: &std::collections::BTreeMap<String, String>,
+    ) -> Result<template::Bound> {
         let mut values = std::collections::BTreeMap::new();
         for spec in &self.params {
             let raw = match args.get(&spec.name) {
@@ -308,13 +320,10 @@ impl StoredQuery {
                         self.name, spec.name, spec.kind
                     ))
                 })?;
-            let rendered = kind.render(&spec.name, &raw)?;
-            if matches!(kind, crate::mcp::named_query::ParamKind::Iri) {
-                crate::mcp::iri_param::require_absolute_iri(&self.template, &spec.name, &raw)?;
-            }
-            values.insert(spec.name.as_str(), rendered);
+            let value = crate::mcp::iri_param::render(kind, &self.template, &spec.name, &raw)?;
+            values.insert(spec.name.as_str(), value);
         }
-        Ok(template::fill(&self.template, &values))
+        template::bind(&self.name, &self.template, &values)
     }
 
     /// The self-describing catalog entry, flagged `stored` so a caller can tell

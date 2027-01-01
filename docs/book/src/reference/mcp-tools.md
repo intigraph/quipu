@@ -1064,7 +1064,15 @@ domain, callable through `quipu_ask` alongside the compiled-in catalog.
 Definitions are validated at load and versioned (re-loading a name closes the
 prior version rather than overwriting it).
 
-`load` refuses a template in which a param's value could become query syntax:
+A param's value is never query syntax. That is checked at every ask: `quipu_ask`
+and `/ask` compare the query that would run with the query that the template
+means, with the values as data, and refuse the ask if they differ or if one of
+them does not parse. The message names the question and no value, and nothing
+runs. Some values can therefore be refused although the template loaded. Example:
+`FILTER(?x<5&&?y='{a}')` is refused for the value `>:v.1.2`, because `<5&&?y='>`
+reads like an IRI. Write spaces around `<`, and every value is accepted.
+
+`load` refuses early a template that an ask would refuse for some values:
 
 - A `text` param must stand inside a string, in any quote form (`'{name}'`,
   `"{name}"` or the triple-quoted ones). The value reaches the query unchanged,
@@ -1075,7 +1083,8 @@ prior version rather than overwriting it).
   single-quoted string, a prefixed name (`ex:{name}`) and a variable are refused.
   Write the full IRI in place of a prefixed name.
 - An `int` param is always a plain number and may stand anywhere one parses.
-  Directly behind a name or a number (`?v{n}`) it becomes part of that.
+  Directly behind a name or a number (`?v{n}`) it becomes part of that. It
+  cannot be a part of an escape (`'\u00{n}'`): each ask is refused.
 - A string that holds a param must not touch another string. An empty value would
   join the quotes: `'{name}''b'` becomes `'''b'`, which opens a long string. Put
   a space between the two strings, as in `'{name}' 'b'`.
@@ -1087,9 +1096,10 @@ prior version rather than overwriting it).
   value further on could complete a triple-quoted one. Write `'' 'x'`.
 
 The rules apply when a definition enters a registry: `load`, `unpack` and a
-share import. A definition stored by an earlier version still runs, and backup,
-restore, `pack` and `share` still carry it; the receiver of a pack or a share
-refuses it by name.
+share import. A definition stored by an earlier version stays in the registry,
+and backup, restore, `pack` and `share` still carry it; the receiver of a pack or
+a share refuses it by name. Its asks pass the same check as all others, so it
+answers only values that stay values.
 
 | Parameter | Required | Description |
 |-----------|----------|-------------|

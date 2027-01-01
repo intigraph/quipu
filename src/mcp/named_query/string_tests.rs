@@ -243,10 +243,10 @@ fn no_value_changes_the_structure_at_an_awkward_place() {
     }
 }
 
-/// A number can end an escape. The parser decodes it after it has found the end
-/// of the string, so the quote it names is part of the value.
+/// A number can end an escape. It is then not a value but a piece of the
+/// template's syntax, and the ask is refused.
 #[test]
-fn a_number_that_ends_an_escape_stays_in_its_string() {
+fn a_number_that_ends_an_escape_is_refused_at_the_ask() {
     let store = store();
     let template = in_values(r"'\u{n}{n}{m}{k}' '''\u002{k}'''");
     let params = [("n", "int"), ("m", "int"), ("k", "int")];
@@ -255,10 +255,10 @@ fn a_number_that_ends_an_escape_stays_in_its_string() {
         let args = json!({"name": "q", "params": {"n": 0, "m": 2, "k": k}});
         tool_ask(&store, &args)
     };
-    let out = ask(7).unwrap();
-    assert_eq!(out["rows"][0]["v"], "'", "{out}");
-    assert_eq!(out["rows"][1]["v"], "'", "{out}");
-    assert!(ask(-1).is_err());
+    for k in [7, -1] {
+        let err = ask(k).unwrap_err().to_string();
+        assert!(err.contains("named query 'q' is refused"), "{err}");
+    }
 }
 
 /// The apostrophes stand in two comparisons, not in the IRI `<'''…'''&&?w>`.

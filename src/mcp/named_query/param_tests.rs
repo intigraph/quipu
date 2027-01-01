@@ -389,6 +389,10 @@ fn an_int_param_stays_a_number_in_every_place() {
     }
 }
 
+#[path = "intended_tests.rs"]
+mod intended_tests;
+#[path = "scan_tests.rs"]
+mod scan_tests;
 #[path = "search_tests.rs"]
 mod search_tests;
 #[path = "string_tests.rs"]

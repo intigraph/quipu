@@ -1,9 +1,11 @@
 //! A small random search over made-up templates: whichever values are empty,
-//! filled or awkward, an accepted template keeps the structure it has for
-//! ordinary values, and the load check reads the strings the parser reads.
+//! filled or awkward, a query that an ask lets run has the structure it has for
+//! ordinary values. The search parses with the steps of a real run, and looks
+//! at the structure in a way of its own.
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
+use super::intended_tests::unchecked;
 use super::param;
 use crate::sparql::template::{StringFault, Token, placeholders, tokens};
 use crate::store::queries::StoredQuery;
@@ -52,6 +54,8 @@ impl Random {
             // Three quotes in a row once the value is empty.
             "'{b}'' ",
             "\"{b}\"\" ",
+            // A name that is spelled anew before the parser reads the text.
+            "\n ex:x.y.z ",
         ];
         (0..self.below(5)).map(|_| self.pick(PIECES)).collect()
     }
@@ -89,7 +93,9 @@ impl Random {
             terms += &self.term();
             terms += self.pick(&[" ", " ", " ", ""]);
         }
-        let filter = match self.below(4) {
+        let filter = match self.below(5) {
+            // `<5&&?w='…>` can be read as an IRI.
+            1 => format!("FILTER(?w<5&&?w={}||true)", self.string()),
             0 => format!(
                 "FILTER(?w<{}&&?w>{}||?w<{})",
                 self.string(),
@@ -135,8 +141,8 @@ impl Random {
 
 /// The query with every string, IRI and number emptied: what is left is syntax.
 pub(super) fn structure(sparql: &str) -> Result<String, String> {
-    let query = crate::sparql::sparql_parser()
-        .parse_query(sparql)
+    let query = crate::sparql_structure::parse_query(crate::sparql::sparql_parser(), sparql)
+        .map_err(|e| e.to_string())?
         .map_err(|e| e.to_string())?
         .to_string();
     let mut out = String::new();
@@ -165,14 +171,25 @@ pub(super) fn structure(sparql: &str) -> Result<String, String> {
 struct Found {
     accepted: usize,
     refused: usize,
-    /// A template and values that change its structure or do not parse.
+    /// Asks that were refused, and how many of them for a text with the
+    /// structure of ordinary values.
+    stopped: usize,
+    stopped_same: Vec<String>,
+    /// A template and values that run with another structure or do not parse.
     changed: Vec<String>,
 }
+
+type Values = BTreeMap<String, String>;
+/// How an ask fills a template: `None` is a refusal.
+type Fill = fn(&StoredQuery, &Values) -> Option<String>;
+const ASK: Fill = |query, values| query.render(values).ok();
+const UNCHECKED: Fill = |query, values| Some(unchecked(query, values));
 
 /// Try random templates until `done`. `accepts` is the load check.
 fn search(
     seed: u64,
     accepts: impl Fn(&StoredQuery) -> bool + Send,
+    fill: Fill,
     done: impl Fn(usize) -> bool + Send,
 ) -> Found {
     crate::sparql_structure::on_deep_stack(move || {
@@ -193,7 +210,18 @@ fn search(
             let ordinary = structure(&query.probe_sparql()).unwrap();
             for _ in 0..24 {
                 let values = random.values();
-                let got = structure(&query.render(&values).unwrap());
+                let Some(text) = fill(&query, &values) else {
+                    found.stopped += 1;
+                    // A number in an escape is refused although it parses.
+                    let escape = query.template.contains("\\u000{n}");
+                    let same = || structure(&unchecked(&query, &values)).as_ref() == Ok(&ordinary);
+                    if !escape && same() {
+                        let stopped = format!("{} {values:?}", query.template);
+                        found.stopped_same.push(stopped);
+                    }
+                    continue;
+                };
+                let got = structure(&text);
                 if got.as_ref() != Ok(&ordinary) {
                     found
                         .changed
@@ -230,10 +258,36 @@ fn query(template: String) -> Option<StoredQuery> {
 
 #[test]
 fn no_mix_of_values_changes_an_accepted_random_template() {
-    let found = search(1, |q| q.validate().is_ok(), |tried| tried == 6_000);
+    let found = search(1, |q| q.validate().is_ok(), ASK, |tried| tried == 6_000);
     assert!(found.changed.is_empty(), "{:#?}", found.changed);
+    assert!(found.stopped_same.is_empty(), "{:#?}", found.stopped_same);
     assert!(found.accepted > 500, "{}", found.accepted);
     assert!(found.refused > 500, "{}", found.refused);
+}
+
+/// The check at the ask needs no load rule: nothing that it lets run has
+/// another structure, whatever the template.
+#[test]
+fn no_mix_of_values_changes_any_random_template() {
+    let found = search(1, |_| true, ASK, |tried| tried == 6_000);
+    assert!(found.changed.is_empty(), "{:#?}", found.changed);
+    assert!(found.stopped_same.is_empty(), "{:#?}", found.stopped_same);
+    assert!(found.accepted > 2_000, "{}", found.accepted);
+    assert!(found.stopped > 1_000, "{}", found.stopped);
+}
+
+/// And the load rules are not enough: without the check, templates that pass all
+/// of them change.
+#[test]
+fn the_search_finds_a_fault_when_the_check_at_the_ask_is_missing() {
+    let found = search(
+        1,
+        |q| q.validate().is_ok(),
+        UNCHECKED,
+        |tried| tried == 6_000,
+    );
+    println!("without the check: {} changed", found.changed.len());
+    assert!(!found.changed.is_empty());
 }
 
 /// The search is able to see the fault: without any one of the three rules for
@@ -252,7 +306,7 @@ fn the_search_finds_a_fault_when_a_load_rule_is_missing() {
         let accepts = move |q: &StoredQuery| {
             q.string_faults().iter().all(ignored) && q.check_each_param().is_ok()
         };
-        let found = search(1, accepts, |tried| tried == 6_000);
+        let found = search(1, accepts, UNCHECKED, |tried| tried == 6_000);
         println!("without '{rule}': {} changed", found.changed.len());
         assert!(!found.changed.is_empty(), "{rule}");
     }
@@ -263,11 +317,13 @@ fn the_search_finds_a_fault_when_a_load_rule_is_missing() {
 #[ignore = "runs for a minute; the fixed-seed search above is the gate"]
 fn a_minute_of_random_templates() {
     let end = Instant::now() + Duration::from_secs(60);
-    let found = search(2, |q| q.validate().is_ok(), |_| Instant::now() >= end);
+    let found = search(2, |_| true, ASK, |_| Instant::now() >= end);
     println!(
-        "accepted {}, refused {}, changed {}",
+        "templates {}, asks {}, refused {}, refused with the same structure {}, changed {}",
         found.accepted,
-        found.refused,
+        24 * found.accepted,
+        found.stopped,
+        found.stopped_same.len(),
         found.changed.len()
     );
     assert!(found.changed.is_empty(), "{:#?}", found.changed);

@@ -3,7 +3,8 @@
 use super::*;
 use crate::graph_catalog::GraphSetCatalog;
 use crate::sparql::dataset_plan::{self, DatasetPlan};
-use spargebra::{Query, algebra::QueryDataset, term::NamedNode};
+use crate::sparql::template::{Intended, dataset_mut};
+use spargebra::{algebra::QueryDataset, term::NamedNode};
 use std::collections::BTreeSet;
 
 /// A routed named read. Its default graph IDs must be resolved on the cut.
@@ -23,16 +24,18 @@ impl NamedRead {
         catalog: &GraphSetCatalog,
         limit: usize,
     ) -> Result<Option<Self>> {
-        let Some(rendered) = render_named_query(store, input)? else {
+        let Some((rendered, intended)) = render::bind_named_query(store, input)? else {
             return Ok(None);
         };
         let name = rendered.name;
-        Self::prepare(store, input, catalog, limit, rendered).map_err(|error| match error {
-            Error::InvalidValue(reason) => {
-                Error::InvalidValue(format!("named query '{name}': {reason}"))
-            }
-            other => other,
-        })
+        Self::prepare(store, input, catalog, limit, rendered, &intended).map_err(
+            |error| match error {
+                Error::InvalidValue(reason) => {
+                    Error::InvalidValue(format!("named query '{name}': {reason}"))
+                }
+                other => other,
+            },
+        )
     }
 
     fn prepare(
@@ -41,17 +44,13 @@ impl NamedRead {
         catalog: &GraphSetCatalog,
         limit: usize,
         rendered: RenderedQuery<'_>,
+        intended: &Intended,
     ) -> Result<Option<Self>> {
         scope::resolve(store, input, rendered.dataset.as_deref())?;
         let original = rendered.sparql;
         let mut parsed = crate::sparql_structure::parse_query(sparql::sparql_parser(), &original)?
             .map_err(|e| crate::sparql_structure::query_error(&original, &e))?;
-        let dataset = match &mut parsed {
-            Query::Select { dataset, .. }
-            | Query::Ask { dataset, .. }
-            | Query::Describe { dataset, .. }
-            | Query::Construct { dataset, .. } => dataset,
-        };
+        let dataset = dataset_mut(&mut parsed);
         let mut defaults = None;
         let mut expanded = false;
         if let Some(ds) = dataset {
@@ -90,7 +89,9 @@ impl NamedRead {
             return Ok(None);
         };
         let text = if expanded {
-            parsed.to_string()
+            let text = parsed.to_string();
+            intended.check_rewritten(&text, dataset_mut(&mut parsed).as_ref())?;
+            text
         } else {
             original.clone()
         };

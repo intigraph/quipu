@@ -11,7 +11,11 @@
 //!
 //! ## Safety
 //!
-//! Parameters are never interpolated raw. Each parameter has a [`ParamKind`]
+//! At every ask the query that would run is compared with what the question
+//! means, and runs only if a parameter value is nothing but a value in it
+//! (`sparql::template::bind`).
+//!
+//! Before that, parameters are never interpolated raw. Each parameter has a [`ParamKind`]
 //! that validates and escapes the value before substitution:
 //! - [`ParamKind::Iri`] rejects characters that could break out of an
 //!   angle-bracket IRI (`<>"{}|\^`, backtick, whitespace, control chars).
@@ -127,8 +131,14 @@ pub struct NamedQuery {
 }
 
 impl NamedQuery {
-    /// Build executable SPARQL by validating and substituting `args`.
+    #[cfg(test)]
     fn render(&self, args: &BTreeMap<String, String>) -> Result<String> {
+        Ok(self.bind(args)?.text)
+    }
+
+    /// Build executable SPARQL by validating and substituting `args`. The result
+    /// is checked by [`sparql::template::bind`].
+    fn bind(&self, args: &BTreeMap<String, String>) -> Result<sparql::template::Bound> {
         let mut values = BTreeMap::new();
         for spec in self.params {
             let raw = match args.get(spec.name) {
@@ -144,10 +154,10 @@ impl NamedQuery {
                     None => continue,
                 },
             };
-            let rendered = super::iri_param::render(spec.kind, self.template, spec.name, &raw)?;
-            values.insert(spec.name, rendered);
+            let value = super::iri_param::render(spec.kind, self.template, spec.name, &raw)?;
+            values.insert(spec.name, value);
         }
-        Ok(sparql::template::fill(self.template, &values))
+        sparql::template::bind(self.name, self.template, &values)
     }
 
     fn to_catalog_json(self) -> JsonValue {

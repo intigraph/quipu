@@ -6,18 +6,27 @@
 
 use super::named_query::ParamKind;
 use crate::error::{Error, Result};
+use crate::sparql::template::Value;
 
 /// Render one param value: the kind's own validation and escaping, then, for an
 /// `iri` param, the whole-IRI rule of [`require_absolute_iri`].
 ///
 /// # Errors
 /// A value the kind rejects, or a whole-IRI value that is not absolute.
-pub(crate) fn render(kind: ParamKind, template: &str, name: &str, raw: &str) -> Result<String> {
+pub(crate) fn render(kind: ParamKind, template: &str, name: &str, raw: &str) -> Result<Value> {
     let rendered = kind.render(name, raw)?;
     if matches!(kind, ParamKind::Iri) {
         require_absolute_iri(template, name, raw)?;
     }
-    Ok(rendered)
+    let data = match kind {
+        ParamKind::Text => raw.to_string(),
+        ParamKind::Iri | ParamKind::Int => rendered.clone(),
+    };
+    Ok(Value {
+        rendered,
+        data,
+        kind,
+    })
 }
 
 /// Refuse a relative IRI where the template binds the param as a WHOLE IRI.
@@ -29,7 +38,7 @@ pub(crate) fn render(kind: ParamKind, template: &str, name: &str, raw: &str) -> 
 /// template's own PREFIX names is refused as a prefixed name. A param embedded
 /// inside a longer IRI (`<https://example.org/{name}>`) is a fragment and stays
 /// unconstrained.
-pub(crate) fn require_absolute_iri(template: &str, name: &str, raw: &str) -> Result<()> {
+fn require_absolute_iri(template: &str, name: &str, raw: &str) -> Result<()> {
     if !template.contains(&format!("<{{{name}}}>")) {
         return Ok(());
     }

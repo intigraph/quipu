@@ -5143,7 +5143,8 @@ refuses a template in which a param's value could become query syntax: a `text`
 param outside a string, an `iri` param outside `<...>` and double quotes, a
 string that holds a param and touches another string, a triple-quoted string
 that holds a param and a bare quote of its own kind, or three quotes that open no
-triple-quoted string.
+triple-quoted string. `/ask` checks every request again and refuses a value that
+would change the query itself.
 
 ## Governance
 

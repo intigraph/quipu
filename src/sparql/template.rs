@@ -3,7 +3,10 @@
 use std::collections::BTreeMap;
 use std::ops::Range;
 
+mod canonical;
+mod intended;
 mod strings;
+pub(crate) use intended::{Bound, Intended, Value, bind, dataset_mut};
 pub(crate) use strings::{StringFault, string_faults};
 #[cfg(test)]
 pub(crate) use strings::{Token, tokens};

@@ -1,13 +1,19 @@
 //! Where the strings of a query text begin and end, read as the parser reads
-//! them, and the three rules that keep a param's value from moving that.
+//! them, and three rules at load for templates whose strings a value can move.
 //!
-//! # Why the rules work
+//! The rules are early advice, NOT what keeps a value a value. That is the
+//! check at every ask, [`super::intended`]. The rules tell the author, while
+//! the author is present, what an ask would otherwise refuse for some values.
 //!
-//! The FIXED text of an accepted template is to decide where every string, IRI
-//! and comment begins and ends, whatever the values are. Read a template filled
-//! with ordinary values and the same one filled with any others, side by side.
-//! Up to the first param they are the same text, so both are in the same place.
-//! No param takes them apart:
+//! # What the rules are for
+//!
+//! They look at the text that the parser reads. A step that changes the filled
+//! text before the parser is not covered: `dotted_names` in
+//! [`crate::sparql_structure`] is one, and templates that pass all three rules
+//! can still be refused at an ask because of it.
+//!
+//! In the parser's own reading, the FIXED text of an accepted template is to
+//! decide where every string, IRI and comment begins and ends:
 //!
 //! - **Where a string begins.** Only fixed text and numbers stand outside
 //!   strings, IRIs and comments, so the quotes there are the same whatever the
@@ -43,8 +49,8 @@
 //! that has not found its end looks there, and none is left: each one in the
 //! fixed text finds its own end first, and no value adds one.
 //!
-//! No step depends on the values of the other params, so trying one param at a
-//! time is enough.
+//! No step depends on the values of the other params, so the load check tries
+//! one param at a time.
 use std::collections::BTreeMap;
 use std::ops::Range;
 

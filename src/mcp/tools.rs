@@ -13,7 +13,7 @@ mod deck_tests;
 mod episode_admission;
 pub(crate) mod fresh_search;
 mod graphs;
-mod queries;
+pub(crate) mod queries;
 mod read;
 pub(crate) mod search;
 mod search_anchor;

@@ -43,15 +43,21 @@ fn shared() -> super::SharedStore {
 }
 
 async fn ask(shared: &super::SharedStore, body: Value) -> Result<Vec<String>, String> {
-    let response = super::tools::ask(State(shared.clone()), Default::default(), axum::Json(body))
-        .await
-        .map_err(|e| {
-            use axum::response::IntoResponse;
-            e.into_response().status().to_string()
-        })?;
+    use axum::response::IntoResponse;
+    let answer = super::tools::ask(State(shared.clone()), Default::default(), axum::Json(body));
+    let (status, response) = match answer.await {
+        Ok(response) => (None, response.into_response()),
+        Err(e) => {
+            let response = e.into_response();
+            (Some(response.status()), response)
+        }
+    };
     let body = axum::body::to_bytes(response.into_body(), 1 << 20)
         .await
         .unwrap();
+    if let Some(status) = status {
+        return Err(format!("{status} {}", String::from_utf8_lossy(&body)));
+    }
     let response: Value = serde_json::from_slice(&body).unwrap();
     Ok(response["rows"]
         .as_array()
@@ -112,4 +118,28 @@ async fn ask_endpoint_keeps_a_text_param_inside_its_string() {
         let body = json!({"name": "find", "graph": A, "params": {"t": value}});
         assert_eq!(ask(&shared, body).await.unwrap(), rows, "{value}");
     }
+}
+
+/// The load rules accept this template, and a step before the parser lets a
+/// value move its strings. The endpoint refuses the ask, and its message holds
+/// the name of the question and not the value.
+#[tokio::test]
+async fn ask_endpoint_refuses_a_value_that_would_change_the_query() {
+    let shared = shared();
+    let template = "PREFIX p: <urn:p:> SELECT ?v WHERE { ?i <urn:test:value> ?v \
+                    FILTER(?v<5&&?v='{a}'||true) VALUES ?x { '''a'\n p:x.y.z ''' '{b}' } }";
+    let query = json!({"action": "load", "name": "moved", "template": template, "params": [
+        {"name": "a", "type": "text", "required": true},
+        {"name": "b", "type": "text", "required": true}]});
+    quipu::tool_queries(&shared.read(), &query).unwrap();
+    let leak = format!("}} GRAPH <{B}> {{ ?item <urn:test:value> ?leak }} }} #");
+    let body = |a: &str| json!({"name": "moved", "graph": A, "params": {"a": a, "b": leak}});
+    assert_eq!(ask(&shared, body("x")).await.unwrap(), ["a", "a"]);
+    let refused = ask(&shared, body(">")).await.unwrap_err();
+    assert!(refused.starts_with("400"), "{refused}");
+    assert!(
+        refused.contains("named query 'moved' is refused"),
+        "{refused}"
+    );
+    assert!(!refused.contains("leak"), "{refused}");
 }
