@@ -590,27 +590,125 @@ async fn legacy_http_stream_preserves_signed_session_and_page_bytes() {
 #[path = "replicate_admission_tests.rs"]
 mod admission;
 
+fn resumes_without_epoch() -> u64 {
+    let mut body = String::new();
+    super::render(&mut body);
+    // One series without labels, so it can name no client.
+    let value = body
+        .lines()
+        .find_map(|l| l.strip_prefix("quipu_replicate_resumes_without_epoch_total "));
+    assert_eq!(body.lines().count(), 3, "{body}");
+    value.unwrap().parse().unwrap()
+}
+
+/// A resume at `since`; `epoch` is the field as the client sends it, if it does.
+fn resume(shared: &SharedStore, since: i64, epoch: Option<serde_json::Value>) -> StreamRequest {
+    let mut body = serde_json::json!({
+        "graphs": [BOARD], "since": since,
+        "expected_store_id": shared.read().store_id().unwrap(),
+    });
+    if let Some(epoch) = epoch {
+        body["expected_log_epoch"] = epoch;
+    }
+    serde_json::from_value(body).unwrap()
+}
+
 #[tokio::test]
-async fn epoch_transition_refuses_an_in_range_cursor_before_streaming() {
+async fn epoch_transition_refuses_a_stale_epoch_and_serves_a_client_that_names_none() {
     let (shared, _) = source(true);
     let old = shared.read().log_epoch().unwrap();
     let since = shared.read().latest_tx_id().unwrap();
     shared.lock().mint_log_epoch("replace log").unwrap();
     write(&mut shared.lock(), "urn:item:3", "three");
     let current = shared.read().log_epoch().unwrap();
-    let id = shared.read().store_id().unwrap();
-    for (epoch, status) in [
-        (None, StatusCode::BAD_REQUEST),
-        (Some(old), StatusCode::BAD_REQUEST),
-        (Some(current), StatusCode::OK),
+    for (since, epoch, status, counted) in [
+        (since, None, StatusCode::OK, true),
+        (since, Some(serde_json::Value::Null), StatusCode::OK, true),
+        (since, Some(current.clone().into()), StatusCode::OK, false),
+        (
+            since,
+            Some(old.clone().into()),
+            StatusCode::BAD_REQUEST,
+            false,
+        ),
+        (since, Some("".into()), StatusCode::BAD_REQUEST, false),
+        (0, None, StatusCode::OK, false),
+        (0, Some(current.into()), StatusCode::OK, false),
+        (0, Some(old.into()), StatusCode::BAD_REQUEST, false),
+        // Without an epoch the other cursor checks still hold.
+        (since + 100, None, StatusCode::BAD_REQUEST, true),
+        (-1, None, StatusCode::BAD_REQUEST, false),
     ] {
-        let mut body = serde_json::json!({"graphs":[BOARD], "since":since, "expected_store_id":id});
-        if let Some(epoch) = epoch {
-            body["expected_log_epoch"] = epoch.into();
+        let request = resume(&shared, since, epoch.clone());
+        assert_eq!(
+            request.resumes_without_epoch(),
+            counted,
+            "{since} {epoch:?}"
+        );
+        let before = resumes_without_epoch();
+        let response = super::http_stream(
+            State(shared.clone()),
+            Default::default(),
+            axum::Json(super::Request::Legacy(request)),
+        )
+        .await;
+        assert_eq!(response.status(), status, "{since} {epoch:?}");
+        // The counter is process-wide and other tests run beside this one.
+        assert!(resumes_without_epoch() >= before + u64::from(counted));
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_follower_that_names_no_epoch_resumes_and_detects_a_new_epoch_by_itself() {
+    let (shared, key) = source(true);
+    let mut follower = Follower::connect(&shared, &key).await;
+    for new_epoch in [false, true] {
+        let head = shared.read().latest_tx_id().unwrap();
+        follower
+            .until(
+                Duration::from_secs(5),
+                |o| matches!(o, Outcome::CoverageAdvanced { watermark } if *watermark == head),
+            )
+            .await
+            .unwrap();
+        let held = board(&follower.store);
+        // The stream breaks, the source moves on, and the follower resumes.
+        follower.applier.end_session();
+        if new_epoch {
+            shared.lock().mint_log_epoch("replace log").unwrap();
         }
-        let req = serde_json::from_value(body).unwrap();
-        let response =
-            super::http_stream(State(shared.clone()), Default::default(), axum::Json(req)).await;
-        assert_eq!(response.status(), status);
+        write(&mut shared.lock(), "urn:item:next", &format!("{new_epoch}"));
+        let response = stream(
+            State(shared.clone()),
+            axum::Json(resume(&shared, head, None)),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        follower.events = Events {
+            bytes: response.into_body().into_data_stream(),
+            buffer: String::new(),
+        };
+        if new_epoch {
+            // The source serves the new epoch's rows. Only the signed opening
+            // tells the follower, and it takes none of them.
+            let (event, data) = follower.events.next(Duration::from_secs(5)).await.unwrap();
+            let opening = follower
+                .applier
+                .apply_frame(&mut follower.store, &event, &data, 1)
+                .unwrap();
+            assert!(
+                matches!(opening, Outcome::Rebootstrap { .. }),
+                "{opening:?}"
+            );
+            let (event, data) = follower.events.next(Duration::from_secs(5)).await.unwrap();
+            assert_eq!(event, quipu::replicate_wire::event::TX);
+            let row = follower
+                .applier
+                .apply_frame(&mut follower.store, &event, &data, 2)
+                .unwrap();
+            assert!(!matches!(row, Outcome::Applied { .. }), "{row:?}");
+            assert_eq!(board(&follower.store), held);
+            assert_eq!(follower.applier.progress().unwrap().source_tx, head);
+        }
     }
 }

@@ -24,7 +24,7 @@
   "correction": {
     "operation": "managed-source-first-relay-upgrade/v1",
     "steps": [
-      "Upgrade the source first for every pinned relay, then its relays in the same window. Existing relays do not keep working: an upgraded source answers 400 to every relay that resumes with a nonzero cursor and sends no expected log epoch, so a relay that is not upgraded stops until it is. See the record replication-resume-requires-log-epoch.",
+      "Upgrade the source first for every pinned relay. Existing relays keep working because they do not request shapes.",
       "For scoped credentials only, either set request_shapes = false on the relay, which copies granted facts without shape history, or set QUIPU_SCOPED_REPLICATION_ALLOW_SHAPES=true on the source and restart it. Granting it exposes all shape history, including closed versions, to every follower admitted by that scoped replication profile. Binding a different profile resets the grant.",
       "Upgrade relays in order from upstream to downstream. A relay upgraded first stays unready until its source supports shapes and, for scoped credentials, grants access.",
       "Confirm each upgraded relay reports ready with a shapes_revision before routing reads to it. With request_shapes = false, expect ready with a null shapes_revision, and route no reader that requires a revision to it."
@@ -38,7 +38,7 @@
     "A server.replica hot standby continues to follow its source without configuration changes."
   ],
   "rollback": {
-    "before_new_writes": "Roll the relays and the source back in one window. An old relay never sends X-Quipu-Shapes, but it also sends no expected log epoch, so an upgraded source refuses its resume with 400 until the source is rolled back too. An upgraded relay that resumes against an old source is refused with 422. See the record replication-resume-requires-log-epoch.",
+    "before_new_writes": "Roll the relays back to their prior release first, then the source. An old relay never sends X-Quipu-Shapes and keeps working against either source.",
     "after_new_writes": "To revoke scoped access to shape history, unset QUIPU_SCOPED_REPLICATION_ALLOW_SHAPES on the source and restart the source. The running policy retains the grant until restart. After restart, verify that POST /replicate/stream with a valid scoped credential and X-Quipu-Shapes: v1 returns 403. Upgraded relays that request shapes with scoped credentials stay unready while access is revoked. Rollback cannot recall shape history already replicated.",
     "data_loss_limit": "No source data is rewritten. A relay's local copy of shape history and coverage is replaced on its next verified coverage, and a rebuilt relay re-fetches it from the source.",
     "packet_ref": null,

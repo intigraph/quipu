@@ -427,6 +427,40 @@ fn a_connected_leaf_and_a_short_outage_keep_their_behaviour() {
     assert_eq!(facts(chain.leaf.shared(), BOARD), 3);
 }
 
+/// Status of one stream request to the relay, which may keep the stream open.
+fn status(chain: &Chain, body: &Json) -> u16 {
+    let sent = ureq::post(&format!("{}/replicate/stream", chain.relay.url()))
+        .set("Content-Type", "application/json")
+        .send_string(&body.to_string());
+    match sent {
+        Ok(response) => response.status(),
+        Err(ureq::Error::Status(status, _)) => status,
+        Err(error) => panic!("no answer from the relay: {error}"),
+    }
+}
+
+#[test]
+fn a_live_relay_serves_a_child_that_names_no_epoch_and_refuses_a_wrong_one() {
+    let chain = Chain::new();
+    let named = chain.old_child();
+    let mut unnamed = named.clone();
+    unnamed
+        .as_object_mut()
+        .unwrap()
+        .remove("expected_log_epoch");
+    let mut wrong = named.clone();
+    wrong["expected_log_epoch"] = json!("urn:uuid:unknown");
+    let mut ahead = unnamed.clone();
+    ahead["since"] = json!(chain.head + 100);
+    for (body, want) in [(&named, 200), (&unnamed, 200), (&wrong, 400), (&ahead, 400)] {
+        assert_eq!(status(&chain, body), want, "{body}");
+    }
+    // Once the relay's source ended its log, a child that names no epoch is
+    // refused: the relay cannot tell which epoch its cursor belongs to.
+    chain.end_at_relay();
+    assert_eq!(chain.ask(&unnamed), (400, vec![]));
+}
+
 #[test]
 fn an_ended_relay_answers_only_a_child_of_the_ended_epoch() {
     let chain = Chain::new();

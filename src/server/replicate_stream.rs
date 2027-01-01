@@ -20,6 +20,7 @@ use super::replicate_challenge_timing::{self as timing, Stage};
 use crate::auth::replication_access::Access;
 use std::collections::{HashMap, VecDeque};
 use std::convert::Infallible;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 use std::time::Instant;
@@ -134,6 +135,21 @@ impl Drop for Registered {
     }
 }
 
+/// Admitted resumes whose client named no log epoch, whatever the answer. One
+/// unlabelled series: it says that such clients remain, never which ones.
+static RESUMES_WITHOUT_EPOCH: AtomicU64 = AtomicU64::new(0);
+
+pub(crate) fn render(out: &mut String) {
+    use std::fmt::Write as _;
+    let _ = writeln!(
+        out,
+        "# HELP quipu_replicate_resumes_without_epoch_total Stream requests with a nonzero since and no expected_log_epoch.\n\
+         # TYPE quipu_replicate_resumes_without_epoch_total counter\n\
+         quipu_replicate_resumes_without_epoch_total {}",
+        RESUMES_WITHOUT_EPOCH.load(Ordering::Relaxed)
+    );
+}
+
 fn unavailable(error: &str) -> Response {
     (
         StatusCode::SERVICE_UNAVAILABLE,
@@ -182,6 +198,9 @@ async fn open_stream(
     };
     if shapes && !access.allows_shapes() {
         return StatusCode::FORBIDDEN.into_response();
+    }
+    if request.resumes_without_epoch() {
+        RESUMES_WITHOUT_EPOCH.fetch_add(1, Ordering::Relaxed);
     }
     let Some(slot) = stream_slot() else {
         return unavailable("stream_capacity_exhausted");

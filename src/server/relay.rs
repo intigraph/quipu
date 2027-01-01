@@ -329,6 +329,18 @@ impl HttpUpstream {
     }
 }
 
+/// What a refusal's status says beyond its number. An upstream that predates
+/// `expected_log_epoch` refuses the unknown field with 422. The relay never
+/// retries without it: that would drop the check it asked for.
+fn refusal_hint(status: Option<u16>, sent_epoch: bool) -> &'static str {
+    if sent_epoch && status == Some(422) {
+        ": the upstream does not accept expected_log_epoch, so it is probably older than this \
+         relay. Upgrade the upstream; this relay keeps its store and then reconnects by itself"
+    } else {
+        ""
+    }
+}
+
 // A probe may return a full page in one read. Only pass its first
 // session frame to the normal signature and source checks.
 fn probe_session(reader: impl std::io::Read) -> Option<String> {
@@ -410,7 +422,10 @@ impl Upstream for HttpUpstream {
                 let response = match result {
                     Ok(response) => response,
                     Err(status) => {
-                        eprintln!("relay upstream stream refused or unavailable (HTTP {status:?})");
+                        eprintln!(
+                            "relay upstream stream refused or unavailable (HTTP {status:?}){}",
+                            refusal_hint(status, body.expected_log_epoch.is_some())
+                        );
                         let _ = opened.send(false);
                         return;
                     }

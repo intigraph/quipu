@@ -56,7 +56,9 @@ pub struct StreamRequest {
     pub since: i64,
     /// The source lineage the follower holds; a mismatch is a refusal.
     pub expected_store_id: String,
-    /// Epoch saved with the cursor. Only a fresh stream may omit it.
+    /// Epoch saved with the cursor. A client that predates the field omits it
+    /// and is served without the check: it must compare the signed session's
+    /// epoch with the one it holds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expected_log_epoch: Option<String>,
 }
@@ -64,11 +66,18 @@ pub struct StreamRequest {
 impl StreamRequest {
     fn check_epoch(&self, epoch: &str) -> std::result::Result<(), CutError> {
         match &self.expected_log_epoch {
-            Some(expected) if expected == epoch => Ok(()),
-            None if self.since == 0 => Ok(()),
-            None => Err(refused("resuming replication requires expected_log_epoch")),
-            Some(_) => Err(refused("replication log epoch mismatch, rebuild required")),
+            Some(expected) if expected != epoch => {
+                Err(refused("replication log epoch mismatch, rebuild required"))
+            }
+            _ => Ok(()),
         }
+    }
+
+    /// Whether this resumes a cursor without naming its epoch. A first stream
+    /// from zero has no epoch to name.
+    #[must_use]
+    pub fn resumes_without_epoch(&self) -> bool {
+        self.since > 0 && self.expected_log_epoch.is_none()
     }
 }
 

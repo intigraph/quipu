@@ -337,6 +337,11 @@ bootstrap watermark, is refused.
   signs it only from a durable record that it verified its source's signature
   on the end: an `epoch_end`, or a session opened on a newer epoch of the same
   store. Without that record it refuses the child.
+- `expected_log_epoch` in a stream request is optional. A source or relay
+  refuses a wrong one before it streams. A request without one comes from a
+  client that predates the field and is served unchecked, so that a source can
+  be upgraded before its followers. The signed session still names the epoch,
+  and `Rebootstrap` on a different one is then the follower's only protection.
 
 **Scope.** A relay serves only a subset of its own scope. A child request is
 resolved against the relay's pinned scope lists, never against graphs the

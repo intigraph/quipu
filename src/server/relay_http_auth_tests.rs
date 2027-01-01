@@ -290,3 +290,57 @@ fn epoch_transition_probe_only_passes_a_complete_opening() {
     assert!(super::probe_session(tx.as_bytes()).is_none());
     assert!(super::probe_session(session.trim_end().as_bytes()).is_none());
 }
+
+/// The stream request as a source reads it that predates the epoch field.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(dead_code)]
+struct OlderRequest {
+    graphs: Vec<String>,
+    context_graphs: Vec<String>,
+    since: i64,
+    expected_store_id: String,
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_older_upstream_refuses_the_epoch_and_the_relay_never_drops_it() {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let seen = calls.clone();
+    let app = axum::Router::new().route(
+        "/replicate/stream",
+        axum::routing::post(move |body: axum::body::Bytes| async move {
+            seen.fetch_add(1, Ordering::SeqCst);
+            match serde_json::from_slice::<OlderRequest>(&body) {
+                Ok(_) => (
+                    [("content-type", "text/event-stream")],
+                    "event: fixture\ndata: {}\n\n",
+                )
+                    .into_response(),
+                Err(_) => StatusCode::UNPROCESSABLE_ENTITY.into_response(),
+            }
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let task = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let source = Source { url, calls, task };
+    let relay = configured(&source.url, None);
+    let mut resume = request();
+    resume.since = 7;
+    resume.expected_log_epoch = Some("urn:uuid:held".into());
+    assert!(relay.upstream.open(resume).await.is_none());
+    // One request: neither a retry without the epoch nor a probe from zero.
+    assert_eq!(source.calls.load(Ordering::SeqCst), 1);
+    // A relay with an empty store has no epoch to send and still starts.
+    assert!(relay.upstream.open(request()).await.is_some());
+
+    assert!(super::refusal_hint(Some(422), true).contains("Upgrade the upstream"));
+    for (status, sent) in [
+        (Some(422), false),
+        (Some(400), true),
+        (Some(401), true),
+        (None, true),
+    ] {
+        assert_eq!(super::refusal_hint(status, sent), "");
+    }
+}
