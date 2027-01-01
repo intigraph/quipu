@@ -20,11 +20,18 @@ current row. Same-source re-assertions were already no-ops and still are.
 A changed value is unaffected: it is a different value, so it gets its own
 row, and whatever closes the old value closes it as before.
 
+A transaction that ends another claim on the value and makes one of its own
+also gets its own row, in place of the retraction record. `facts` has one row
+per value and transaction, and the feed derives the end of the other claim from
+the row it closed. A co-owner there would later need the slot of a record that
+has been served.
+
 | Event | Former layout | Co-owner layout |
 | --- | --- | --- |
 | Episode B re-asserts A's current value | new current row (tx B) | `claim_owners` row (tx B) |
 | B retracts | B's row closes, plus a retraction record | B's co-owner row closes |
 | A (row owner) retracts | A's row closes; B's row stays current | A's row closes; B moves into `facts` with tx B and B's `valid_from` |
+| A retracts while a later row of another owner is current | A's row closes; B's row stays current | the same as above: B still moves into `facts`, or it would lapse |
 | Unscoped retraction or supersede | every row closes | every row closes; co-owners lapse with them |
 
 A co-owner is live while it is open **and** a current `facts` row with a
@@ -32,6 +39,28 @@ smaller transaction exists for the same `(e, a, v, g)`. Any path that closes
 every current row therefore ends co-ownership without having to know about
 the table. A later re-assertion, which always has a newer transaction, never
 revives a closed co-owner.
+
+### Promotion and the change feed
+
+A promoted co-owner's row has its own, older transaction, which followers have
+already read. Its `claim_owners` row is therefore kept, with `retracted_tx` set
+to the promoting transaction and no `valid_to`. (A co-owner that was itself
+retracted has both.) The change feed uses that record in two ways
+(`src/store/changes_carry.rs`):
+
+- the older transaction is still served without the promoted row;
+- the retraction that caused the promotion also states the claim that now holds
+  the value, as an `assert` marked `carried`.
+
+Promotion never replaces a row. An older version could record a co-owner in a
+transaction that also holds a retraction record of the same value. Retracting
+the row owner then fails with `claim takeover refused`, names the transaction
+and writes nothing. Retract the co-owner's claim first, and assert it again
+afterwards if it still holds.
+
+The second rule covers every scoped retraction that leaves another owner,
+including owners with rows of their own, where nothing is promoted. See
+[Change Feed](../book/src/architecture/change-feed.md).
 
 Readers that resolve ownership by source also read co-owners:
 
@@ -43,7 +72,9 @@ Readers that resolve ownership by source also read co-owners:
   description to that owner's episode.
 
 Freeze turns a graph's co-owners back into ordinary rows before it writes the
-pack, so the pack carries their ownership.
+pack, so the pack carries their ownership. Their `claim_owners` rows are deleted
+only with the graph's `facts` rows, so a freeze that fails in between does not
+change the served log.
 
 ## What changes, and what does not
 
@@ -81,6 +112,10 @@ layout the write path now produces.
 `the_proposed_compaction_reaches_the_new_layout` applies it to a store written
 in the former layout. It checks that the store then reads exactly like one
 written in the new layout, and that a second run finds nothing to move.
+
+It also removes rows from transactions the change feed has already served. A
+follower that is sent such a transaction again stops with a digest mismatch, so
+plan a new start for the store's followers.
 
 **Running it on a deployed store needs a separate go-ahead.** Procedure:
 

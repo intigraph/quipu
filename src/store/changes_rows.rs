@@ -38,30 +38,31 @@ pub(super) enum PageRead {
 impl PageRead {
     /// The rows of `graphs` after the cursor `?1`, as a `FROM` and `WHERE`.
     /// Graph ids are integers, so they are written into the SQL directly.
-    fn rows(self, graphs: &[i64]) -> String {
+    /// `served` is [`Store::served_rows`].
+    fn rows(self, graphs: &[i64], served: &str) -> String {
         let ids = id_list(graphs);
         match self {
             // `+g` keeps the graph test out of index selection (`page_sql`).
-            Self::Log => format!("facts WHERE tx > ?1 AND +g IN ({ids})"),
+            Self::Log => format!("facts WHERE tx > ?1 AND +g IN ({ids}){served}"),
             Self::Graph => {
-                format!("facts INDEXED BY idx_geav WHERE tx > ?1 AND g IN ({ids})")
+                format!("facts INDEXED BY idx_geav WHERE tx > ?1 AND g IN ({ids}){served}")
             }
         }
     }
 
     /// The first `?2` transactions after the cursor.
-    pub(super) fn txs_sql(self, graphs: &[i64]) -> String {
+    pub(super) fn txs_sql(self, graphs: &[i64], served: &str) -> String {
         format!(
             "SELECT DISTINCT tx FROM {} ORDER BY tx LIMIT ?2",
-            self.rows(graphs)
+            self.rows(graphs, served)
         )
     }
 
     /// The same transactions up to the head `?3`, each with its row count.
-    pub(super) fn counts_sql(self, graphs: &[i64]) -> String {
+    pub(super) fn counts_sql(self, graphs: &[i64], served: &str) -> String {
         format!(
             "SELECT tx, COUNT(*) FROM {} AND tx <= ?3 GROUP BY tx ORDER BY tx LIMIT ?2",
-            self.rows(graphs)
+            self.rows(graphs, served)
         )
     }
 }
@@ -122,7 +123,7 @@ impl Store {
     ) -> Result<Vec<i64>> {
         Ok(self
             .conn
-            .prepare(&read.txs_sql(graphs))?
+            .prepare(&read.txs_sql(graphs, self.served_rows()?))?
             .query_map(params![since_tx, max_txs as i64], |r| r.get(0))?
             .collect::<std::result::Result<_, _>>()?)
     }
@@ -150,7 +151,7 @@ impl Store {
     ) -> Result<Vec<(i64, u64)>> {
         let rows = self
             .conn
-            .prepare(&read.counts_sql(graphs))?
+            .prepare(&read.counts_sql(graphs, self.served_rows()?))?
             .query_map(params![since_tx, max_txs as i64, head], |r| {
                 Ok((r.get(0)?, r.get::<_, i64>(1)?.unsigned_abs()))
             })?

@@ -63,6 +63,9 @@ fixed.
   pages (`changes.rs:89-97`), and there is no log epoch, so a follower
   cannot detect a restored or cloned primary.
 - **F6 — the oversized-transaction dead end** described in the table.
+- **F7 — a retraction by one of several owners reads as the end of the value**
+  (found later). A follower dropped a value the source still showed, and a
+  co-owner's promotion added a row to a transaction already served.
 
 ## 3. Roles: one replication path, several profiles
 
@@ -570,7 +573,9 @@ deployed or authorized by it.
   (F1). Pages carry `store_id` and `log_epoch`, and the epoch is stable until
   minted again (F5). A freeze or thaw that moves rows mints a new epoch, while
   one that moves none keeps it (F2). An oversized transaction streams as
-  begin, parts and commit, and the stream then continues (F6).
+  begin, parts and commit, and the stream then continues (F6). A retraction
+  that leaves another owner also states the remaining claim, and promotion no
+  longer changes a served transaction (F7).
 - **"Reads are allowed for every caller"** (§2, §4) is no longer true where a
   scoped profile is configured. Per-graph read authorization
   ([graph-read-authorization.md](graph-read-authorization.md)) and dedicated

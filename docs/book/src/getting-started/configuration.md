@@ -892,6 +892,9 @@ qp follow --primary http://primary.example:3030 --db /srv/quipu/follower.db
   removed history), a digest mismatch or a record it cannot reproduce exactly
   ends the run with exit status 3: rebuild the follower. A local store error
   exits 1.
+- A follower of an older source may have lost values that several sources
+  asserted, without stopping. See
+  [how to recognize and repair it](../architecture/change-feed.md#followers-that-lost-a-value-to-another-owners-retraction).
 - Graphs frozen into packs are not in the change feed, so a follower does not
   hold them. The run states how many the primary has (from `GET /graphs`), or
   that the count is unknown.

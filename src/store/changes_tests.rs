@@ -222,10 +222,14 @@ fn unknown_capture_names_are_refused_not_defaulted() {
 #[test]
 fn graph_filtered_page_walks_commit_order_not_the_graph() {
     let store = Store::open_in_memory().unwrap();
+    let served = store.served_rows().unwrap();
     for graph in [false, true] {
         let mut stmt = store
             .conn
-            .prepare(&format!("EXPLAIN QUERY PLAN {}", page_sql(graph)))
+            .prepare(&format!(
+                "EXPLAIN QUERY PLAN {}",
+                page_sql(graph, &TermScope::default(), served)
+            ))
             .unwrap();
         let all: [&dyn rusqlite::ToSql; 3] = [&0_i64, &50_i64, &1_i64];
         let bound = if graph { &all[..] } else { &all[..2] };

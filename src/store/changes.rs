@@ -15,6 +15,10 @@
 //!   `valid_to: null` here and the closing arrives as that retract's record —
 //!   otherwise a record would change after the fact and a replica would assert
 //!   an already-closed fact that its retract then cannot find.
+//! - **A retraction by one of several owners** ends that owner's claim, not the
+//!   value. Its record is followed, in the same transaction, by an assert of
+//!   the claim that still holds the value (`carried: true`,
+//!   `changes_carry.rs`), so a mirror that keeps one row per value keeps it.
 //! - **Cursor = transaction id, whole transactions only.** A page always ends
 //!   on a tx boundary, so every cursor is a consistent prefix of commit
 //!   history — a reader never observes half a transaction, which is the same
@@ -118,8 +122,9 @@ impl ChangePage {
     }
 }
 
-/// The page query: the first `LIMIT ?2` transactions after the cursor `?1`,
-/// optionally in graph `?3`.
+/// The page query: the first `LIMIT ?2` transactions after the cursor `?1`
+/// that wrote a row in `scope`, optionally in graph `?3`. `served` is
+/// [`Store::served_rows`].
 ///
 /// `+g` keeps the graph test out of index selection. With no `sqlite_stat1`,
 /// a bare `g = ?3` made SQLite pick `idx_geav (g=?)`, read EVERY row of the
@@ -134,12 +139,12 @@ impl ChangePage {
 /// of a graph set does read that way, so [`Store::changes_in_graphs`] and
 /// [`Store::tx_rows_in_graphs`] choose their index by cost (`changes_rows.rs`).
 /// This single-graph page does not.
-fn page_sql(graph: bool) -> &'static str {
-    if graph {
-        "SELECT DISTINCT tx FROM facts WHERE tx > ?1 AND +g = ?3 ORDER BY tx LIMIT ?2"
-    } else {
-        "SELECT DISTINCT tx FROM facts WHERE tx > ?1 ORDER BY tx LIMIT ?2"
-    }
+fn page_sql(graph: bool, scope: &TermScope, served: &str) -> String {
+    format!(
+        "SELECT DISTINCT tx FROM facts WHERE tx > ?1{}{}{served} ORDER BY tx LIMIT ?2",
+        if graph { " AND +g = ?3" } else { "" },
+        scope.sql()
+    )
 }
 
 /// Record filters beyond the graph (aegis-n0wc.3): the predicates and
@@ -171,16 +176,6 @@ impl TermScope {
         }
         out
     }
-}
-
-/// [`page_sql`] with a [`TermScope`]: the transactions after the cursor that
-/// wrote a row in scope.
-fn scoped_page_sql(graph: bool, scope: &TermScope) -> String {
-    format!(
-        "SELECT DISTINCT tx FROM facts WHERE tx > ?1{}{} ORDER BY tx LIMIT ?2",
-        if graph { " AND +g = ?3" } else { "" },
-        scope.sql()
-    )
 }
 
 /// Graph ids as an SQL list. An empty set matches nothing.
@@ -257,11 +252,7 @@ impl Store {
         // The page's transactions: those that wrote a row in scope. Retracts
         // insert an op=0 row at their own tx, so `tx > since` alone sees them.
         let (watermark_tx, watermark_timestamp) = self.latest_transaction()?;
-        let sql = if scope.is_unscoped() {
-            page_sql(graph.is_some()).to_string()
-        } else {
-            scoped_page_sql(graph.is_some(), scope)
-        };
+        let sql = page_sql(graph.is_some(), scope, self.served_rows()?);
         let mut stmt = self.conn.prepare(&sql)?;
         let tx_ids: Vec<i64> = match graph {
             Some(g) => stmt
@@ -389,15 +380,19 @@ impl Store {
             .flatten()
             .unwrap_or(0)
             .unsigned_abs();
-        // A Ref is tag 0 plus an 8-byte id; only those blobs are read whole.
+        let ends = self.ends_claims(tx)?;
+        // A Ref is tag 0 plus an 8-byte id. Only those blobs are read whole,
+        // and, one at a time, the values whose claims this transaction ended.
         let sql = format!(
-            "SELECT e, a, g, length(v), CASE WHEN substr(v, 1, 1) = x'00' THEN v END, \
+            "SELECT e, a, g, length(v), CASE WHEN {ends} OR substr(v, 1, 1) = x'00' THEN v END, \
                     length(CAST(valid_from AS BLOB)) + COALESCE(length(CAST(valid_to AS BLOB)), 0) + \
                     COALESCE((SELECT MAX(length(CAST(c.valid_to AS BLOB))) FROM facts c \
                       WHERE facts.op=0 AND c.op=1 AND c.retracted_tx=facts.tx \
-                      AND c.e=facts.e AND c.a=facts.a AND c.v=facts.v AND c.g=facts.g), 0) \
-             FROM facts WHERE tx = ?1 AND g IN ({})",
-            id_list(graphs)
+                      AND c.e=facts.e AND c.a=facts.a AND c.v=facts.v AND c.g=facts.g), 0), \
+                    op, valid_from, valid_to \
+             FROM facts WHERE tx = ?1 AND g IN ({}){}",
+            id_list(graphs),
+            self.served_rows()?
         );
         let mut stmt = self.conn.prepare(&sql)?;
         let mut rows = stmt.query(params![tx])?;
@@ -406,12 +401,11 @@ impl Store {
         while let Some(r) = rows.next()? {
             let (e, a, g): (i64, i64, i64) = (r.get(0)?, r.get(1)?, r.get(2)?);
             let value_len = r.get::<_, i64>(3)?.unsigned_abs();
-            let reference =
-                r.get::<_, Option<Vec<u8>>>(4)?
-                    .and_then(|v| match Value::from_bytes(&v) {
-                        Ok(Value::Ref(id)) => Some(id),
-                        _ => None,
-                    });
+            let bytes: Option<Vec<u8>> = r.get(4)?;
+            let reference = bytes.as_ref().and_then(|v| match Value::from_bytes(v) {
+                Ok(Value::Ref(id)) => Some(id),
+                _ => None,
+            });
             let times = r.get::<_, Option<i64>>(5)?.unwrap_or(0).unsigned_abs();
             let mut strings = meta + times + self.term_len(e, &mut lengths)?;
             strings += self.term_len(a, &mut lengths)?;
@@ -425,6 +419,18 @@ impl Store {
                 None => value_len,
             };
             total = total.saturating_add(strings * ESCAPE_FACTOR + RECORD_OVERHEAD);
+            if let (true, Some(bytes)) = (ends, bytes) {
+                let row = carry::Claim {
+                    bytes,
+                    valid_from: r.get(7)?,
+                    valid_to: r.get(8)?,
+                    op: r.get(6)?,
+                    carried: false,
+                };
+                for len in self.carried_lens(tx, (e, a, g), row)? {
+                    total = total.saturating_add((strings + len) * ESCAPE_FACTOR + RECORD_OVERHEAD);
+                }
+            }
             if total > cap {
                 break;
             }
@@ -467,6 +473,9 @@ impl Store {
         Ok(row)
     }
 
+    /// Append `tx`'s records in scope to `out`, and return how many fact rows
+    /// they were read from: a transaction that ends one of several claims on a
+    /// value has more records than rows (`changes_carry.rs`).
     pub(crate) fn records_for_tx(
         &self,
         tx: i64,
@@ -474,7 +483,7 @@ impl Store {
         graphs: Option<&[i64]>,
         scope: &TermScope,
         out: &mut Vec<Json>,
-    ) -> Result<()> {
+    ) -> Result<usize> {
         let (timestamp, actor, source) = self
             .conn
             .query_row(
@@ -499,6 +508,7 @@ impl Store {
             sql.push_str(&format!(" AND g IN ({})", id_list(graphs)));
         }
         sql.push_str(&scope.sql());
+        sql.push_str(self.served_rows()?);
         // rowid is the write order inside the transaction — the per-entity
         // ordering promise rides on it.
         sql.push_str(" ORDER BY rowid");
@@ -520,64 +530,68 @@ impl Store {
                 .collect::<std::result::Result<_, _>>()?
         };
 
-        for (sequence, (e, a, v, g, op, valid_from, valid_to)) in rows.into_iter().enumerate() {
-            let value = Value::from_bytes(&v)?;
-            let op_name = match op {
-                0 => "retract",
-                2 => "tombstone",
-                _ => "assert",
+        let count = rows.len();
+        let ends = self.ends_claims(tx)?;
+        let first = out.len();
+        for (e, a, v, g, op, valid_from, valid_to) in rows {
+            let row = carry::Claim {
+                bytes: v,
+                valid_from,
+                valid_to,
+                op,
+                carried: false,
             };
-            let mut record = json!({
-                "tx": tx,
-                "sequence": sequence,
-                "timestamp": timestamp,
-                "actor": actor,
-                "source": source,
-                "op": op_name,
-                "graph": if g == 0 { "ROOT".to_string() } else { self.resolve(g)? },
-                "entity": self.resolve(e)?,
-                "attribute": self.resolve(a)?,
-                "valid_from": valid_from,
-                "valid_to": valid_to,
-            });
-            if op == 0 {
-                record["retracted_valid_at"] = json!(self.retracted_valid_at(tx, e, a, &v, g)?);
-            }
-            match (op_name, capture) {
-                // A retract under new_values identifies the fact but not the
-                // value it ended — the mode exists for consumers that only
-                // mirror current state.
-                ("retract", Capture::NewValues) => {}
-                ("retract", _) => {
-                    record["old_value"] = self.value_json(&value)?;
+            let claims = if ends {
+                self.with_carried(tx, (e, a, g), row)?
+            } else {
+                vec![row]
+            };
+            for claim in claims {
+                let op_name = match claim.op {
+                    0 => "retract",
+                    2 => "tombstone",
+                    _ => "assert",
+                };
+                let mut record = json!({
+                    "tx": tx,
+                    "sequence": out.len() - first,
+                    "timestamp": timestamp,
+                    "actor": actor,
+                    "source": source,
+                    "op": op_name,
+                    "graph": if g == 0 { "ROOT".to_string() } else { self.resolve(g)? },
+                    "entity": self.resolve(e)?,
+                    "attribute": self.resolve(a)?,
+                    "valid_from": claim.valid_from,
+                    "valid_to": claim.valid_to,
+                });
+                if claim.op == 0 {
+                    record["retracted_valid_at"] =
+                        json!(self.retracted_valid_at(tx, e, a, &claim.bytes, g)?);
                 }
-                _ => {
-                    record["value"] = self.value_json(&value)?;
+                if claim.carried {
+                    record["carried"] = json!(true);
                 }
+                let value = Value::from_bytes(&claim.bytes)?;
+                match (op_name, capture) {
+                    // A retract under new_values identifies the fact but not the
+                    // value it ended — the mode exists for consumers that only
+                    // mirror current state.
+                    ("retract", Capture::NewValues) => {}
+                    ("retract", _) => {
+                        record["old_value"] = self.value_json(&value)?;
+                    }
+                    _ => {
+                        record["value"] = self.value_json(&value)?;
+                    }
+                }
+                if capture == Capture::NewRow {
+                    record["row"] = self.row_as_of(e, g, tx)?;
+                }
+                out.push(record);
             }
-            if capture == Capture::NewRow {
-                record["row"] = self.row_as_of(e, g, tx)?;
-            }
-            out.push(record);
         }
-        Ok(())
-    }
-
-    /// Recover the actual close, including historical fork promotions whose
-    /// audit row did not carry it. Never substitute the commit timestamp.
-    fn retracted_valid_at(&self, tx: i64, e: i64, a: i64, v: &[u8], g: i64) -> Result<String> {
-        let (close, count): (Option<String>, i64) = self.conn.query_row(
-            "SELECT MIN(valid_to), COUNT(DISTINCT valid_to) + (COUNT(*) != COUNT(valid_to)) FROM facts \
-             WHERE op=1 AND retracted_tx=?1 AND e=?2 AND a=?3 AND v=?4 AND g=?5",
-            params![tx, e, a, v, g],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )?;
-        match (close, count) {
-            (Some(close), 1) => Ok(close),
-            _ => Err(crate::Error::InvalidValue(format!(
-                "retraction in tx {tx} has no unambiguous valid-time close"
-            ))),
-        }
+        Ok(count)
     }
 
     /// The entity's full state in `graph` as of transaction `tx` — the same
@@ -632,6 +646,9 @@ impl Store {
 
 #[path = "changes_rows.rs"]
 mod rows;
+
+#[path = "changes_carry.rs"]
+mod carry;
 
 /// Membership (`member`) conditions for change-stream filters (aegis-n0wc.3).
 #[path = "changes_member.rs"]

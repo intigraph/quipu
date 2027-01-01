@@ -610,3 +610,55 @@ fn databook_cannot_close_a_decided_pin_or_partially_import_its_graph() {
     );
     assert!(store.conn.is_autocommit());
 }
+
+/// Retirement closes a mapping's validity without a retraction row, so the
+/// change feed does not report it. No follower can go wrong by that: it refuses
+/// the mapping's own records first, whether they arrive by page or by share.
+#[cfg(all(feature = "shacl", not(target_arch = "wasm32")))]
+#[test]
+fn a_follower_refuses_a_mapping_projection_rather_than_missing_its_retirement() {
+    use crate::applier::Applier;
+    let (mut store, mapping) = fixture();
+    apply(&mut store, &mapping);
+    let graph = store.mapping_graph(&mapping.graph).unwrap();
+    let page = store
+        .changes_after(
+            0,
+            100,
+            crate::store::changes::Capture::OldAndNewValues,
+            Some(graph),
+        )
+        .unwrap()
+        .to_json();
+    let request = crate::asof_share::Request {
+        graphs: vec![mapping.graph.clone()],
+        context_graphs: vec![],
+        tx: None,
+        expected_store_id: store.store_id().unwrap(),
+        destination: Default::default(),
+    };
+    let limits = crate::asof_share::Limits {
+        disk_floor_bytes: 0,
+        ..Default::default()
+    };
+    let spool = tempfile::tempdir().unwrap();
+    let cut = crate::asof_share::cut(&store, &request, spool.path(), &limits)
+        .ok()
+        .unwrap();
+    let part = std::fs::read_to_string(&cut.spool).unwrap();
+    let part: serde_json::Value = serde_json::from_str(part.lines().next().unwrap()).unwrap();
+    assert!(!part["records"].as_array().unwrap().is_empty());
+    let share = serde_json::json!({"manifest": cut.manifest, "records": part["records"]});
+    for (event, frame) in [("quipu.changes", page), ("quipu.asof", share)] {
+        let mut replica = Store::open_in_memory().unwrap();
+        let mut applier = Applier::open(&replica).unwrap();
+        let refusal = applier
+            .apply_frame(&mut replica, event, &frame.to_string(), 1)
+            .unwrap_err();
+        assert!(
+            refusal.to_string().contains("protected lifecycle writer"),
+            "{event}: {refusal}"
+        );
+        assert!(applier.progress().is_none(), "{event}");
+    }
+}

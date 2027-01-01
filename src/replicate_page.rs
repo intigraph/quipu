@@ -80,14 +80,14 @@ impl Session {
             let mut by_tx = BTreeMap::new();
             for &(tx, count) in &counts[..take] {
                 let mut records = Vec::new();
-                store.records_for_tx(
+                let rows = store.records_for_tx(
                     tx,
                     Capture::OldAndNewValues,
                     Some(&self.graphs),
                     &Default::default(),
                     &mut records,
                 )?;
-                if records.len() as u64 != count {
+                if rows as u64 != count {
                     return Err(Error::CannotVerify("incomplete owner transaction".into()));
                 }
                 by_tx.insert(tx, records);

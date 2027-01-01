@@ -25,7 +25,7 @@ use oxrdf::{NamedNode, Term};
 use rusqlite::types::Value as Sql;
 use serde_json::{Value as Json, json};
 
-use super::{Capture, ChangePage, TermScope, id_list, page_sql, scoped_page_sql};
+use super::{Capture, ChangePage, TermScope, id_list, page_sql};
 use crate::error::{Error, Result};
 use crate::store::Store;
 use crate::types::Value;
@@ -230,11 +230,7 @@ impl Store {
         member: &MemberCondition,
     ) -> Result<ChangePage> {
         let (watermark_tx, watermark_timestamp) = self.latest_transaction()?;
-        let sql = if scope.is_unscoped() {
-            page_sql(graph.is_some()).to_string()
-        } else {
-            scoped_page_sql(graph.is_some(), scope)
-        };
+        let sql = page_sql(graph.is_some(), scope, self.served_rows()?);
         let mut stmt = self.conn.prepare(&sql)?;
         let mut records = Vec::new();
         let (mut cursor, mut next_tx, mut kept, mut walked) = (since_tx, since_tx, 0, 0);

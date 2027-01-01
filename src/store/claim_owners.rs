@@ -14,6 +14,12 @@
 //!   co-owner into `facts` under its own transaction and `valid_from`, so the
 //!   value stays current, as it did when the co-owner held its own row.
 //!
+//! A promoted co-owner's row carries an OLD transaction, which followers have
+//! already read. Its `claim_owners` row therefore stays, closed by the
+//! promoting transaction (`retracted_tx`, with no `valid_to`), and the change
+//! feed uses it to keep that old transaction as it was served and to report
+//! the takeover in the transaction that caused it (`changes_carry.rs`).
+//!
 //! A co-owner is live while open and backed by an EARLIER current `facts` row
 //! for the same `(e, a, v, g)`. Any path that closes every current row (an
 //! unscoped retraction, a functional supersede) therefore ends co-ownership
@@ -79,13 +85,13 @@ pub(super) struct Heir {
     a: i64,
     v: Vec<u8>,
     g: i64,
-    tx: i64,
+    pub(super) tx: i64,
     valid_from: String,
 }
 
 /// `later` starts no earlier than `earlier`. Unparseable times only compare
 /// equal, so an uncertain case keeps its own `facts` row.
-fn starts_no_earlier(earlier: &str, later: &str) -> bool {
+pub(super) fn starts_no_earlier(earlier: &str, later: &str) -> bool {
     use crate::time::epoch_of_rfc3339 as secs;
     match (secs(earlier), secs(later)) {
         // Within one second the epoch drops fractions, so fall back to the
@@ -138,6 +144,15 @@ impl Store {
                 .optional()?;
             let Some((v, from)) = row else { continue };
             if !starts_no_earlier(&from, &datum.valid_from) {
+                return Ok(false);
+            }
+            // This transaction may already hold the record of a claim it ended.
+            // A promotion would need that same slot once the record is served,
+            // so the claim takes it now (`changes_carry.rs` derives the end).
+            if self
+                .prepare_cached("SELECT 1 FROM facts WHERE e=?1 AND a=?2 AND v=?3 AND tx=?4")?
+                .exists(params![datum.entity, datum.attribute, v, tx])?
+            {
                 return Ok(false);
             }
             self.prepare_cached(
@@ -226,33 +241,84 @@ impl Store {
             .optional()?)
     }
 
-    /// Move `heir` into `facts` when no current row is left for its value.
-    /// Every other live co-owner has a later transaction, so it stays live.
-    pub(super) fn promote_heir(&self, heir: &Heir) -> Result<()> {
-        let current: bool = self
+    /// Give a co-owner recorded earlier in the still open transaction `tx` its
+    /// own `facts` row, because `tx` has now ended another claim on the value
+    /// and the record of that needs the same slot. Returns whether it did.
+    pub(super) fn claim_own_slot(
+        &self,
+        e: i64,
+        a: i64,
+        bytes: &[u8],
+        graph: i64,
+        tx: i64,
+    ) -> Result<bool> {
+        let slot = params![e, a, bytes, graph, tx];
+        let moved = self
+            .prepare_cached(
+                "INSERT INTO facts(e,a,v,g,tx,valid_from,op) \
+                 SELECT e,a,v,g,tx,valid_from,1 FROM claim_owners \
+                 WHERE e=?1 AND a=?2 AND v=?3 AND g=?4 AND tx=?5 AND retracted_tx IS NULL",
+            )?
+            .execute(slot)?;
+        if moved > 0 {
+            self.prepare_cached(
+                "DELETE FROM claim_owners WHERE e=?1 AND a=?2 AND v=?3 AND g=?4 AND tx=?5",
+            )?
+            .execute(slot)?;
+        }
+        Ok(moved > 0)
+    }
+
+    /// Move `heir` into `facts` when transaction `by` left no current row
+    /// earlier than it. A LATER current row does not keep it: a co-owner lives
+    /// by an earlier row, so it would lapse and its value would vanish with
+    /// that row's owner. Every other live co-owner has a later transaction
+    /// than the heir, so it stays live.
+    ///
+    /// Never replaces a row: one in the heir's slot has been served. This
+    /// version writes none there, but an older one could, and then the
+    /// retraction is refused.
+    pub(super) fn promote_heir(&self, heir: &Heir, by: i64) -> Result<()> {
+        let backed: bool = self
             .prepare_cached(
                 "SELECT EXISTS(SELECT 1 FROM facts WHERE g=?4 AND e=?1 AND a=?2 AND v=?3 \
-             AND op=1 AND valid_to IS NULL)",
+             AND op=1 AND valid_to IS NULL AND tx<?5)",
             )?
-            .query_row(params![heir.e, heir.a, heir.v, heir.g], |r| r.get(0))?;
-        if current {
+            .query_row(params![heir.e, heir.a, heir.v, heir.g, heir.tx], |r| {
+                r.get(0)
+            })?;
+        if backed {
             return Ok(());
         }
+        let promoted = self
+            .prepare_cached(
+                "INSERT INTO facts(e,a,v,g,tx,valid_from,valid_to,op) \
+                 VALUES(?1,?2,?3,?4,?5,?6,NULL,1) ON CONFLICT(e,a,v,tx) DO NOTHING",
+            )?
+            .execute(params![
+                heir.e,
+                heir.a,
+                heir.v,
+                heir.g,
+                heir.tx,
+                heir.valid_from
+            ])?;
+        if promoted == 0 {
+            return Err(crate::Error::InvalidValue(format!(
+                "claim takeover refused: the next owner of {} {} claimed the value in tx {}, \
+                 which also records a retraction of it; promoting that claim would change a \
+                 served transaction. Retract that owner's claim first, and assert it again \
+                 afterwards if it still holds",
+                self.resolve(heir.e)?,
+                self.resolve(heir.a)?,
+                heir.tx
+            )));
+        }
         self.prepare_cached(
-            "INSERT INTO facts(e,a,v,g,tx,valid_from,valid_to,op) VALUES(?1,?2,?3,?4,?5,?6,NULL,1)",
+            "UPDATE claim_owners SET retracted_tx=?6 \
+             WHERE e=?1 AND a=?2 AND v=?3 AND g=?4 AND tx=?5",
         )?
-        .execute(params![
-            heir.e,
-            heir.a,
-            heir.v,
-            heir.g,
-            heir.tx,
-            heir.valid_from
-        ])?;
-        self.prepare_cached(
-            "DELETE FROM claim_owners WHERE e=?1 AND a=?2 AND v=?3 AND g=?4 AND tx=?5",
-        )?
-        .execute(params![heir.e, heir.a, heir.v, heir.g, heir.tx])?;
+        .execute(params![heir.e, heir.a, heir.v, heir.g, heir.tx, by])?;
         Ok(())
     }
 
@@ -388,7 +454,9 @@ impl Store {
     /// Turn `graph`'s co-owner claims back into ordinary `facts` rows, the
     /// shape every copy and archive format already carries. Freeze relocates
     /// a graph's rows into a pack; doing this first keeps its ownership and
-    /// audit in the pack instead of stranding them here.
+    /// audit in the pack instead of stranding them here. The co-owner rows
+    /// stay, live ones closed as promoted, until the freeze deletes the graph's
+    /// rows: a freeze that fails in between leaves the served history as it was.
     pub(super) fn materialize_claim_owners(&self, graph: i64) -> Result<usize> {
         if !self.has_claim_owners()? {
             return Ok(0);
@@ -402,8 +470,14 @@ impl Store {
                 live("c")
             );
             let moved = self.conn.execute(&sql, [graph])?;
-            self.conn
-                .execute("DELETE FROM claim_owners WHERE g = ?1", [graph])?;
+            self.conn.execute(
+                &format!(
+                    "UPDATE claim_owners AS c SET retracted_tx = \
+                     (SELECT MAX(id) + 1 FROM transactions) WHERE c.g = ?1 AND {}",
+                    live("c")
+                ),
+                [graph],
+            )?;
             Ok(moved)
         })();
         let finished = match &result {
@@ -416,6 +490,15 @@ impl Store {
         let moved = result?;
         finished?;
         Ok(moved)
+    }
+
+    /// Drop `graph`'s co-owner rows with the `facts` rows a freeze removes.
+    pub(super) fn drop_claim_owners(&self, graph: i64) -> Result<()> {
+        if self.has_claim_owners()? {
+            self.conn
+                .execute("DELETE FROM claim_owners WHERE g = ?1", [graph])?;
+        }
+        Ok(())
     }
 
     /// Graphs in which `source` holds a live co-owner claim.
@@ -451,3 +534,7 @@ impl Store {
 #[cfg(test)]
 #[path = "claim_owners_tests.rs"]
 mod tests;
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[path = "claim_owners_follow_tests.rs"]
+mod follow_tests;
