@@ -44,5 +44,5 @@ pub(crate) use shapes::list_shapes_json;
 pub use shapes::{resolve_validation_shapes, tool_shapes, tool_subscriptions, tool_validate};
 pub use write::{
     PreparedEpisode, tool_episode, tool_episode_commit, tool_episode_prepare, tool_retract,
-    tool_retract_episode, tool_set,
+    tool_retract_episode, tool_retract_episode_with_owners, tool_set,
 };

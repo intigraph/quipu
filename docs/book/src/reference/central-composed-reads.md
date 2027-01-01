@@ -103,6 +103,7 @@ the frozen copy. `HEAD` gets the same status without a body.
 | `/embed_backfill_graph` | refused |
 | `/proposals` with `plan`, `/proposal/accept` with `dry_run` | the plan lists it in `moved_graphs`: `named_graphs` and `snapshots` were read without its current data |
 | `/patch`, `/episode`, `/knot` | refused, also when the frozen copy already holds the change. An episode that is routed to the owner is written there |
+| `/episode/retract` | refused, with nothing retracted, while the episode still has facts in a moved graph. The answer lists those graphs; see [`POST /episode/retract`](rest-api.md#post-episoderetract) |
 | `/import/promote` with `target_graph` or `retire_from` | refused, the dry run too |
 
 History is what the central file recorded before the move. It never shows what

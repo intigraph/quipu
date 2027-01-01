@@ -192,3 +192,40 @@ async fn a_pinned_post_still_reads_the_history_of_a_moved_graph() {
     range["since_tx"] = json!(0);
     refused(&fx, "/entity_history", &range).await;
 }
+
+#[tokio::test]
+async fn an_episode_retraction_never_passes_over_a_moved_graph_in_silence() {
+    let request = json!({"episode":"survey"});
+    let (before, after) = (fx(false), fx(true));
+    let (status, body) = send_json(&before, "/episode/retract", &request).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(!body.contains("moved_graphs"), "{body}");
+    // No owner is admitted in this fixture, so nobody can look in its file.
+    let (status, body) = send_json(&after, "/episode/retract", &request).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let body: Json = serde_json::from_str(&body).unwrap();
+    assert_eq!(body["complete"], false, "{body}");
+    assert_eq!(body["moved_graphs"], json!([MOVED]), "{body}");
+
+    // An episode with a fact in ROOT and in a graph that then moves.
+    {
+        let mut store = before.shared.lock();
+        store.set_base_ns("https://example.org/");
+        for graph in [None, Some(MOVED)] {
+            let episode = json!({"name":"survey", "graph":graph,
+                                 "nodes":[{"name":"pier", "type":"Place"}]});
+            quipu::tool_episode(&mut store, &episode).unwrap();
+        }
+        store.fence_routed_graph(MOVED, 7, 3).unwrap();
+    }
+    refused(&before, "/episode/retract", &request).await;
+    assert_eq!(
+        before
+            .shared
+            .lock()
+            .episode_fact_counts("survey")
+            .unwrap()
+            .len(),
+        2
+    );
+}

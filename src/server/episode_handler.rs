@@ -206,3 +206,26 @@ pub(crate) fn routed_episode(
     let context = quipu::store::graph_owner::EpisodeContext::from_root(&legacy.read())?;
     owner.episode(input, &context)
 }
+
+/// `/episode/retract`. With graph sets installed the owner files say whether
+/// the episode still has facts in a moved graph, whatever `episodes` is set to:
+/// facts from before the move are there too.
+pub(crate) fn tool_retract_episode(
+    store: &mut quipu::Store,
+    input: &JsonValue,
+) -> quipu::Result<JsonValue> {
+    #[cfg(unix)]
+    if let Some(router) = crate::update::update_route::router() {
+        return retract_with_owners(router, store, input);
+    }
+    quipu::tool_retract_episode(store, input)
+}
+
+#[cfg(unix)]
+pub(crate) fn retract_with_owners(
+    router: &quipu::store::graph_owner::GraphSetRouter,
+    store: &mut quipu::Store,
+    input: &JsonValue,
+) -> quipu::Result<JsonValue> {
+    quipu::tool_retract_episode_with_owners(store, input, |episode| router.episode_facts(episode))
+}

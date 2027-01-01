@@ -5,6 +5,11 @@
 //! episode's facts are planned and retracted graph by graph: one retraction
 //! transaction per owning graph, all inside one savepoint, so a refusal in any
 //! graph leaves every graph unchanged.
+//!
+//! A graph that moved to its own owner file is out of that savepoint's reach:
+//! this file holds a frozen copy, and no write spans two files. The retraction
+//! therefore refuses, before it writes anything, when the episode still has
+//! facts in a moved graph, and names every moved graph nobody could read.
 
 use rusqlite::params;
 
@@ -14,7 +19,9 @@ use crate::types::{Fact, Op};
 use super::Datum;
 use super::Store;
 use super::ops::SOURCE_RETRACTION_SQL;
-use super::retraction::{GraphRetraction, IdentityOrphan, OrphanPolicy, RetractEpisodeOutcome};
+use super::retraction::{
+    GraphRetraction, IdentityOrphan, OrphanPolicy, OwnerEpisodeFacts, RetractEpisodeOutcome,
+};
 
 const SAVEPOINT: &str = "quipu_retract_episode";
 
@@ -46,6 +53,17 @@ impl Store {
     /// Whatever the policy, the outcome names the affected entities: the API can
     /// no longer return an identical `{"retracted": N}` for a clean cleanup and
     /// a mutilation.
+    ///
+    /// **Moved graphs.** This store alone cannot read the owner file of a moved
+    /// graph. Facts in its frozen copy refuse the call; otherwise the outcome
+    /// lists the graph in
+    /// [`moved_graphs`](RetractEpisodeOutcome::moved_graphs). A caller that can
+    /// read the owners uses
+    /// [`retract_episode_with_owners`](Store::retract_episode_with_owners).
+    ///
+    /// # Errors
+    /// [`Error::GraphMoved`](crate::Error::GraphMoved) as described above, and
+    /// every refusal of an ordinary retraction.
     pub fn retract_episode_with_policy(
         &mut self,
         episode_name: &str,
@@ -53,7 +71,35 @@ impl Store {
         actor: Option<&str>,
         policy: OrphanPolicy,
     ) -> Result<RetractEpisodeOutcome> {
+        let unread = OwnerEpisodeFacts::new();
+        self.retract_episode_with_owners(episode_name, timestamp, actor, policy, &unread)
+    }
+
+    /// [`retract_episode_with_policy`](Store::retract_episode_with_policy) for
+    /// a caller that has read the owner files of moved graphs. `owners` is the
+    /// present state of those graphs, so their frozen copies here are ignored.
+    ///
+    /// # Errors
+    /// [`Error::GraphMoved`](crate::Error::GraphMoved), with nothing written,
+    /// when an owner still has facts of this episode or the frozen copy of a
+    /// graph absent from `owners` does.
+    pub fn retract_episode_with_owners(
+        &mut self,
+        episode_name: &str,
+        timestamp: &str,
+        actor: Option<&str>,
+        policy: OrphanPolicy,
+        owners: &OwnerEpisodeFacts,
+    ) -> Result<RetractEpisodeOutcome> {
         let source_tag = format!("episode:{episode_name}");
+        let moved = crate::moved_graphs::all(self)?;
+        let mut held = owners.clone();
+        held.retain(|_, facts| *facts > 0);
+        let moved_graphs: Vec<String> = moved
+            .iter()
+            .filter(|graph| !owners.contains_key(*graph))
+            .cloned()
+            .collect();
         let noop = |retracted, preserved_identity, orphans| RetractEpisodeOutcome {
             tx_id: crate::episode::NOOP_TX,
             retracted,
@@ -61,24 +107,30 @@ impl Store {
             preserved_identity,
             orphans,
             policy,
+            moved_graphs: moved_graphs.clone(),
         };
 
         // Selection is per owning graph: a fact is in scope only if its own
         // owning tx (or a live co-owner claim) carried the episode source tag.
         let mut selected = Vec::new();
         for graph in self.episode_source_graphs(&source_tag)? {
-            let facts = {
-                let mut stmt = self.conn.prepare(SOURCE_RETRACTION_SQL)?;
-                let mut facts = Self::collect_facts(&mut stmt, params![source_tag, graph])?;
-                facts.extend(self.co_owned_facts(&source_tag, Some(graph))?);
-                facts
-            };
+            let name = self.graph_iri_of(graph);
+            let frozen = moved.contains(&name);
+            if frozen && owners.contains_key(&name) {
+                continue;
+            }
+            let facts = self.episode_facts_in(&source_tag, graph)?;
             if facts.is_empty() {
+                continue;
+            }
+            if frozen {
+                held.insert(name, facts.len());
                 continue;
             }
             let orphans = self.identity_orphans(&facts, &source_tag, graph)?;
             selected.push((graph, facts, orphans));
         }
+        crate::moved_graphs::refuse_episode(episode_name, &held)?;
         if selected.is_empty() {
             return Ok(noop(Vec::new(), Vec::new(), Vec::new()));
         }
@@ -124,7 +176,30 @@ impl Store {
             preserved_identity,
             orphans,
             policy,
+            moved_graphs,
         })
+    }
+
+    /// The number of current facts `episode_name` holds in each graph of this
+    /// file: what retracting it would select. Graphs without one are absent.
+    pub fn episode_fact_counts(&self, episode_name: &str) -> Result<OwnerEpisodeFacts> {
+        let source_tag = format!("episode:{episode_name}");
+        let mut counts = OwnerEpisodeFacts::new();
+        for graph in self.episode_source_graphs(&source_tag)? {
+            let facts = self.episode_facts_in(&source_tag, graph)?.len();
+            if facts > 0 {
+                counts.insert(self.graph_iri_of(graph), facts);
+            }
+        }
+        Ok(counts)
+    }
+
+    /// Current facts and live co-owner claims of `source_tag` in `graph`.
+    fn episode_facts_in(&self, source_tag: &str, graph: i64) -> Result<Vec<Fact>> {
+        let mut stmt = self.conn.prepare(SOURCE_RETRACTION_SQL)?;
+        let mut facts = Self::collect_facts(&mut stmt, params![source_tag, graph])?;
+        facts.extend(self.co_owned_facts(source_tag, Some(graph))?);
+        Ok(facts)
     }
 
     /// Graphs holding live facts or co-owner claims of `source_tag`, ROOT first.

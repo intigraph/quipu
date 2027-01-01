@@ -18,6 +18,7 @@ const QUERY: &str = "/query reads a moved graph only with central_reads on and i
 const COMPLETE: &str = "require_complete cannot be met";
 const VARIABLE: &str = "GRAPH ?g would omit a moved graph; name its graphs with FROM NAMED";
 const EMPTY: &str = "every graph in the search scope has moved";
+const UNNAMED: &str = "this call cannot report a moved graph it did not reach";
 
 fn names(store: &Store) -> &[String] {
     &store.search_config().moved_graphs
@@ -70,6 +71,48 @@ fn check_named(moved: &[String], graph: &str) -> Result<()> {
         return Err(refusal(graph, NAMED));
     }
     Ok(())
+}
+
+/// Every graph this file may hold only as a frozen copy, sorted. Reads the
+/// live fence too, as [`WriteGraphs`] does, so a handle that no server told
+/// about the move still sees it.
+pub(crate) fn all(store: &Store) -> Result<Vec<String>> {
+    let mut moved = WriteGraphs::default().load(store)?.to_vec();
+    moved.sort();
+    moved.dedup();
+    Ok(moved)
+}
+
+/// Refuse to retract an episode that still has facts in moved graphs. `held`
+/// names each of those graphs with its number of facts.
+pub(crate) fn refuse_episode(
+    episode: &str,
+    held: &std::collections::BTreeMap<String, usize>,
+) -> Result<()> {
+    let Some(first) = held.keys().next() else {
+        return Ok(());
+    };
+    let list: Vec<String> = held
+        .iter()
+        .map(|(graph, count)| format!("<{graph}>: {count}"))
+        .collect();
+    Err(Error::GraphMoved {
+        graph: first.clone(),
+        reason: format!(
+            "nothing was retracted, because episode {episode:?} still has facts in moved graphs \
+             ({}); remove them there with /update, then repeat",
+            list.join(", ")
+        ),
+    })
+}
+
+/// Refuse an operation whose answer has no room to name a graph it did not
+/// reach.
+pub(crate) fn refuse_unnamed(store: &Store) -> Result<()> {
+    match all(store)?.first() {
+        Some(graph) => Err(refusal(graph, UNNAMED)),
+        None => Ok(()),
+    }
 }
 
 /// An optional graph selector, refused when it names a moved graph.

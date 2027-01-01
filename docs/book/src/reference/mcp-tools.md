@@ -406,6 +406,8 @@ invisible to label/type scans.
 
 Each fact is retracted in the graph that owns it, ROOT or named, one
 transaction per graph, all-or-nothing. A refusal in any graph changes nothing.
+Graphs that moved to an owner file are not reached; the call is refused or names
+them, as [`POST /episode/retract`](rest-api.md#post-episoderetract) describes.
 
 Response: `tx_id`, `retracted`, `episode`, `statements`, `graphs` (per owning
 graph: `graph`, `tx_id`, `retracted`), plus identity accounting — `on_orphan`,
