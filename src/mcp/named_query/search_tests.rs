@@ -8,18 +8,6 @@ use super::param;
 use crate::sparql::template::{StringFault, Token, placeholders, tokens};
 use crate::store::queries::StoredQuery;
 
-/// Whether `text` has three quotes that open no long string, as in
-/// `'''x' "y"`. The load rules do not cover that form (see the module that holds
-/// them), so the search leaves it out.
-fn opens_no_long_string(text: &str) -> bool {
-    tokens(text).iter().any(|t| {
-        t.quote != b'#'
-            && !t.long
-            && t.range.len() == 2
-            && text.as_bytes().get(t.range.end) == Some(&t.quote)
-    })
-}
-
 /// `SplitMix64`: the same templates on every run.
 struct Random(u64);
 
@@ -61,6 +49,9 @@ impl Random {
             ">",
             "#",
             " ",
+            // Three quotes in a row once the value is empty.
+            "'{b}'' ",
+            "\"{b}\"\" ",
         ];
         (0..self.below(5)).map(|_| self.pick(PIECES)).collect()
     }
@@ -71,8 +62,10 @@ impl Random {
     }
 
     fn term(&mut self) -> String {
-        match self.below(16) {
+        match self.below(18) {
             0..=8 => self.string(),
+            // An empty string that touches the next one.
+            16..=17 => self.pick(&["'''x'", "\"\"\"x\""]).into(),
             9 => self.string() + "@en",
             10 => self.string() + "^^<urn:t>",
             11 => self.string() + "^^<{e}>",
@@ -232,8 +225,7 @@ fn query(template: String) -> Option<StoredQuery> {
         dataset: None,
         params,
     };
-    (query.check_definition().is_ok() && !opens_no_long_string(&query.probe_sparql()))
-        .then_some(query)
+    query.check_definition().is_ok().then_some(query)
 }
 
 #[test]
@@ -244,21 +236,26 @@ fn no_mix_of_values_changes_an_accepted_random_template() {
     assert!(found.refused > 500, "{}", found.refused);
 }
 
-/// The search is able to see the fault: without the rule for a bare quote in a
-/// long string it finds templates that some values leave.
+/// The search is able to see the fault: without any one of the three rules for
+/// strings it finds templates that some values leave.
 #[test]
 fn the_search_finds_a_fault_when_a_load_rule_is_missing() {
-    let without = |ignored: fn(&StringFault) -> bool| {
-        move |q: &StoredQuery| q.string_faults().iter().all(ignored) && q.check_each_param().is_ok()
-    };
-    let bare = without(|fault| matches!(fault, StringFault::BareQuote(..)));
-    let touches = without(|fault| matches!(fault, StringFault::Touches(..)));
-    assert!(!search(1, bare, |tried| tried == 6_000).changed.is_empty());
-    assert!(
-        !search(1, touches, |tried| tried == 6_000)
-            .changed
-            .is_empty()
-    );
+    type Ignored = fn(&StringFault) -> bool;
+    let rules: [(&str, Ignored); 3] = [
+        ("touches", |f| matches!(f, StringFault::Touches(..))),
+        ("bare quote", |f| matches!(f, StringFault::BareQuote(..))),
+        ("no long string", |f| {
+            matches!(f, StringFault::NoLongString(..))
+        }),
+    ];
+    for (rule, ignored) in rules {
+        let accepts = move |q: &StoredQuery| {
+            q.string_faults().iter().all(ignored) && q.check_each_param().is_ok()
+        };
+        let found = search(1, accepts, |tried| tried == 6_000);
+        println!("without '{rule}': {} changed", found.changed.len());
+        assert!(!found.changed.is_empty(), "{rule}");
+    }
 }
 
 /// By hand: `cargo test --lib a_minute_of_random_templates -- --ignored --nocapture`

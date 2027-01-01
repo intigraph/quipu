@@ -1082,13 +1082,11 @@ prior version rather than overwriting it).
 - A triple-quoted string that holds a param must hold no bare quote of its own
   kind. An empty value can join that quote with the closing ones and end the
   string early. Write it as an escape (`\'` or `\"`), as in `'''it\'s {name}'''`.
+- Three quotes outside a string must open a triple-quoted one, also where no
+  param is near. `'''x'` is an empty string that touches `'x'`, and an empty
+  value further on could complete a triple-quoted one. Write `'' 'x'`.
 
-Put a space between any two strings, also when neither holds a param. Three
-quotes that open no triple-quoted string (`'''x'`, an empty string and `'x'`)
-can become one when a later value is empty, and `load` does not refuse every
-template of that form.
-
-The rule applies when a definition enters a registry: `load`, `unpack` and a
+The rules apply when a definition enters a registry: `load`, `unpack` and a
 share import. A definition stored by an earlier version still runs, and backup,
 restore, `pack` and `share` still carry it; the receiver of a pack or a share
 refuses it by name.

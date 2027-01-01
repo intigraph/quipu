@@ -1,5 +1,5 @@
 //! Where the strings of a query text begin and end, read as the parser reads
-//! them, and the two rules that keep a param's value from moving that.
+//! them, and the three rules that keep a param's value from moving that.
 //!
 //! # Why the rules work
 //!
@@ -9,41 +9,47 @@
 //! Up to the first param they are the same text, so both are in the same place.
 //! No param takes them apart:
 //!
+//! - **Where a string begins.** Only fixed text and numbers stand outside
+//!   strings, IRIs and comments, so the quotes there are the same whatever the
+//!   values are. An EMPTY value could add one: the quotes around it and one
+//!   directly beside the string are three in a row. That is refused as
+//!   [`StringFault::Touches`]. For three in a row the parser looks for the
+//!   closing three through the whole rest of the text, also through comments and
+//!   strings of the OTHER kind, and reads an empty string only if it finds none.
+//!   In the fixed text it always finds them, or the template is refused as
+//!   [`StringFault::NoLongString`].
 //! - **In a string.** It ends at the first bare quote of its own kind, a long
 //!   one at the first three in a row. A rendered value brings none: a `text` is
 //!   escaped, an `iri` is refused in single quotes and cannot hold `"`, and an
-//!   `int` is digits and a minus. An EMPTY value can only join bare quotes that
-//!   stand around it in the fixed text. Next to the string that is refused as
-//!   [`StringFault::Touches`], inside it as [`StringFault::BareQuote`]. (A short
-//!   string holds no bare quote of its own kind.)
+//!   `int` is digits and a minus. An empty value can only join bare quotes of
+//!   the fixed text. A long string that holds a param has none, or it is refused
+//!   as [`StringFault::BareQuote`]; a short one never has. So a string ends at
+//!   its own closing quotes for all values, and the parser meets those before
+//!   anything behind them.
 //! - **After a backslash.** An ordinary value completes no escape, so the
 //!   template does not parse at load. The exception is a number that ends a
 //!   `\u` escape. The parser decodes that one after it has found the end of the
 //!   string, so the character it names is part of the value, even a quote. A
-//!   number that does not fit there is a syntax error.
+//!   number that does not fit there is a syntax error, in a long string too: the
+//!   short one that the parser tries next holds the same escape.
 //! - **In an IRI.** It ends at the first `>`, which no `iri` and no number
 //!   holds. A `text` is refused there.
 //! - **In a comment.** It ends at a line break, which no rendered value holds.
 //! - **Elsewhere.** Only an `int` is accepted. It can become part of a name or
 //!   number that it touches, and begins no string, IRI or comment.
 //!
+//! An empty value can still put three quotes in a row in a comment or in a
+//! string of the other kind, as in `"'{b}''"`. They do not matter. Only an opener
+//! that has not found its end looks there, and none is left: each one in the
+//! fixed text finds its own end first, and no value adds one.
+//!
 //! No step depends on the values of the other params, so trying one param at a
 //! time is enough.
-//!
-//! # Where this does not hold
-//!
-//! One step is missing for three quotes that open NO long string, as in
-//! `'''x' "y"`. The parser looks for the closing three through the whole rest of
-//! the text, also through comments and strings of the OTHER kind, before it
-//! reads an empty string and `'x'`. There an empty value can join two quotes of
-//! the fixed text that end no string, and so complete a long string that the
-//! fixed text does not have. The check of each param refuses such a template
-//! when it fails with all other texts filled or all empty, but not for every
-//! mix of values.
 use std::collections::BTreeMap;
 use std::ops::Range;
 
-/// Why a string that holds a param is refused at load. Both carry the string.
+/// Why the strings of a template are refused at load. The first two are about a
+/// string that holds a param, and carry it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum StringFault {
     /// Another quote character stands directly before or after it. An empty
@@ -52,6 +58,10 @@ pub(crate) enum StringFault {
     /// A long string with a bare quote of its own kind. An empty value would
     /// join that with the closing ones: `'''{a}'{b}'''`.
     BareQuote(String, char),
+    /// Three quotes that open no long string but an empty one, as in `'''x'`,
+    /// anywhere in a template with params. It carries the quotes. An empty value
+    /// further on could complete the closing three: `'''x' "'{a}''"`.
+    NoLongString(String),
 }
 
 impl std::fmt::Display for StringFault {
@@ -68,6 +78,13 @@ impl std::fmt::Display for StringFault {
                 "the string {string} holds a param and a bare {quote}. An empty \
                  value can join that quote with the closing ones and end the \
                  string early. Write \\{quote} instead."
+            ),
+            Self::NoLongString(quotes) => write!(
+                f,
+                "{quotes} opens no triple-quoted string here. It is an empty \
+                 string that touches the next one, and an empty value further on \
+                 could complete a triple-quoted one. Put a space between the two \
+                 strings."
             ),
         }
     }
@@ -86,8 +103,15 @@ pub(crate) fn string_faults(template: &str, values: &BTreeMap<&str, String>) -> 
     let is_quote = |i: usize| matches!(bytes.get(i), Some(b'\'' | b'"'));
     let mut out = Vec::new();
     for Token { range, quote, long } in tokens(&text) {
-        let holds = holes.iter().any(|hole| range.contains(&hole.value.start));
-        if quote == b'#' || !holds {
+        if quote == b'#' || holes.is_empty() {
+            continue;
+        }
+        let three = [quote; 3];
+        if !long && bytes[range.start..].starts_with(&three) {
+            let quotes = three.map(char::from).iter().collect();
+            out.push(StringFault::NoLongString(quotes));
+        }
+        if !holes.iter().any(|h| range.contains(&h.value.start)) {
             continue;
         }
         let string = || template[at(range.start)..at(range.end)].to_string();

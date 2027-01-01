@@ -18,8 +18,8 @@
 //! - a `text` param must stand inside a string, and an `iri` param inside
 //!   `<…>` or a double-quoted string, the only places that hold every value of
 //!   the kind;
-//! - a string that holds a param must not touch another string, and a long one
-//!   must hold no bare quote of its own kind;
+//! - a string that holds a param must not touch another string, a long one must
+//!   hold no bare quote of its own kind, and three quotes must open a long one;
 //! - an optional param must have a default.
 //!
 //! That last one closes a latent hole the compiled-in catalog still has: an
@@ -185,8 +185,8 @@ impl StoredQuery {
     /// syntax. The parser decides, on [`awkward_value`]. (A placeholder in a
     /// comment is accepted: no rendered value holds a line break.)
     ///
-    /// A string that holds a param must also pass [`template::string_faults`],
-    /// or an empty value could move where the strings begin and end.
+    /// The strings must also pass [`template::string_faults`], or an empty value
+    /// could move where they begin and end.
     fn check_param_places(&self) -> Result<()> {
         if let Some(fault) = self.string_faults().first() {
             return Err(Error::InvalidValue(format!(

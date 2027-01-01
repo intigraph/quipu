@@ -5141,8 +5141,9 @@ and versioned (mirrors `quipu_queries`). `action` defaults to `list`. `load` als
 takes `description`, `dataset` (the default dataset IRI) and `timestamp`, and
 refuses a template in which a param's value could become query syntax: a `text`
 param outside a string, an `iri` param outside `<...>` and double quotes, a
-string that holds a param and touches another string, or a triple-quoted string
-that holds a param and a bare quote of its own kind.
+string that holds a param and touches another string, a triple-quoted string
+that holds a param and a bare quote of its own kind, or three quotes that open no
+triple-quoted string.
 
 ## Governance
 
