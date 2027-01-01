@@ -43,7 +43,7 @@ pub(super) fn shared() -> SharedStore {
 }
 
 /// Wait until the hub's ring head reaches the store's latest transaction.
-pub(super) async fn settled(shared: &SharedStore, hub: &Hub) {
+pub(crate) async fn settled(shared: &SharedStore, hub: &Hub) {
     let latest = shared.read().latest_tx_id().unwrap();
     let mut head = hub.watch();
     for _ in 0..200 {

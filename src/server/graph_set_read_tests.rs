@@ -75,14 +75,20 @@ fn route(graph: &str, file: &str, store: &Store) -> CatalogRoute {
 /// ROOT legacy. One read grant covers every graph, so selection refusals are
 /// reached only after authorization.
 fn fx() -> Fx {
+    fx_with(|_| ())
+}
+
+/// [`fx`], with `load` writing to the legacy store before its graphs move.
+fn fx_with(load: impl FnOnce(&mut Store)) -> Fx {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
     let tracker = adopted(&root, "tracker.db", &[P, PROV, EPH]);
     let other = adopted(&root, "other.db", &[Q]);
-    let legacy = Store::open(root.join("legacy.db").to_str().unwrap()).unwrap();
+    let mut legacy = Store::open(root.join("legacy.db").to_str().unwrap()).unwrap();
     for g in [P, PROV, EPH, Q, LEG] {
         legacy.graph_create(g).unwrap();
     }
+    load(&mut legacy);
     let (a, b) = (route(P, "tracker", &tracker), route(Q, "other", &other));
     let catalog = Arc::new(
         GraphSetCatalog::new(

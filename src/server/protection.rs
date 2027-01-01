@@ -87,13 +87,28 @@ async fn guard_local_readers(
 /// Old records can remain in the local log after a graph moves. Apply the
 /// same selection to pull pages, catch-up and live ring pages before framing.
 pub(crate) fn local_changes(store: &SharedStore, body: &mut Value) {
-    let Some(catalog) = store.local_catalog.get() else {
+    if store.local_catalog.get().is_none() {
         return;
-    };
+    }
     body["coverage"] = json!(COVERAGE);
     if let Some(records) = body["records"].as_array_mut() {
-        let mut tx = None;
-        let mut sequence = 0;
+        LocalRecords::default().retain(store, records);
+    }
+}
+
+/// [`local_changes`]'s selection over records that arrive in batches: a
+/// transaction's numbering carries on from one batch to the next.
+#[derive(Default)]
+pub(crate) struct LocalRecords {
+    tx: Option<i64>,
+    sequence: usize,
+}
+
+impl LocalRecords {
+    pub(crate) fn retain(&mut self, store: &SharedStore, records: &mut Vec<Value>) {
+        let Some(catalog) = store.local_catalog.get() else {
+            return;
+        };
         records.retain_mut(|r| {
             if !r["graph"]
                 .as_str()
@@ -101,12 +116,12 @@ pub(crate) fn local_changes(store: &SharedStore, body: &mut Value) {
             {
                 return false;
             }
-            if tx != r["tx"].as_i64() {
-                tx = r["tx"].as_i64();
-                sequence = 0;
+            if self.tx != r["tx"].as_i64() {
+                self.tx = r["tx"].as_i64();
+                self.sequence = 0;
             }
-            r["sequence"] = json!(sequence);
-            sequence += 1;
+            r["sequence"] = json!(self.sequence);
+            self.sequence += 1;
             true
         });
     }

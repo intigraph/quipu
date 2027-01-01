@@ -4,6 +4,7 @@
 use std::collections::VecDeque;
 
 use axum::response::sse::Event;
+use quipu::feed_parts::{PartBuilder, PartsSummary, RecordTooLarge};
 use serde_json::{Value, json};
 
 /// One feed frame, independent of transport: the event name, the cursor id
@@ -59,33 +60,66 @@ pub(crate) fn chunk_transaction(page: &Value, next: i64) -> Result<VecDeque<Feed
         .and_then(Value::as_array)
         .cloned()
         .unwrap_or_default();
-    let mut builder = quipu::feed_parts::PartBuilder::new(next);
+    let mut builder = PartBuilder::new(next);
     let mut parts = Vec::new();
     for record in records {
         match builder.push(&record) {
             Ok(closed) => parts.extend(closed),
-            Err(quipu::feed_parts::RecordTooLarge) => {
-                return Err(FeedFrame {
-                    event: "quipu.changes.tx_too_large",
-                    id: None,
-                    data: json!({
-                        "source_tx": next,
-                        "reason": "one record exceeds the transport frame budget; cursor not advanced",
-                    })
-                    .to_string(),
-                });
-            }
+            Err(RecordTooLarge) => return Err(too_large_frame(next)),
         }
     }
     let (last, summary) = builder.finish();
     parts.extend(last);
-    let digest = summary.digest;
-    let mut frames = VecDeque::new();
+    let mut frames = VecDeque::from([begin_frame(page, next, &summary)]);
+    frames.extend(parts.into_iter().map(part_frame));
+    frames.push_back(commit_frame(page, next, &summary));
+    Ok(frames)
+}
+
+/// The refusal of a transaction holding a record no frame can carry.
+pub(crate) fn too_large_frame(next: i64) -> FeedFrame {
+    FeedFrame {
+        event: "quipu.changes.tx_too_large",
+        id: None,
+        data: json!({
+            "source_tx": next,
+            "reason": "one record exceeds the transport frame budget; cursor not advanced",
+        })
+        .to_string(),
+    }
+}
+
+pub(crate) fn begin_frame(page: &Value, next: i64, summary: &PartsSummary) -> FeedFrame {
+    FeedFrame {
+        event: "quipu.changes.begin",
+        id: None,
+        data: json!({
+            "source_tx": next,
+            "parts": summary.parts,
+            "records": summary.records,
+            "bytes": summary.bytes,
+            "digest": summary.digest,
+            "since": page.get("since").cloned().unwrap_or(Value::Null),
+            "source": page.get("source").cloned().unwrap_or(Value::Null),
+        })
+        .to_string(),
+    }
+}
+
+pub(crate) fn part_frame(data: String) -> FeedFrame {
+    FeedFrame {
+        event: "quipu.changes.part",
+        id: None,
+        data,
+    }
+}
+
+pub(crate) fn commit_frame(page: &Value, next: i64, summary: &PartsSummary) -> FeedFrame {
     let mut commit = json!({
         "source_tx": next,
         "parts": summary.parts,
         "records": summary.records,
-        "digest": digest,
+        "digest": summary.digest,
     });
     // `source` names the store and log epoch, so a follower can epoch-check a
     // chunked transaction exactly as it checks a whole page (F5).
@@ -99,31 +133,9 @@ pub(crate) fn chunk_transaction(page: &Value, next: i64) -> Result<VecDeque<Feed
     ] {
         commit[key] = page.get(key).cloned().unwrap_or(Value::Null);
     }
-    frames.push_back(FeedFrame {
-        event: "quipu.changes.begin",
-        id: None,
-        data: json!({
-            "source_tx": next,
-            "parts": summary.parts,
-            "records": summary.records,
-            "bytes": summary.bytes,
-            "digest": digest,
-            "since": page.get("since").cloned().unwrap_or(Value::Null),
-            "source": page.get("source").cloned().unwrap_or(Value::Null),
-        })
-        .to_string(),
-    });
-    for part in parts {
-        frames.push_back(FeedFrame {
-            event: "quipu.changes.part",
-            id: None,
-            data: part,
-        });
-    }
-    frames.push_back(FeedFrame {
+    FeedFrame {
         event: "quipu.changes.commit",
         id: Some(next),
         data: commit.to_string(),
-    });
-    Ok(frames)
+    }
 }

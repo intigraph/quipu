@@ -8,6 +8,7 @@ use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use quipu::store::changes::member::MemberSpec;
+use quipu::store::changes::{BoundedPage, Capture, PageBudget, PageScope};
 use serde_json::{Value, json};
 
 use super::{Entry, Hub, Members, PAGE_TXS, RING_BYTES};
@@ -105,6 +106,7 @@ fn read_new(read: &quipu::Store, hub: &Hub, observed_at: f64) -> quipu::Result<(
     };
     // With no `member` subscriber this is empty and costs no read.
     let specs = hub.member_specs();
+    let scope = PageScope::all(Capture::OldAndNewValues);
     let mut pages = 0;
     loop {
         let head = match hub.ring.lock() {
@@ -121,15 +123,28 @@ fn read_new(read: &quipu::Store, hub: &Hub, observed_at: f64) -> quipu::Result<(
             ));
         }
         hub.reads.fetch_add(1, Ordering::Relaxed);
-        let Ok(page) = read.changes_after(
-            head,
-            PAGE_TXS,
-            quipu::store::changes::Capture::OldAndNewValues,
-            None,
-        ) else {
+        let Ok(page) = read.changes_page(head, PAGE_TXS, &scope, PageBudget::default()) else {
             return Err(quipu::Error::InvalidValue(
                 "change observation incomplete".into(),
             ));
+        };
+        let page = match page {
+            BoundedPage::Page(page) => page,
+            BoundedPage::Oversized(tx) => {
+                // Not held for everyone: the ring starts again after it, so
+                // each subscriber reads this transaction from the store.
+                let Ok(mut ring) = hub.ring.lock() else {
+                    return Err(quipu::Error::InvalidValue(
+                        "change observation incomplete".into(),
+                    ));
+                };
+                ring.entries.clear();
+                ring.bytes = 0;
+                ring.floor = tx.page.next_tx;
+                ring.head = tx.page.next_tx;
+                moved = true;
+                continue;
+            }
         };
         if page.records.is_empty() {
             return Err(quipu::Error::InvalidValue(
@@ -145,7 +160,6 @@ fn read_new(read: &quipu::Store, hub: &Hub, observed_at: f64) -> quipu::Result<(
                 .or_default()
                 .push(record);
         }
-        let short = short || by_tx.len() < PAGE_TXS;
         let members: Vec<HashMap<MemberSpec, Members>> = by_tx
             .iter()
             .map(|(tx, records)| members_of(read, hub, &specs, *tx, records))

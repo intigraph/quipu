@@ -35,6 +35,8 @@ mod feed_frame;
 mod feed_gate;
 #[path = "feed_hub.rs"]
 pub(crate) mod feed_hub;
+#[path = "feed_oversized.rs"]
+mod feed_oversized;
 #[path = "feed_progress.rs"]
 mod feed_progress;
 #[path = "feed_ws.rs"]
@@ -114,6 +116,8 @@ pub(crate) struct Cursor {
     terminal: bool,
     /// Frames of one chunked transaction still to send, in order.
     pending: VecDeque<FeedFrame>,
+    /// The frames of a transaction too large to hold, built as they are sent.
+    oversized: Option<feed_oversized::OversizedFrames>,
     /// A change stream is served from the shared reader (`feed_hub`) once
     /// its first page has been read from the store (which validates the
     /// graph); it then waits on the hub's head instead of its own hint.
@@ -231,6 +235,7 @@ impl Cursor {
             wait: false,
             terminal: false,
             pending: VecDeque::new(),
+            oversized: None,
             hub: None,
             scanned: 0,
             member: None,
@@ -253,6 +258,18 @@ impl Cursor {
     async fn next_ungated(&mut self) -> Option<FeedFrame> {
         if let Some(frame) = self.pending.pop_front() {
             return Some(frame);
+        }
+        if let Some(frames) = &mut self.oversized {
+            match frames.next().await {
+                Ok(Some(frame)) => return Some(frame),
+                Ok(None) => self.oversized = None,
+                Err(last) => {
+                    self.oversized = None;
+                    self.terminal = true;
+                    self.offset = self.delivered;
+                    return Some(last);
+                }
+            }
         }
         if self.terminal {
             return None;
@@ -308,13 +325,14 @@ impl Cursor {
                 }
                 _ => feed_hub::Serve::CatchUp,
             };
-            // A member page may start past the cursor, over transactions the
-            // ring or an earlier walk proved hold nothing in scope.
+            // A store page may start past the cursor, over transactions the
+            // ring or an earlier page proved hold nothing for this stream.
             let mut floor = self.offset;
             if let feed_hub::Serve::Refused(body) = &served {
                 self.terminal = true;
                 return Some(FeedFrame::error(&body.to_string()));
             }
+            let mut oversized = None;
             let page = if let feed_hub::Serve::Page(body) = served {
                 Ok(axum::Json(body))
             } else if matches!(served, feed_hub::Serve::Wait) {
@@ -328,21 +346,23 @@ impl Cursor {
                     hub.catchup_reads
                         .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 }
-                if self.params.member.is_some() {
-                    floor = self.offset.max(self.scanned);
-                }
+                floor = self.offset.max(self.scanned);
                 let params = serde_json::from_value(
                     json!({"since": floor, "limit": 1, "capture": "old_and_new_values", "graph": self.params.graph, "predicate": self.params.predicate, "subject": self.params.subject, "member": self.params.member}),
                 );
                 match params {
                     Ok(params) => {
-                        feed::changes_get_with_cursor(
-                            State(self.store.clone()),
-                            headers_for_feed(),
-                            Query(params),
-                            Some(self.offset),
-                        )
-                        .await
+                        let delivered = Some(self.offset);
+                        feed::changes_read(&self.store, headers_for_feed(), params, delivered)
+                            .await
+                            .map(|read| match read {
+                                feed::ChangesRead::Page(page) => axum::Json(page),
+                                feed::ChangesRead::Oversized(tx) => {
+                                    let page = tx.page.clone();
+                                    oversized = Some(tx);
+                                    axum::Json(page)
+                                }
+                            })
                     }
                     Err(_) => unreachable!("constructed change params"),
                 }
@@ -375,12 +395,7 @@ impl Cursor {
                 Ok(page) => page.0,
                 Err(error) => {
                     self.terminal = true;
-                    if let Some(body) = error.member_boundary_refusal() {
-                        return Some(FeedFrame::error(&body.to_string()));
-                    }
-                    return Some(FeedFrame::error(
-                        "feed read refused; reconnect from last applied cursor",
-                    ));
+                    return Some(feed_oversized::read_refused(&error));
                 }
             };
             if self.changes {
@@ -448,16 +463,32 @@ impl Cursor {
                 self.wait = !attached;
                 continue;
             }
-            if self.changes && body["records"].as_array().is_some_and(Vec::is_empty) {
-                // A member walk that reached its bound and kept nothing:
-                // `(floor, next]` holds nothing in scope. Search on from there.
-                self.scanned = self.scanned.max(next);
-                self.wait = false;
-                continue;
-            }
             if floor != self.offset {
                 // The page answers this stream's cursor, as a ring page does.
                 body["since"] = json!(self.offset);
+            }
+            if let Some(tx) = oversized {
+                match feed_oversized::OversizedFrames::open(*tx, &body, next).await {
+                    Ok(Some((begin, frames))) => {
+                        self.offset = next;
+                        self.wait = false;
+                        self.oversized = Some(frames);
+                        return Some(begin);
+                    }
+                    Ok(None) => {}
+                    Err(refusal) => {
+                        self.terminal = true;
+                        return Some(refusal);
+                    }
+                }
+            }
+            if self.changes && body["records"].as_array().is_some_and(Vec::is_empty) {
+                // A member walk that reached its bound and kept nothing, or
+                // transactions all of graphs served elsewhere: `(floor, next]`
+                // holds nothing for this stream. Search on from there.
+                self.scanned = self.scanned.max(next);
+                self.wait = false;
+                continue;
             }
             let data = body.to_string();
             if self.changes && !fits_frame(&data) {

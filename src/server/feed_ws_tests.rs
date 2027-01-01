@@ -194,18 +194,12 @@ async fn a_frame_is_the_sse_frame_byte_for_byte() {
     assert_eq!(frame["id"], tx.to_string());
 
     // The same cursor over SSE, from the store.
-    let page = crate::feed::changes_get(
-        axum::extract::State(shared.clone()),
+    let page = crate::feed::changes_body(
+        &shared,
         axum::http::HeaderMap::new(),
-        axum::extract::Query(
-            serde_json::from_value(json!({"since": since, "limit": 1,
-                "capture": "old_and_new_values", "graph": BOARD}))
-            .unwrap(),
-        ),
+        json!({"since": since, "limit": 1, "capture": "old_and_new_values", "graph": BOARD}),
     )
-    .await
-    .unwrap()
-    .0;
+    .await;
     let stable = |page: &Json| {
         json!({"records": page["records"], "since": page["since"], "next_tx": page["next_tx"],
                "capture": page["capture"], "source": page["source"]})

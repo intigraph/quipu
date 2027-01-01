@@ -168,3 +168,28 @@ fn a_page_stops_at_the_byte_budget() {
     feed(&mut replica, &mut applier, &frames, 1);
     assert_eq!(in_graph(&replica, BOARD), in_graph(&src, BOARD));
 }
+
+/// The limits a server session runs with, not only the small ones above: two
+/// transactions that do not fit one default page arrive in two.
+#[test]
+fn a_default_session_cuts_its_page_at_ten_thousand_rows() {
+    let limits = Limits::default();
+    assert_eq!(limits.page_max_rows, 10_000);
+    assert_eq!(limits.page_max_bytes, 16 << 20);
+    assert_eq!(limits.tx_max_rows, 100_000);
+    assert_eq!(limits.tx_max_bytes, 64 << 20);
+    let mut src = Store::open_in_memory().unwrap();
+    for tag in ["a", "b"] {
+        write_many(&mut src, BOARD, tag, 5_001);
+    }
+    let id = identity();
+    let (mut session, _) = Session::open(&src, &request(&src, 0), "s".into(), id).unwrap();
+    for _ in 0..2 {
+        let (frames, _) = session.poll(&src, 100, None).unwrap();
+        let commits = frames
+            .iter()
+            .filter(|f| f.event == event::TX || f.event == event::TX_COMMIT)
+            .count();
+        assert_eq!(commits, 1, "one transaction per page");
+    }
+}

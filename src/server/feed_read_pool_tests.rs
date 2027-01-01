@@ -153,14 +153,11 @@ async fn graph_events_poll_by_consumer_does_not_wait_on_the_writer() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn changes_poll_does_not_wait_on_the_writer() {
     let ok = answers_while_writer_held(|s| async move {
-        let p = serde_json::from_value(json!({"since": 0, "limit": 10})).unwrap();
-        feed::changes_get(State(s), headers("feed-changes"), Query(p))
-            .await
-            .is_ok_and(|response| {
-                response.0["records"]
-                    .as_array()
-                    .is_some_and(|rows| !rows.is_empty())
-            })
+        let p = json!({"since": 0, "limit": 10});
+        let page = feed::changes_body(&s, headers("feed-changes"), p).await;
+        page["records"]
+            .as_array()
+            .is_some_and(|rows| !rows.is_empty())
     })
     .await;
     assert!(

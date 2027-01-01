@@ -220,6 +220,10 @@ impl Store {
     /// most `max_txs` transactions (whole transactions only). `graph`
     /// restricts to one graph id (`0` = ROOT); `None` spans all graphs, with
     /// each record naming its own.
+    ///
+    /// The page is limited by transactions only, so the caller holds every
+    /// record of all of them. A server answering a reader uses
+    /// [`Store::changes_page`], which also stops at a row and byte budget.
     pub fn changes_after(
         &self,
         since_tx: i64,
@@ -241,67 +245,16 @@ impl Store {
         graph: Option<i64>,
         scope: &TermScope,
     ) -> Result<ChangePage> {
-        self.with_change_snapshot(|store| {
-            store.changes_after_scoped_snapshot(since_tx, max_txs, capture, graph, scope)
-        })
-    }
-
-    fn changes_after_scoped_snapshot(
-        &self,
-        since_tx: i64,
-        max_txs: usize,
-        capture: Capture,
-        graph: Option<i64>,
-        scope: &TermScope,
-    ) -> Result<ChangePage> {
-        // The page's transactions: those that wrote a row in scope. Retracts
-        // insert an op=0 row at their own tx, so `tx > since` alone sees them.
-        let (watermark_tx, watermark_timestamp) = self.latest_transaction()?;
-        let sql = if scope.is_unscoped() {
-            page_sql(graph.is_some()).to_string()
-        } else {
-            scoped_page_sql(graph.is_some(), scope)
-        };
-        let mut stmt = self.conn.prepare(&sql)?;
-        let tx_ids: Vec<i64> = match graph {
-            Some(g) => stmt
-                .query_map(params![since_tx, max_txs as i64, g], |r| r.get(0))?
-                .collect::<std::result::Result<_, _>>()?,
-            None => stmt
-                .query_map(params![since_tx, max_txs as i64], |r| r.get(0))?
-                .collect::<std::result::Result<_, _>>()?,
-        };
-
-        let through = if graph.is_some() || tx_ids.len() < max_txs {
-            watermark_tx
-        } else {
-            tx_ids.last().copied().unwrap_or(since_tx)
-        };
-        self.check_member_migration_boundary(
+        self.changes_unbounded(
             since_tx,
-            through,
-            graph.as_ref().map(std::slice::from_ref),
-        )?;
-        let mut records = Vec::new();
-        for tx in &tx_ids {
-            self.records_for_tx(
-                *tx,
+            max_txs,
+            &PageScope {
                 capture,
-                graph.as_ref().map(std::slice::from_ref),
-                scope,
-                &mut records,
-            )?;
-        }
-        Ok(ChangePage {
-            records,
-            since: since_tx,
-            next_tx: tx_ids.last().copied().unwrap_or(since_tx),
-            watermark_tx,
-            watermark_timestamp,
-            capture,
-            store_id: self.store_id()?,
-            log_epoch: self.log_epoch()?,
-        })
+                graph,
+                terms: scope.clone(),
+                member: None,
+            },
+        )
     }
 
     /// [`Store::changes_after`] for a SET of graphs (ids, `0` = ROOT): the
@@ -467,102 +420,6 @@ impl Store {
         Ok(row)
     }
 
-    pub(crate) fn records_for_tx(
-        &self,
-        tx: i64,
-        capture: Capture,
-        graphs: Option<&[i64]>,
-        scope: &TermScope,
-        out: &mut Vec<Json>,
-    ) -> Result<()> {
-        let (timestamp, actor, source) = self
-            .conn
-            .query_row(
-                "SELECT timestamp, actor, source FROM transactions WHERE id = ?1",
-                params![tx],
-                |r| {
-                    Ok((
-                        r.get::<_, Option<String>>(0)?,
-                        r.get::<_, Option<String>>(1)?,
-                        r.get::<_, Option<String>>(2)?,
-                    ))
-                },
-            )
-            .unwrap_or((None, None, None));
-
-        let mut sql = String::from(
-            "SELECT e, a, v, g, op, valid_from, \
-                          CASE WHEN retracted_tx IS NULL THEN valid_to END \
-                          FROM facts WHERE tx = ?1",
-        );
-        if let Some(graphs) = graphs {
-            sql.push_str(&format!(" AND g IN ({})", id_list(graphs)));
-        }
-        sql.push_str(&scope.sql());
-        // rowid is the write order inside the transaction — the per-entity
-        // ordering promise rides on it.
-        sql.push_str(" ORDER BY rowid");
-        let mut stmt = self.conn.prepare(&sql)?;
-        type Row = (i64, i64, Vec<u8>, i64, i32, String, Option<String>);
-        let rows: Vec<Row> = {
-            let map = |r: &rusqlite::Row<'_>| {
-                Ok((
-                    r.get(0)?,
-                    r.get(1)?,
-                    r.get(2)?,
-                    r.get(3)?,
-                    r.get(4)?,
-                    r.get(5)?,
-                    r.get(6)?,
-                ))
-            };
-            stmt.query_map(params![tx], map)?
-                .collect::<std::result::Result<_, _>>()?
-        };
-
-        for (sequence, (e, a, v, g, op, valid_from, valid_to)) in rows.into_iter().enumerate() {
-            let value = Value::from_bytes(&v)?;
-            let op_name = match op {
-                0 => "retract",
-                2 => "tombstone",
-                _ => "assert",
-            };
-            let mut record = json!({
-                "tx": tx,
-                "sequence": sequence,
-                "timestamp": timestamp,
-                "actor": actor,
-                "source": source,
-                "op": op_name,
-                "graph": if g == 0 { "ROOT".to_string() } else { self.resolve(g)? },
-                "entity": self.resolve(e)?,
-                "attribute": self.resolve(a)?,
-                "valid_from": valid_from,
-                "valid_to": valid_to,
-            });
-            if op == 0 {
-                record["retracted_valid_at"] = json!(self.retracted_valid_at(tx, e, a, &v, g)?);
-            }
-            match (op_name, capture) {
-                // A retract under new_values identifies the fact but not the
-                // value it ended — the mode exists for consumers that only
-                // mirror current state.
-                ("retract", Capture::NewValues) => {}
-                ("retract", _) => {
-                    record["old_value"] = self.value_json(&value)?;
-                }
-                _ => {
-                    record["value"] = self.value_json(&value)?;
-                }
-            }
-            if capture == Capture::NewRow {
-                record["row"] = self.row_as_of(e, g, tx)?;
-            }
-            out.push(record);
-        }
-        Ok(())
-    }
-
     /// Recover the actual close, including historical fork promotions whose
     /// audit row did not carry it. Never substitute the commit timestamp.
     fn retracted_valid_at(&self, tx: i64, e: i64, a: i64, v: &[u8], g: i64) -> Result<String> {
@@ -632,6 +489,13 @@ impl Store {
 
 #[path = "changes_rows.rs"]
 mod rows;
+
+/// Pages under a row and byte budget, and the batched transaction reader.
+#[path = "changes_page.rs"]
+mod page;
+pub use page::{
+    BoundedPage, OversizedTx, PAGE_MAX_BYTES, PAGE_MAX_ROWS, PageBudget, PageScope, TxReader,
+};
 
 /// Membership (`member`) conditions for change-stream filters (aegis-n0wc.3).
 #[path = "changes_member.rs"]

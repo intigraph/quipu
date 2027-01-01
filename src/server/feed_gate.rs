@@ -57,6 +57,7 @@ impl Cursor {
         {
             self.terminal = true;
             self.pending.clear();
+            self.oversized = None;
             self.offset = self.delivered;
             return Some(FeedFrame::error(REVOKED));
         }

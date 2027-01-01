@@ -23,9 +23,9 @@ use std::str::FromStr;
 
 use oxrdf::{NamedNode, Term};
 use rusqlite::types::Value as Sql;
-use serde_json::{Value as Json, json};
+use serde_json::Value as Json;
 
-use super::{Capture, ChangePage, TermScope, id_list, page_sql, scoped_page_sql};
+use super::{Capture, ChangePage, PageScope, TermScope, id_list};
 use crate::error::{Error, Result};
 use crate::store::Store;
 use crate::types::Value;
@@ -40,7 +40,7 @@ const CHUNK: usize = 500;
 /// then holds no other record in scope, and the caller pages on from there.
 pub const MEMBER_WALK_TXS: usize = 256;
 /// Candidate transactions fetched per walk step.
-const WALK_BATCH: usize = 64;
+pub(super) const WALK_BATCH: usize = 64;
 
 /// Live in the state before transaction `?2`.
 const BEFORE: &str = "(tx < ?2 AND (valid_to IS NULL OR retracted_tx >= ?2))";
@@ -215,101 +215,16 @@ impl Store {
         scope: &TermScope,
         member: &MemberCondition,
     ) -> Result<ChangePage> {
-        self.with_change_snapshot(|store| {
-            store.changes_after_member_snapshot(since_tx, max_txs, capture, graph, scope, member)
-        })
-    }
-
-    fn changes_after_member_snapshot(
-        &self,
-        since_tx: i64,
-        max_txs: usize,
-        capture: Capture,
-        graph: Option<i64>,
-        scope: &TermScope,
-        member: &MemberCondition,
-    ) -> Result<ChangePage> {
-        let (watermark_tx, watermark_timestamp) = self.latest_transaction()?;
-        let sql = if scope.is_unscoped() {
-            page_sql(graph.is_some()).to_string()
-        } else {
-            scoped_page_sql(graph.is_some(), scope)
-        };
-        let mut stmt = self.conn.prepare(&sql)?;
-        let mut records = Vec::new();
-        let (mut cursor, mut next_tx, mut kept, mut walked) = (since_tx, since_tx, 0, 0);
-        'walk: loop {
-            let batch: Vec<i64> = match graph {
-                Some(g) => stmt
-                    .query_map(rusqlite::params![cursor, WALK_BATCH as i64, g], |r| {
-                        r.get(0)
-                    })?
-                    .collect::<std::result::Result<_, _>>()?,
-                None => stmt
-                    .query_map(rusqlite::params![cursor, WALK_BATCH as i64], |r| r.get(0))?
-                    .collect::<std::result::Result<_, _>>()?,
-            };
-            if batch.is_empty() {
-                // The log is walked to its end: every transaction up to the
-                // last one walked was in scope and kept nothing past
-                // `next_tx`, so the cursor moves past them rather than
-                // re-walking them on the next wake.
-                next_tx = cursor;
-                break;
-            }
-            for tx in batch {
-                cursor = tx;
-                walked += 1;
-                let mut candidates = Vec::new();
-                let graphs = graph.as_ref().map(std::slice::from_ref);
-                self.records_for_tx(tx, capture, graphs, scope, &mut candidates)?;
-                let pairs: Vec<Option<(i64, i64)>> = candidates
-                    .iter()
-                    .map(|r| self.record_pair(r))
-                    .collect::<Result<_>>()?;
-                let known: Vec<(i64, i64)> = pairs.iter().flatten().copied().collect();
-                let (admitted, _) = self.member_pairs(tx, member, &known)?;
-                let mut sequence = 0;
-                for (mut record, pair) in candidates.into_iter().zip(pairs) {
-                    if pair.is_some_and(|p| admitted.contains(&p)) {
-                        record["sequence"] = json!(sequence);
-                        sequence += 1;
-                        records.push(record);
-                    }
-                }
-                if sequence > 0 {
-                    kept += 1;
-                    next_tx = tx;
-                }
-                if kept >= max_txs {
-                    break 'walk;
-                }
-                if walked >= MEMBER_WALK_TXS {
-                    next_tx = tx;
-                    break 'walk;
-                }
-            }
-        }
-        let through = if graph.is_some() || kept < max_txs && walked < MEMBER_WALK_TXS {
-            watermark_tx
-        } else {
-            cursor
-        };
-        self.check_member_migration_boundary(
+        self.changes_unbounded(
             since_tx,
-            through,
-            graph.as_ref().map(std::slice::from_ref),
-        )?;
-        Ok(ChangePage {
-            records,
-            since: since_tx,
-            next_tx,
-            watermark_tx,
-            watermark_timestamp,
-            capture,
-            store_id: self.store_id()?,
-            log_epoch: self.log_epoch()?,
-        })
+            max_txs,
+            &PageScope {
+                capture,
+                graph,
+                terms: scope.clone(),
+                member: Some(member.clone()),
+            },
+        )
     }
 }
 
