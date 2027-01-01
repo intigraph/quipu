@@ -4,6 +4,59 @@
 
 Draft records are incomplete and cannot satisfy release readiness. Doctor produces read-only plans; a plan never grants migration authority.
 
+## Followers keep a value that another source still holds (only with #2042)
+
+**ID:** change-feed-carried-claims — **Status:** draft
+
+**Affected:** quipu (versions unknown)
+
+**Target platforms:** unknown (draft)
+
+DEPENDS ON #2042, which is not merged. This affects stores in which more than one source can state the same fact, if you read from a follower or a relay or read the change feed with your own program. From 0.16.1 on, when one of these sources took the fact back, the source store kept it, but followers and relays dropped it without an error. With #2042 the same transaction also contains an &#96;assert&#96; record for the source that still holds the fact, marked &#96;carried: true&#96;. Followers and relays from 0.16.1 on apply it. A program of your own that refuses unknown fields stops at &#96;carried&#96;. A program that counts records sees one more, because &#96;sequence&#96; counts it too. The upgrade does not bring back facts that a follower has already lost. Single stores without followers, and the source itself, are not affected.
+
+**Source:** `https://github.com/intigraph/quipu/pull/2042`
+
+### Detect
+
+On the upgraded source, page through &#96;quipu changes&#96; and list the transactions with a record marked &#96;carried&#96;. The packet has the command. A follower that passed one of them while the source ran an earlier version may lack the fact. An earlier version lists nothing, which proves nothing. Also check whether your own feed readers refuse unknown fields. A reader that you have not checked is unknown.
+
+### Correct
+
+Operation: managed-source-first-relay-upgrade/v1. Separate admission required.
+
+**Correction packet:** `https://github.com/intigraph/quipu/blob/main/releases/packets/change-feed-carried-claims.md#correct` — SHA256: see `packet_sha256` in `releases/changes/change-feed-carried-claims.json`.
+
+1. Upgrade the source first, then the relays, each upstream before its children. Upgrading only a follower changes nothing.
+2. List the affected transactions on the upgraded source.
+3. If a follower passed one of them before the upgrade, stop it, set its database aside and start it with an empty one. Then do the same for its children. Do not copy single facts by hand.
+4. If a retraction on an older store answers &#96;claim takeover refused&#96;, nothing was written. Retract the later source first, then the first one.
+
+### Prerequisites
+
+- This record applies only if #2042 is merged for the release. Then add 0.20.0 and its platforms here. Otherwise remove the record and its packet.
+- Change your own feed readers so that they accept &#96;carried&#96; before you upgrade the source.
+- Have room and time to build affected followers again.
+
+### Validate
+
+- After one of two sources takes a fact back, the source store and every follower still have it.
+- After the last source takes it back, the fact is gone everywhere, and that transaction has no &#96;carried&#96; record.
+- Each listed fact is present on the source and on the followers that were built again.
+
+### Roll back
+
+Start the earlier release on the same source database. The stored data has the same form in both versions. Followers keep what they have.
+
+The fault returns with the earlier release: followers lose a fact again at the next such retraction, and a follower that starts from transaction 0 lacks these facts. Read them from the source.
+
+**Rollback packet:** `https://github.com/intigraph/quipu/blob/main/releases/packets/change-feed-carried-claims.md#roll-back` — SHA256: see `packet_sha256` in `releases/changes/change-feed-carried-claims.json`.
+
+**Data-loss limit:** The source loses nothing in either direction. Followers of an earlier release can lack facts that the source holds.
+
+**Release readiness:** incomplete: review_ref, approval_ref, status=ready, targets, affected exact versions
+
+**Required release approver:** Stiwi.
+
 ## Restoring an enforced store needs an explicit recovery choice
 
 **ID:** enforced-restore-explicit-recovery — **Status:** draft
