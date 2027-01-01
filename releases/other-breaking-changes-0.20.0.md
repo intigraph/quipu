@@ -156,8 +156,16 @@ quipu-server --read-only --primary-url http://SERVER --db OWNER_FILE --bind 127.
 
 It answers `/changes`, `/events/graph`, `/search` and `/export` for the graphs in
 that file and refuses writes. Its feed has its own `store_id`, `log_epoch` and
-offsets, so old checkpoints do not fit. It has its own access settings; protect it
-like the main server.
+offsets, so old checkpoints do not fit.
+
+**This reader cannot ask for a login for reads.** Everybody who reaches its
+address reads every graph in the owner file, also private ones. An `auth_token` or
+a credentials file does not change that, and with `read_auth = "bearer"` it does
+not start. Keep it on `127.0.0.1`. For readers on other hosts, put a proxy with a
+login in front.
+
+Stop this reader before a set reverse. The reverse refuses while the owner file is
+open.
 
 ## Going back
 
@@ -181,8 +189,9 @@ only since 0.20.0, so skip those that you never used.
    If you have already gone back, the same command of 0.19.27 works too.
 2. **Remove credentials with `read_only` or `grant`** from the registry files,
    each as a whole entry. With a `read_only` entry, 0.19.27 starts but refuses
-   every named credential in that file with 401. With a `grant` entry it does not
-   start. Do not remove only the field `read_only`: the reader could then write.
+   every named credential in that file with 401; with `read_auth = "bearer"` it
+   does not start. With a `grant` entry it does not start. Do not remove only the
+   field `read_only`: the reader could then write.
 3. **Remove `episodes` from `[quipu.graph_sets]`.** 0.19.27 does not start with
    it. New settings for relays and scoped replication must go too; see the relay
    record in [BREAKING-CHANGES.md](BREAKING-CHANGES.md).
