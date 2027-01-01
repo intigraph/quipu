@@ -14,6 +14,12 @@ def text(value):
             .replace('\r', ' ').replace('\n', ' '))
 
 
+def digest(record, section):
+    # The record is the one place that holds the digest; prose only points to it.
+    return (' — SHA256: see `packet_sha256` in `releases/changes/' + record['id'] + '.json`.'
+            if record[section]['packet_sha256'] else ' — SHA256: unknown.')
+
+
 def render():
     lines = ['# Breaking changes and running-system corrections', '',
              '<!-- Generated from releases/changes/*.json; use just breaking render. -->', '',
@@ -36,7 +42,7 @@ def render():
         lines.extend(['### Correct', '',
                       'Operation: ' + record['correction']['operation'] + '. Separate admission required.', '',
                       '**Correction packet:** `' + text(record['correction']['packet_ref'] or 'not supplied (draft)') + '`'
-                      + ' — SHA256: ' + (record['correction']['packet_sha256'] or 'unknown') + '.', ''])
+                      + digest(record, 'correction'), ''])
         for i, step in enumerate(record['correction']['steps'], 1):
             lines.append(str(i) + '. ' + text(step))
         for title, values in [('Prerequisites', record['prerequisites']),
@@ -46,7 +52,7 @@ def render():
         lines.extend(['', '### Roll back', '', text(record['rollback']['before_new_writes']), '',
                       text(record['rollback']['after_new_writes']), '',
                       '**Rollback packet:** `' + text(record['rollback']['packet_ref'] or 'not supplied (draft)') + '`'
-                      + ' — SHA256: ' + (record['rollback']['packet_sha256'] or 'unknown') + '.', '',
+                      + digest(record, 'rollback'), '',
                       '**Data-loss limit:** ' + text(record['rollback']['data_loss_limit']), '',
                       '**Release readiness:** ' + ('incomplete: ' + ', '.join(missing) if missing
                                                    else 'structurally complete; approval unverified'), '',
