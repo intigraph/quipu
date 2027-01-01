@@ -213,7 +213,10 @@ fn search(
                 let Some(text) = fill(&query, &values) else {
                     found.stopped += 1;
                     // A number in an escape is refused although it parses.
-                    let escape = query.template.contains("\\u000{n}");
+                    let escape = query.template.split("\\u").skip(1).any(|rest| {
+                        rest.trim_start_matches(|c: char| c.is_ascii_hexdigit())
+                            .starts_with("{n}")
+                    });
                     let same = || structure(&unchecked(&query, &values)).as_ref() == Ok(&ordinary);
                     if !escape && same() {
                         let stopped = format!("{} {values:?}", query.template);
@@ -326,6 +329,15 @@ fn a_minute_of_random_templates() {
         found.stopped_same.len(),
         found.changed.len()
     );
+    // Only templates that the load rules refuse are left here. An ask of a
+    // template that loads is never refused while its structure stays the same.
+    for stopped in &found.stopped_same {
+        let template = stopped.rsplit_once(" {\"a\": ").unwrap().0;
+        assert!(
+            query(template.into()).unwrap().validate().is_err(),
+            "{stopped}"
+        );
+    }
     assert!(found.changed.is_empty(), "{:#?}", found.changed);
 }
 
