@@ -1,0 +1,50 @@
+{
+  "schema_version": "breaking-change/v1",
+  "id": "change-feed-carried-claims",
+  "title": "Followers keep a value that another source still holds (only with #2042)",
+  "status": "draft",
+  "source_ref": "https://github.com/intigraph/quipu/pull/2042",
+  "symptom": "DEPENDS ON #2042, which is not merged. This affects stores in which more than one source can state the same fact, if you read from a follower or a relay or read the change feed with your own program. From 0.16.1 on, when one of these sources took the fact back, the source store kept it, but followers and relays dropped it without an error. With #2042 the same transaction also contains an `assert` record for the source that still holds the fact, marked `carried: true`. Followers and relays from 0.16.1 on apply it. A program of your own that refuses unknown fields stops at `carried`. A program that counts records sees one more, because `sequence` counts it too. The upgrade does not bring back facts that a follower has already lost. Single stores without followers, and the source itself, are not affected.",
+  "affected": [
+    {
+      "tool": "quipu",
+      "versions": []
+    }
+  ],
+  "targets": [],
+  "detection": {
+    "operation": "replication-upgrade-order/v1",
+    "description": "On the upgraded source, page through `quipu changes` and list the transactions with a record marked `carried`. The packet has the command. A follower that passed one of them while the source ran an earlier version may lack the fact. An earlier version lists nothing, which proves nothing. Also check whether your own feed readers refuse unknown fields. A reader that you have not checked is unknown."
+  },
+  "prerequisites": [
+    "This record applies only if #2042 is merged for the release. Then add 0.20.0 and its platforms here. Otherwise remove the record and its packet.",
+    "Change your own feed readers so that they accept `carried` before you upgrade the source.",
+    "Have room and time to build affected followers again."
+  ],
+  "correction": {
+    "operation": "managed-source-first-relay-upgrade/v1",
+    "steps": [
+      "Upgrade the source first, then the relays, each upstream before its children. Upgrading only a follower changes nothing.",
+      "List the affected transactions on the upgraded source.",
+      "If a follower passed one of them before the upgrade, stop it, set its database aside and start it with an empty one. Then do the same for its children. Do not copy single facts by hand.",
+      "If a retraction on an older store answers `claim takeover refused`, nothing was written. Retract the later source first, then the first one."
+    ],
+    "packet_ref": "https://github.com/intigraph/quipu/blob/main/releases/packets/change-feed-carried-claims.md#correct",
+    "packet_sha256": "52cd69918840e1e1c23923640086941e1862bd86a5a2c2d781b3a51b04d92810"
+  },
+  "validation": [
+    "After one of two sources takes a fact back, the source store and every follower still have it.",
+    "After the last source takes it back, the fact is gone everywhere, and that transaction has no `carried` record.",
+    "Each listed fact is present on the source and on the followers that were built again."
+  ],
+  "rollback": {
+    "before_new_writes": "Start the earlier release on the same source database. The facts are stored in the same form in both versions. Followers keep what they have. If the source has `cas` write grants, also revoked ones, replace them first. Otherwise 0.19.27 refuses all scoped writers with 403. The packet links to the commands.",
+    "after_new_writes": "The fault returns with the earlier release: followers lose a fact again at the next such retraction, and a follower that starts from transaction 0 lacks these facts. Read them from the source.",
+    "data_loss_limit": "The source loses nothing in either direction. Followers of an earlier release can lack facts that the source holds.",
+    "packet_ref": "https://github.com/intigraph/quipu/blob/main/releases/packets/change-feed-carried-claims.md#roll-back",
+    "packet_sha256": "52cd69918840e1e1c23923640086941e1862bd86a5a2c2d781b3a51b04d92810"
+  },
+  "required_approver": "Stiwi",
+  "review_ref": null,
+  "approval_ref": null
+}

@@ -3,49 +3,65 @@
   "id": "enforced-restore-explicit-recovery",
   "title": "Restoring an enforced store needs an explicit recovery choice",
   "status": "draft",
-  "source_ref": "https://github.com/intigraph/quipu/blob/main/docs/design/store-ownership.md",
-  "symptom": "`quipu store restore` and the library call `Store::restore` now refuse a snapshot of a store with enforced ownership. The command exits nonzero with a message naming --independent-recovery, and no destination is created. Before this change the restore succeeded and could leave two enforced writers sharing one store_id. Never-enforced (INACTIVE) snapshots still restore without the flag. `quipu restore` for full and text packs is unchanged. A successful `store restore` also prints a warning to stderr and adds `exclusive` (always false) and `store_id` to its JSON receipt.",
+  "source_ref": "https://github.com/intigraph/quipu/pull/1890",
+  "symptom": "This affects everyone who restores a database copy with `quipu store restore` or `Store::restore`, if the copy comes from a store with enforced ownership. A store is enforced after `quipu store adopt`, `quipu store restore`, `quipu restore` of a full pack, or if `quipu db respace` wrote it. Up to 0.19.27 the restore succeeded without a question, and the original and the copy could then both be written under one store ID. Now the command exits with status 1, names --independent-recovery and creates no file. A scheduled recovery test or an emergency script stops there. `quipu store adopt` also refuses a copied enforced store now (#1835). Copies of stores that were never enforced still restore as before. `quipu restore` of a full pack and `quipu db respace` themselves still work as before. Each successful `store restore` now prints a warning on standard error and adds the fields `exclusive` (always false) and `store_id` to its JSON output, so a program that refuses unknown fields or any error output also stops. On Windows, `quipu store restore` cannot succeed, with or without the option, because Quipu has no stable host identity there. 0.19.27 has the same limit.",
   "affected": [
     {
       "tool": "quipu",
-      "versions": []
+      "versions": [
+        "0.20.0"
+      ]
     }
   ],
-  "targets": [],
+  "targets": [
+    {
+      "tool": "quipu",
+      "version": "0.20.0",
+      "platforms": [
+        "x86_64-unknown-linux-gnu",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-apple-darwin",
+        "aarch64-apple-darwin"
+      ]
+    }
+  ],
   "detection": {
     "operation": "enforced-snapshot-restore-refusal/v1",
-    "description": "Search backup, recovery and test automation for `store restore` and `Store::restore`. For each source snapshot, open a read-only copy and check whether its schema contains the ownership_enforcement table. `quipu store status` is not enough: a copied snapshot of an enforced store reports an ownership error, not ENFORCED. A caller is affected if the table exists. Also find callers that treat any stderr output as failure or reject unknown receipt fields. An unreadable snapshot or an uninspected caller is UNKNOWN."
+    "description": "Search your backup, recovery and test scripts for `store restore`, `store adopt`, `quipu restore`, `db respace`, `Store::restore` and `Store::adopt`. Then check each snapshot, read-only, for the table ownership_enforcement. If it exists, the restore will be refused. On 0.20.0, `quipu store status --db <snapshot.db>` tells the same: INACTIVE is not affected, and a store ownership error on a copy means affected. Also find programs that refuse unknown fields in the JSON output or treat any error output as a failure. A snapshot that you cannot read, or a script that you have not checked, is unknown."
   },
   "prerequisites": [
-    "The exact affected and target releases are unknown until a release ships this change; this draft cannot ship.",
-    "Callers outside the Quipu source tree have not been fully inventoried.",
-    "Identify the original owner of each snapshot and every later successor. A snapshot carries no record of a retirement that happened after it was taken."
+    "Know which store each snapshot came from, and every store restored from it or moved from it later. The snapshot does not record what happened after it was taken.",
+    "Be able to stop all of these stores and keep them stopped. Quipu cannot check this.",
+    "Have a Linux or macOS host for the restored store. The correction cannot succeed on Windows.",
+    "If you use scoped write grants, have the grant file of each one at hand."
   ],
   "correction": {
     "operation": "explicit-independent-recovery/v1",
     "steps": [
-      "Do not add --independent-recovery to automation as a fallback after a refusal. Each use is an operator decision about one snapshot.",
-      "If the original owner or a successor is healthy, keep using it and do not restore. To move a healthy enforced store on the same host, use the local transfer operation, which fences the source.",
-      "For disaster recovery, first confirm that the original owner and every successor of that store_id are stopped and will not restart as writers.",
-      "Then run `quipu store restore --independent-recovery <snapshot.db> --db <new-path>`, or call `Store::restore_independent`. The destination must not exist.",
-      "If the refusal reports an enrolled, retired, incomplete or malformed source, stop. The flag does not lift those refusals. Preserve the files for reconciliation.",
-      "Bootstrap followers again: the restored store has a new log epoch."
+      "If the original store or a later one from the same line is healthy, keep using it and do not restore. The library call `Store::transfer_local` moves a healthy store on the same host and closes the original. It has no command.",
+      "Otherwise stop all of these stores, and make sure that nothing starts them again.",
+      "Run `quipu store restore --independent-recovery <snapshot.db> --db <new-path>`, or call `Store::restore_independent`. The new path must not exist yet. Use the same command instead of `quipu store adopt` on a copied file.",
+      "Store every scoped write grant again, before you start the server. A restore gives each graph a new generation, so the old grants get 403 `scoped writer denied`. Read the new values with `quipu graph writer-instance <graph> --db <new-path>`, put them into the grant with a higher revision, and run `quipu graph writer-grant <grant.json> --db <new-path>`.",
+      "Start each follower of the store again with an empty database. The restored store has a new log epoch, and old followers stop with exit status 3.",
+      "Let scripts report the refusal and stop. Do not let them add --independent-recovery as an automatic second try. Each use is one person's decision about one snapshot.",
+      "If the refusal names an enrolled, retired, incomplete or malformed store, stop and keep the files. The option does not lift these refusals."
     ],
-    "packet_ref": null,
-    "packet_sha256": null
+    "packet_ref": "https://github.com/intigraph/quipu/blob/main/releases/packets/enforced-restore-explicit-recovery.md#correct",
+    "packet_sha256": "4c9322a6aee2f465fd61929ade3e3e2d05c2c11bd0787c5b5d10f4e2a05ff42b"
   },
   "validation": [
-    "Without the flag, restoring an enforced snapshot exits nonzero and creates no destination or sidecar file.",
-    "With the flag, the receipt reports `exclusive: false` and the source store_id, and the log epoch is new.",
-    "Exactly one intended writer of that store_id is running. Quipu does not check this; the receipt is not evidence of exclusivity.",
-    "Restoring a never-enforced snapshot still succeeds without the flag."
+    "Without the option, restoring an enforced snapshot exits with status 1 and creates no file at the new path.",
+    "With the option, the output has `exclusive: false` and the store ID of the source, and `quipu store status` on the new path says ENFORCED.",
+    "Each scoped writer can write again. A 403 `scoped writer denied` means that its grant was not stored again.",
+    "Exactly one store of this line accepts writes. Check this yourself. The output is no proof of it.",
+    "Restoring a copy of a store that was never enforced still works without the option."
   ],
   "rollback": {
-    "before_new_writes": "Return to the prior release. Restores of enforced snapshots then succeed without a warning again, so keep the manual check that no other writer is active. No stored data or schema changes in either direction.",
-    "after_new_writes": "Rolling back Quipu does not undo a restore, stop a second writer or merge diverged histories. Stop both writers, preserve both databases and their ownership files, and reconcile before choosing one owner.",
-    "data_loss_limit": "The refusal loses no data. An independent recovery omits every write made after the snapshot. If two writers ran under one store_id, choosing one discards the other's later writes unless they are reconciled separately.",
-    "packet_ref": null,
-    "packet_sha256": null
+    "before_new_writes": "Install the earlier release and remove --independent-recovery from your commands. 0.19.27 does not know the option and exits with status 2. The refusal is gone again, so check by hand that no other writer is running. The facts are stored in the same form in both versions. If the store has `cas` write grants, also revoked ones, replace them first. Otherwise 0.19.27 refuses all scoped writers with 403. The packet links to the commands.",
+    "after_new_writes": "0.19.27 opens, reads and writes a store that 0.20.0 restored. Going back does not undo a restore and does not stop a second writer. If two copies were written to, stop both, keep both databases with their ownership files, and compare them before you choose one.",
+    "data_loss_limit": "The refusal itself loses nothing. A restore never contains what was written after the snapshot. If two copies were written to, choosing one drops the later writes of the other unless you carry them over.",
+    "packet_ref": "https://github.com/intigraph/quipu/blob/main/releases/packets/enforced-restore-explicit-recovery.md#roll-back",
+    "packet_sha256": "4c9322a6aee2f465fd61929ade3e3e2d05c2c11bd0787c5b5d10f4e2a05ff42b"
   },
   "required_approver": "Stiwi",
   "review_ref": null,

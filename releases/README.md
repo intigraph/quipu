@@ -30,6 +30,18 @@ it never authenticates a receipt or authorizes publication. The promotion gate
 must independently verify the record digest and external approval receipts.
 Every breaking release requires Stiwi's approval under the release design.
 
+A record states what breaks, who notices it, and how to correct it. Its packet in
+`releases/packets/` has the same steps as tested commands, with the platforms
+they were tested on. `packet_sha256` is the digest of the packet file, so update
+the record after each change to its packet. `just breaking test` compares them.
+A record stays a `draft` until its review and approval are recorded, even if
+everything else is complete. `validate --release` then lists only `review_ref`,
+`approval_ref` and `status=ready`.
+
+Breaking changes without a record of their own are listed per release in one
+document, one line each: [other breaking changes in 0.20.0](other-breaking-changes-0.20.0.md).
+It is not a record, and `just breaking validate` does not read it.
+
 Candidate `payload.frozen.plan.breaking_records` entries are ordered `{id, sha256}`
 file bindings. For each selected entry, consumers can run:
 

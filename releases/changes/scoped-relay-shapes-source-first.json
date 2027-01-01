@@ -1,48 +1,68 @@
 {
   "schema_version": "breaking-change/v1",
   "id": "scoped-relay-shapes-source-first",
-  "title": "Upgrade the source before every pinned relay",
+  "title": "Upgrade the source before every relay, and rebuild relays from 0.19.27",
   "status": "draft",
   "source_ref": "https://github.com/intigraph/quipu/pull/1708",
-  "symptom": "By default, every pinned relay sends X-Quipu-Shapes: v1 and requires a verified shapes_v1 revision for coverage, whether it uses full-store or scoped credentials. A relay with request_shapes = false under [quipu.server.relay] sends no such header, copies facts only and reports its shapes revision as unknown. If you upgrade the relay before its source, the relay may apply facts but rejects coverage without a verified revision. Readiness and reads return 503. Only scoped credentials require QUIPU_SCOPED_REPLICATION_ALLOW_SHAPES=true on the upgraded source. Without that grant, the source rejects a scoped stream request for shapes with 403. An unscoped [quipu.server.replica] hot standby following /changes is unaffected and needs neither the header nor the grant.",
+  "symptom": "This affects every server with a [quipu.server.relay] table, and the programs that read from it. Up to 0.19.27 a relay copied facts only, and answered any read from what it held, also while its source was away. Now it also requests the source's shape history and answers only what the source has signed. You notice this in five ways. (1) A relay upgraded before its source answers 503 `bootstrap_incomplete`. (2) A relay does not start on a database that 0.19.27 made: `relay subscription changed or unverified, rebuild required`. (3) With default settings, a relay that loses its source or restarts answers reads with 503 `shapes_revision_unknown` until it has connected again. (4) A query that does not select a graph of the relay in one of three forms, and other routes such as /stats and /search_nodes, get 403 `outside_replica_scope`. (5) /replica/ready answers 200 only if `max_staleness_ms` is set. Single stores and read-only standbys with [quipu.server.replica] are not affected. 0.19.27 has no graph-scoped replication, so no released setup uses it; new setups need the switch described in the packet.",
   "affected": [
     {
       "tool": "quipu",
-      "versions": []
+      "versions": [
+        "0.20.0"
+      ]
     }
   ],
-  "targets": [],
+  "targets": [
+    {
+      "tool": "quipu",
+      "version": "0.20.0",
+      "platforms": [
+        "x86_64-unknown-linux-gnu",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-apple-darwin",
+        "aarch64-apple-darwin",
+        "x86_64-pc-windows-msvc"
+      ]
+    }
+  ],
   "detection": {
     "operation": "replication-upgrade-order/v1",
-    "description": "Check GET /replica/ready on each pinned relay configured under [quipu.server.relay]. If it returns 503 with shapes_revision_unknown or bootstrap_incomplete and the relay keeps reconnecting, check the source version regardless of credential type. If POST /replicate/stream with X-Quipu-Shapes: v1 returns 403 for a scoped credential, check the source's scoped shapes grant."
+    "description": "Search the configuration of every server for [quipu.server.relay], and list each relay with its upstream and its children. Then search the clients of each relay for queries without FROM, FROM NAMED or the request field `graph` (a GRAPH block alone is not enough), and for routes other than /query and keyword /search. After the upgrade, ask GET /replica/ready on each relay. 503 with `bootstrap_incomplete` means that the upstream is too old or does not send shape history. 503 with `staleness_unknown` means that max_staleness_ms is missing or the upstream is away. A relay or client that you have not checked is unknown."
   },
   "prerequisites": [
-    "Exact affected and target releases are unknown until the release that ships shape replication is cut; this draft cannot ship.",
-    "Decide, per graph-scoped source, whether every follower admitted by its scoped replication profile may read the store's entire shape history, including closed versions. Graph grants still bound all fact data, but shape history is store-wide.",
-    "Inventory every pinned relay and its upstream source. Identify which relays use scoped credentials and which use full-store credentials."
+    "Have room and time for each relay to copy its graphs again into an empty database.",
+    "Keep the signing key of each relay. Its children trust this key.",
+    "Plan where clients read while a relay is rebuilt or has lost its source.",
+    "For graph-scoped credentials only: decide which follower may read which shape history, including its closed versions."
   ],
   "correction": {
     "operation": "managed-source-first-relay-upgrade/v1",
     "steps": [
-      "Upgrade the source first for every pinned relay. Existing relays keep working because they do not request shapes.",
-      "For scoped credentials only, either set request_shapes = false on the relay, which copies granted facts without shape history, or set QUIPU_SCOPED_REPLICATION_ALLOW_SHAPES=true on the source and restart it. Granting it exposes all shape history, including closed versions, to every follower admitted by that scoped replication profile. Binding a different profile resets the grant.",
-      "Upgrade relays in order from upstream to downstream. A relay upgraded first stays unready until its source supports shapes and, for scoped credentials, grants access.",
-      "Confirm each upgraded relay reports ready with a shapes_revision before routing reads to it. With request_shapes = false, expect ready with a null shapes_revision, and route no reader that requires a revision to it."
+      "Upgrade the source first. Relays on 0.19.27 keep following it.",
+      "Then upgrade the relays one by one, each upstream before its children. Stop the relay and set its database aside. Keep its key and its configuration.",
+      "Set `max_staleness_ms` under [quipu.server.relay], for example 60000. Start 0.20.0 with an empty database. Children on 0.19.27 keep following the relay.",
+      "Wait until GET /replica/ready answers 200 with a `shapes_revision`. Only then send reads to the relay.",
+      "Change every query to one of three forms: `FROM <graph>`; `FROM NAMED <graph>` together with a `GRAPH` block; or the request field `\"graph\": \"<graph>\"`. Each graph must be in the `graphs` list of the relay. `GRAPH <graph>` alone gets 403. Send all other reads to the source.",
+      "If reads must go on while the source is away, set `request_shapes = false` under [quipu.server.relay]. The relay then copies facts only, and every relay below it needs the same setting.",
+      "For graph-scoped credentials only: set `request_shapes = false`, or assign the shape histories under [quipu.server.scoped_replication.shape_scopes] and then start the source with QUIPU_SCOPED_REPLICATION_ALLOW_SHAPES=true. Histories that are not assigned are not sent."
     ],
-    "packet_ref": null,
-    "packet_sha256": null
+    "packet_ref": "https://github.com/intigraph/quipu/blob/main/releases/packets/scoped-relay-shapes-source-first.md#correct",
+    "packet_sha256": "fba5b93f3b080a6a37f1b9a70b69462c933692bf137e16b61d935a62a34e4e10"
   },
   "validation": [
-    "GET /replica/ready on each upgraded relay returns ready with a shapes_revision, and reads carry X-Quipu-Shapes-Revision. With request_shapes = false, shapes_revision is null, the header is unknown and a read that requires a revision returns 409.",
-    "A query sent with a different X-Quipu-Require-Shapes-Revision returns 409 shapes_revision_mismatch.",
-    "A server.replica hot standby continues to follow its source without configuration changes."
+    "GET /replica/ready on each relay answers 200 with a `shapes_revision`. With `request_shapes = false` the revision is null.",
+    "A query in one of the three forms returns the same rows as on the source and carries X-Quipu-Shapes-Revision.",
+    "A query with a different X-Quipu-Require-Shapes-Revision gets 409 `shapes_revision_mismatch`.",
+    "With a graph-scoped credential and the switch off, POST /replicate/stream with X-Quipu-Shapes: v1 gets 403.",
+    "A read-only standby with [quipu.server.replica] keeps following its source without a change."
   ],
   "rollback": {
-    "before_new_writes": "Roll the relays back to their prior release first, then the source. An old relay never sends X-Quipu-Shapes and keeps working against either source.",
-    "after_new_writes": "To revoke scoped access to shape history, unset QUIPU_SCOPED_REPLICATION_ALLOW_SHAPES on the source and restart the source. The running policy retains the grant until restart. After restart, verify that POST /replicate/stream with a valid scoped credential and X-Quipu-Shapes: v1 returns 403. Upgraded relays that request shapes with scoped credentials stay unready while access is revoked. Rollback cannot recall shape history already replicated.",
-    "data_loss_limit": "No source data is rewritten. A relay's local copy of shape history and coverage is replaced on its next verified coverage, and a rebuilt relay re-fetches it from the source.",
-    "packet_ref": null,
-    "packet_sha256": null
+    "before_new_writes": "Go back from the last child up to the source. On each relay, remove `max_staleness_ms` and `request_shapes` first, because 0.19.27 refuses unknown fields in this table and does not start. On the source, remove [quipu.server.scoped_replication] if you added it. If the source has `cas` write grants, also revoked ones, replace them first. Otherwise 0.19.27 refuses all scoped writers with 403. The packet links to the commands.",
+    "after_new_writes": "0.19.27 opens the databases that 0.20.0 made, on the source and on the relays, and goes on copying. To stop sending shape history to graph-scoped followers, unset QUIPU_SCOPED_REPLICATION_ALLOW_SHAPES and restart the source. Histories that were already copied stay on the relay.",
+    "data_loss_limit": "No source data is changed. A relay holds only copies and can be built again from its source.",
+    "packet_ref": "https://github.com/intigraph/quipu/blob/main/releases/packets/scoped-relay-shapes-source-first.md#roll-back",
+    "packet_sha256": "fba5b93f3b080a6a37f1b9a70b69462c933692bf137e16b61d935a62a34e4e10"
   },
   "required_approver": "Stiwi",
   "review_ref": null,

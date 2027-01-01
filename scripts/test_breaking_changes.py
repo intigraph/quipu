@@ -14,13 +14,16 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from breaking_changes.contract import ROOT, load, readiness, validate
+from breaking_changes.contract import ROOT, load, readiness, records, validate
 from breaking_changes.doctor import assess
-from breaking_changes.render import OUTPUTS, render
+from breaking_changes.render import OTHERS, OUTPUTS, render
 
 FIXTURE = ROOT / 'releases/changes/w3id-writer-vocabulary-transition.json'
 RELAY = ROOT / 'releases/changes/scoped-relay-shapes-source-first.json'
 RESTORE = ROOT / 'releases/changes/enforced-restore-explicit-recovery.json'
+PACKETS = 'https://github.com/intigraph/quipu/blob/main/releases/packets/'
+# What only a reviewer and the approver can supply; recording it must not break a test.
+DECISIONS = {'review_ref', 'approval_ref', 'status=ready'}
 NOW = datetime(2026, 1, 1, tzinfo=timezone.utc)
 CANDIDATE = 'c' * 64
 
@@ -122,11 +125,9 @@ class Contracts(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate(record)
 
-    def test_restore_record_is_a_draft_with_its_own_manual_correction(self):
+    def test_restore_record_pairs_its_own_manual_correction(self):
         record, _ = load(RESTORE)
-        validate(record)
-        self.assertEqual(record['status'], 'draft')
-        self.assertTrue(readiness(record))
+        self.assertLessEqual(set(readiness(record)), DECISIONS)
         for other in ['managed-reader-first-writer-upgrade/v1', 'managed-source-first-relay-upgrade/v1']:
             swapped = copy.deepcopy(record)
             swapped['correction']['operation'] = other
@@ -138,8 +139,7 @@ class Contracts(unittest.TestCase):
 
     def test_upgrade_order_record_pairs_its_own_correction_and_has_no_automated_doctor(self):
         record, _ = load(RELAY)
-        validate(record)
-        self.assertTrue(readiness(record))
+        self.assertLessEqual(set(readiness(record)), DECISIONS)
         self.assertNotIn('canonical_terms', record['detection'])
         # Each detection admits only its paired correction, in both directions.
         swapped = copy.deepcopy(record)
@@ -168,6 +168,20 @@ class Contracts(unittest.TestCase):
         body = render()
         self.assertIn('managed-source-first-relay-upgrade/v1', body)
         self.assertIn('QUIPU_SCOPED_REPLICATION_ALLOW_SHAPES', body)
+
+    def test_packets_in_this_repository_match_their_recorded_digest(self):
+        bound = set()
+        for _, record, _ in records():
+            for section in ['correction', 'rollback']:
+                ref = record[section]['packet_ref'] or ''
+                if ref.startswith(PACKETS):
+                    path = ROOT / 'releases/packets' / ref[len(PACKETS):].partition('#')[0]
+                    with self.subTest(record=record['id'], section=section):
+                        self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(),
+                                         record[section]['packet_sha256'])
+                    bound.add(path)
+        # A packet that no record names has lost its record.
+        self.assertEqual(bound, set((ROOT / 'releases/packets').glob('*.md')))
 
     def test_nonobject_and_unreadable_observation_is_unknown(self):
         for evidence in [None, [], 'untrusted', 42]:
@@ -346,6 +360,7 @@ class Contracts(unittest.TestCase):
 
     def test_renderers_share_one_body_and_escape_untrusted_prose(self):
         body = render()
+        self.assertTrue((ROOT / OTHERS.partition('/blob/main/')[2]).is_file())
         for path in OUTPUTS:
             self.assertEqual(path.read_text(), body)
         record = copy.deepcopy(self.record)
