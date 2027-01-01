@@ -21,6 +21,7 @@ use crate::store::{Datum, Store};
 use crate::types::{Op, Value};
 
 const GRAPH: &str = "urn:graph:owned";
+const SHARED: &str = "share and tail";
 
 fn at(step: usize) -> String {
     format!("2026-12-01T00:{:02}:{:02}Z", step / 60, step % 60)
@@ -34,24 +35,31 @@ fn identity() -> Arc<SigningIdentity> {
     ))
 }
 
-/// Statements valid now (`None`) or at a time, as resolved text.
-fn visible(store: &Store, valid_at: Option<&str>) -> BTreeSet<String> {
-    let mut stmt = store
-        .conn
-        .prepare(
-            "SELECT e, a, v, g FROM facts WHERE op = 1 AND CASE WHEN ?1 IS NULL \
-             THEN valid_to IS NULL ELSE valid_from <= ?1 AND (valid_to IS NULL OR valid_to > ?1) END",
-        )
-        .unwrap();
-    let rows: Vec<(i64, i64, Vec<u8>, i64)> = stmt
-        .query_map([valid_at], |r| {
-            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
-        })
-        .unwrap()
-        .collect::<Result<_, _>>()
-        .unwrap();
-    rows.into_iter()
-        .map(|(e, a, v, g)| {
+/// Every claim a store holds, as its valid time and resolved text.
+struct Claims(Vec<(String, Option<String>, String)>);
+
+impl Claims {
+    fn of(store: &Store) -> Self {
+        type Row = (i64, i64, Vec<u8>, i64, String, Option<String>);
+        let mut stmt = store
+            .conn
+            .prepare("SELECT e, a, v, g, valid_from, valid_to FROM facts WHERE op = 1")
+            .unwrap();
+        let rows: Vec<Row> = stmt
+            .query_map([], |r| {
+                Ok((
+                    r.get(0)?,
+                    r.get(1)?,
+                    r.get(2)?,
+                    r.get(3)?,
+                    r.get(4)?,
+                    r.get(5)?,
+                ))
+            })
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        let claim = |(e, a, v, g, from, to): Row| {
             let value = match Value::from_bytes(&v).unwrap() {
                 Value::Ref(id) => store.resolve(id).unwrap(),
                 other => format!("{other:?}"),
@@ -61,13 +69,28 @@ fn visible(store: &Store, valid_at: Option<&str>) -> BTreeSet<String> {
             } else {
                 store.resolve(g).unwrap()
             };
-            format!(
-                "{graph} {} {} {value}",
-                store.resolve(e).unwrap(),
-                store.resolve(a).unwrap()
-            )
-        })
-        .collect()
+            let (e, a) = (store.resolve(e).unwrap(), store.resolve(a).unwrap());
+            (from, to, format!("{graph} {e} {a} {value}"))
+        };
+        Self(rows.into_iter().map(claim).collect())
+    }
+
+    /// Statements valid now (`None`) or at a time.
+    fn at(&self, valid: Option<&str>) -> BTreeSet<&str> {
+        self.0
+            .iter()
+            .filter(|(from, to, _)| match (valid, to) {
+                (None, to) => to.is_none(),
+                (Some(at), to) => from.as_str() <= at && to.as_deref().is_none_or(|to| to > at),
+            })
+            .map(|(_, _, text)| text.as_str())
+            .collect()
+    }
+}
+
+fn visible(store: &Store, valid_at: Option<&str>) -> BTreeSet<String> {
+    let claims = Claims::of(store);
+    claims.at(valid_at).into_iter().map(Into::into).collect()
 }
 
 fn accepted(outcome: &Outcome) {
@@ -227,6 +250,8 @@ struct Fleet {
     served: BTreeMap<i64, Vec<Json>>,
     /// Valid start of the next commit's claims, if not its commit time.
     from: Option<String>,
+    /// Compare new starts from 0 after every so many steps.
+    late_every: usize,
     step: usize,
 }
 
@@ -235,6 +260,11 @@ impl Fleet {
         let dir = tempfile::tempdir().unwrap();
         let mut source = Store::open(dir.path().join("source.db").to_str().unwrap()).unwrap();
         source.set_base_ns(crate::namespace::DEFAULT_BASE_NS.to_string());
+        // Only the file's lifetime matters here, not a power cut.
+        source
+            .conn
+            .pragma_update(None, "synchronous", "OFF")
+            .unwrap();
         if graph != "ROOT" {
             source.graph_create(graph).unwrap();
         }
@@ -249,6 +279,7 @@ impl Fleet {
             child: None,
             served: BTreeMap::new(),
             from: None,
+            late_every: 1,
             source,
             id,
             step: 0,
@@ -266,10 +297,13 @@ impl Fleet {
     fn check(&mut self, what: &str) {
         self.pages.catch_up(&self.source, 2);
         self.stream.catch_up(&self.source, 2);
-        let mut late_pages = Pages::new();
-        late_pages.catch_up(&self.source, 3);
-        let mut late_stream = Stream::new(&self.source, &self.id, &self.graph);
-        late_stream.catch_up(&self.source, 100);
+        let late = (self.step + 1).is_multiple_of(self.late_every).then(|| {
+            let mut late_pages = Pages::new();
+            late_pages.catch_up(&self.source, 3);
+            let mut late_stream = Stream::new(&self.source, &self.id, &self.graph);
+            late_stream.catch_up(&self.source, 100);
+            (late_pages.0, late_stream.0)
+        });
         if let Some(shared) = &mut self.shared {
             shared.catch_up(&self.source, 1);
         }
@@ -277,30 +311,35 @@ impl Fleet {
             self.stream.1.coverage(),
             Some(self.source.latest_tx_id().unwrap())
         );
-        let child = self
-            .child
-            .get_or_insert_with(|| Stream::child(&self.stream, &self.id, &self.graph));
-        child.catch_up(&self.stream.0, 2);
+        // A relay has nothing to offer a child before its first transaction.
+        if self.child.is_none() && self.stream.1.progress().is_some() {
+            self.child = Some(Stream::child(&self.stream, &self.id, &self.graph));
+        }
+        if let Some(child) = &mut self.child {
+            child.catch_up(&self.stream.0, 2);
+        }
         self.check_log();
-        for valid in std::iter::once(None).chain((0..=self.step).map(|s| Some(at(s)))) {
-            let valid = valid.as_deref();
-            let scope = format!("{} ", self.graph);
-            let mut want = visible(&self.source, valid);
-            want.retain(|s| s.starts_with(&scope));
-            let mut followers = vec![
-                ("pages", &self.pages.0),
-                ("stream", &self.stream.0),
-                ("child of a relay", &self.child.as_ref().unwrap().0),
-                ("pages from 0", &late_pages.0),
-                ("stream from 0", &late_stream.0),
-            ];
-            // A share holds the state at its cut, not the history before it.
-            if let (Some(shared), None) = (&self.shared, valid) {
-                followers.push(("share and tail", &shared.0));
-            }
-            for (name, store) in followers {
-                let mut got = visible(store, valid);
-                got.retain(|s| s.starts_with(&scope));
+        let mut followers = vec![("pages", &self.pages.0), ("stream", &self.stream.0)];
+        if let Some((pages, stream)) = &late {
+            followers.extend([("pages from 0", pages), ("stream from 0", stream)]);
+        }
+        followers.extend(self.child.iter().map(|c| ("child of a relay", &c.0)));
+        followers.extend(self.shared.iter().map(|s| (SHARED, &s.0)));
+        let source = Claims::of(&self.source);
+        let scope = format!("{} ", self.graph);
+        for (name, store) in followers {
+            let follower = Claims::of(store);
+            for valid in std::iter::once(None).chain((0..=self.step).map(|s| Some(at(s)))) {
+                let valid = valid.as_deref();
+                // A share holds the state at its cut, not the history before it.
+                if name == SHARED && valid.is_some() {
+                    break;
+                }
+                let [want, got] = [&source, &follower].map(|claims| {
+                    let mut now = claims.at(valid);
+                    now.retain(|s| s.starts_with(&scope));
+                    now
+                });
                 assert_eq!(
                     got, want,
                     "{name}, step {} ({what}), valid at {valid:?}",
@@ -357,7 +396,12 @@ impl Fleet {
                 1,
             )
             .unwrap();
-        assert_eq!(again, Outcome::Duplicate);
+        let want = if page.records.is_empty() {
+            Outcome::Idle
+        } else {
+            Outcome::Duplicate
+        };
+        assert_eq!(again, want);
     }
 
     fn share(&mut self) {
@@ -385,6 +429,16 @@ impl Fleet {
         close: Option<&str>,
         ops: &[(Op, &str)],
     ) {
+        self.try_commit(source, scope, close, ops).unwrap();
+    }
+
+    fn try_commit(
+        &mut self,
+        source: &str,
+        scope: Option<&str>,
+        close: Option<&str>,
+        ops: &[(Op, &str)],
+    ) -> crate::Result<i64> {
         let when = at(self.step);
         let from = self.from.take().unwrap_or_else(|| when.clone());
         let datums: Vec<Datum> = ops
@@ -401,7 +455,6 @@ impl Fleet {
         let g = self.g();
         self.source
             .transact_to_graph_scoped(&datums, &when, None, Some(source), g, scope)
-            .unwrap();
     }
 }
 
@@ -539,6 +592,77 @@ fn a_value_handed_over_within_one_transaction_stays() {
     }
 }
 
+/// A transaction may end another source's claim on a value and make its own,
+/// while a third owner keeps the value current. When that owner leaves later,
+/// the new claim takes over, and the retraction served before must stay.
+#[test]
+fn a_handover_under_a_third_owner_keeps_its_served_retraction() {
+    let (assert, retract) = ((Op::Assert, "v"), (Op::Retract, "v"));
+    for owner in ["episode:b", "producer:t"] {
+        for ops in [[assert, retract], [retract, assert]] {
+            let mut fleet = Fleet::new(GRAPH);
+            for first in ["episode:a", "producer:s"] {
+                fleet.commit(first, None, None, &[assert]);
+                fleet.check(first);
+            }
+            fleet.commit(owner, Some("producer:s"), None, &ops);
+            fleet.check(owner);
+            let what = format!("{owner} {ops:?}");
+            for leaves in ["episode:a", owner] {
+                assert_eq!(visible(&fleet.source, None).len(), 1, "{what}");
+                fleet.commit("repair", Some(leaves), None, &[retract]);
+                fleet.check(leaves);
+            }
+            assert!(visible(&fleet.source, None).is_empty(), "{what}");
+        }
+    }
+}
+
+/// An older version could record a co-owner in a transaction that also holds a
+/// retraction of the value. Promoting it would replace that served record, so
+/// the write is refused by name and changes nothing. Once the co-owner has left
+/// or has claimed the value again, the first owner can leave.
+#[test]
+fn a_takeover_that_would_replace_a_served_record_is_refused() {
+    let (assert, retract) = ((Op::Assert, "v"), (Op::Retract, "v"));
+    for again in [false, true] {
+        let mut fleet = Fleet::new(GRAPH);
+        for owner in ["episode:a", "producer:s"] {
+            fleet.commit(owner, None, None, &[assert]);
+            fleet.check(owner);
+        }
+        fleet.commit("episode:b", Some("producer:s"), None, &[retract]);
+        let tx = fleet.source.latest_tx_id().unwrap();
+        fleet
+            .source
+            .conn
+            .execute(
+                "INSERT INTO claim_owners(e,a,v,g,tx,valid_from) \
+                 SELECT e,a,v,g,tx,valid_from FROM facts WHERE tx=?1 AND op=0",
+                [tx],
+            )
+            .unwrap();
+        fleet.check("as an older version left it");
+        let refused = fleet.try_commit("repair", Some("episode:a"), None, &[retract]);
+        let refused = refused.unwrap_err().to_string();
+        assert!(
+            refused.contains("claim takeover refused") && refused.contains(&format!("tx {tx}")),
+            "{refused}"
+        );
+        assert_eq!(fleet.source.latest_tx_id().unwrap(), tx);
+        fleet.check("refused");
+        fleet.commit("repair", Some("episode:b"), None, &[retract]);
+        fleet.check("b");
+        if again {
+            fleet.commit("episode:b", None, None, &[assert]);
+            fleet.check("b again");
+        }
+        fleet.commit("repair", Some("episode:a"), None, &[retract]);
+        fleet.check("a");
+        assert_eq!(visible(&fleet.source, None).len(), usize::from(again));
+    }
+}
+
 /// Before the takeover was recorded, promotion deleted the co-owner's row, so
 /// such a store cannot tell a promoted row. Its log must still replay right.
 #[test]
@@ -639,12 +763,21 @@ fn a_failed_freeze_leaves_the_served_log_and_the_owners_as_they_were() {
 /// source shows.
 #[test]
 fn a_mixed_run_of_several_owners_leaves_source_and_followers_equal() {
-    let runs: Vec<_> = (1..=3_u64)
-        .map(|seed| std::thread::spawn(move || mixed_run(seed)))
-        .collect();
-    for run in runs {
-        run.join().unwrap();
-    }
+    mixed_runs((1..=3).chain(100..=119));
+}
+
+#[test]
+fn more_mixed_runs_of_several_owners_leave_source_and_followers_equal() {
+    mixed_runs(120..=139);
+}
+
+fn mixed_runs(seeds: impl Iterator<Item = u64>) {
+    let seeds: Vec<u64> = seeds.collect();
+    std::thread::scope(|scope| {
+        for part in seeds.chunks(seeds.len().div_ceil(2)) {
+            scope.spawn(move || part.iter().for_each(|seed| mixed_run(*seed)));
+        }
+    });
 }
 
 fn mixed_run(seed: u64) {
@@ -657,7 +790,9 @@ fn mixed_run(seed: u64) {
         "episode:d",
     ];
     const VALUES: [&str; 3] = ["v0", "v1", "v2"];
+    const STEPS: usize = 30;
     let mut fleet = Fleet::new(GRAPH);
+    fleet.late_every = STEPS;
     let mut owned: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
     let mut state = seed;
     let mut next = |n: usize| {
@@ -666,7 +801,7 @@ fn mixed_run(seed: u64) {
             .wrapping_add(1_442_695_040_888_963_407);
         usize::try_from(state >> 33).unwrap() % n
     };
-    for step in 0..30 {
+    for step in 0..STEPS {
         let (owner, other) = (OWNERS[next(6)], OWNERS[next(6)]);
         let kind = next(20);
         let mut ops = Vec::new();

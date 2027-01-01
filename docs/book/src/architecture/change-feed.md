@@ -184,10 +184,23 @@ transaction is delivered to it again.
 and start it with an empty one against the upgraded source, from transaction 0
 or from a new as-of share. Do not copy single facts into it.
 
-**Known limit.** A follower keeps the first claim it is sent on a value. If
-another owner then claims the same value from an earlier `valid_from`, the
-follower shows the value now, as the source does, but not over the added earlier
-time, until the first owner retracts.
+**Relays.** An older relay is right itself and passes the current values on to
+its children. It does not pass on the end of a claim that was closed before the
+next owner's claim started, so a child's reads at past valid times can show the
+value in that gap. Upgrade relays too, then start their children anew.
+
+**Known limits.** In both cases below the follower reports that it is ready, and
+its reads of current facts equal the source's. Only reads at a valid time
+differ, and they miss a value the source shows:
+
+- *Another owner claims the value from an earlier `valid_from`.* A follower
+  keeps the first claim it is sent. Reads at the added earlier times miss the
+  value until the first owner retracts.
+- *The only claim left has a `valid_to`.* Episodes and SPARQL updates do not
+  write such claims, but library callers can. The retraction carries open claims
+  alone, so reads at times between the first owner's close and that `valid_to`
+  miss the value. If the `valid_to` is in the future, this includes a read at
+  the present time.
 
 The intended first consumer is incremental index/embedding maintenance
 (bobbin): re-embed exactly the entities whose facts changed rather than

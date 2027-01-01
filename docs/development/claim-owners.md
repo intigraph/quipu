@@ -20,6 +20,12 @@ current row. Same-source re-assertions were already no-ops and still are.
 A changed value is unaffected: it is a different value, so it gets its own
 row, and whatever closes the old value closes it as before.
 
+A transaction that ends another claim on the value and makes one of its own
+also gets its own row, in place of the retraction record. `facts` has one row
+per value and transaction, and the feed derives the end of the other claim from
+the row it closed. A co-owner there would later need the slot of a record that
+has been served.
+
 | Event | Former layout | Co-owner layout |
 | --- | --- | --- |
 | Episode B re-asserts A's current value | new current row (tx B) | `claim_owners` row (tx B) |
@@ -45,6 +51,12 @@ retracted has both.) The change feed uses that record in two ways
 - the older transaction is still served without the promoted row;
 - the retraction that caused the promotion also states the claim that now holds
   the value, as an `assert` marked `carried`.
+
+Promotion never replaces a row. An older version could record a co-owner in a
+transaction that also holds a retraction record of the same value. Retracting
+the row owner then fails with `claim takeover refused`, names the transaction
+and writes nothing. Retract the co-owner's claim first, and assert it again
+afterwards if it still holds.
 
 The second rule covers every scoped retraction that leaves another owner,
 including owners with rows of their own, where nothing is promoted. See
