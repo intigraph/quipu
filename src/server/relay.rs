@@ -265,7 +265,8 @@ fn request(relay: &Relay) -> StreamRequest {
         graphs: relay.graphs.clone(),
         context_graphs: relay.context_graphs.clone(),
         since: applier.progress().map_or(0, |p| p.source_tx),
-        expected_log_epoch: applier.progress().map(|p| p.source.log_epoch.clone()),
+        // Verified coverage counts too: a scope without rows never gets progress.
+        expected_log_epoch: applier.held().map(|s| s.log_epoch.clone()),
         expected_store_id: relay.upstream_store_id.clone(),
     }
 }

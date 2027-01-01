@@ -55,12 +55,29 @@ impl Applier {
 
 impl Applier {
     /// The source this replica holds. Applied progress anchors it; before any
-    /// applied transaction, verified coverage does.
-    pub(super) fn held(&self) -> Option<&Source> {
+    /// applied transaction, verified coverage does. On a bound relay
+    /// ([`Self::bind_relay`]) the pinned key signed both: coverage and stream
+    /// transactions are verified, and unsigned frames are refused.
+    #[must_use]
+    pub fn held(&self) -> Option<&Source> {
         self.progress
             .as_ref()
             .map(|p| &p.source)
             .or(self.stream.covered())
+    }
+
+    /// A bound relay takes data only from the signed stream. The unsigned
+    /// change feed and as-of shares would set a source nobody verified.
+    pub(super) fn refuse_unsigned(&mut self, event: &str) -> Option<Outcome> {
+        let unsigned = event == "quipu.changes"
+            || event.starts_with("quipu.changes.")
+            || event.starts_with("quipu.asof");
+        if self.stream.pinned_store.is_none() || !unsigned {
+            return None;
+        }
+        self.chunk = None;
+        self.end_session();
+        Some(super::refused("a relay accepts only signed stream frames"))
     }
 
     /// `None` when the frame's source is this replica's (or the first one).

@@ -85,10 +85,14 @@ impl Node {
 
     /// A relay below `self` that asks for shapes, as is the default.
     fn child(&self, store_id: &str) -> Self {
+        self.child_of(store_id, &[BOARD])
+    }
+
+    fn child_of(&self, store_id: &str, graphs: &[&str]) -> Self {
         Self::new(Some(
             serde_json::from_value(json!({
                 "upstream_url": self.url(), "upstream_key": self.identity.public_key_hex(),
-                "upstream_store_id": store_id, "graphs": [BOARD],
+                "upstream_store_id": store_id, "graphs": graphs,
                 "max_staleness_ms": LIMIT_MS,
             }))
             .unwrap(),
@@ -425,6 +429,100 @@ fn a_connected_leaf_and_a_short_outage_keep_their_behaviour() {
     chain.source.wake();
     chain.leaf.wait("rebuild");
     assert_eq!(facts(chain.leaf.shared(), BOARD), 3);
+}
+
+const ROOT: &str = quipu::asof_share::ROOT;
+
+/// A chain whose relay follows ROOT and BOARD and whose leaf follows ROOT only.
+/// ROOT holds no row, so the leaf has verified coverage and nothing applied.
+fn chain_with_an_empty_leaf(shapes: bool) -> Chain {
+    let mut chain = Chain::new();
+    chain.leaf.stop();
+    chain.relay.stop();
+    chain.relay = chain.source.child_of(&chain.store_id, &[ROOT, BOARD]);
+    chain.relay.start();
+    chain.relay.wait("ready");
+    chain.leaf = chain.relay.child_of(&chain.store_id, &[ROOT]);
+    chain.leaf.upstream.as_mut().unwrap().request_shapes = shapes;
+    chain.leaf.start();
+    chain.leaf.wait("ready");
+    assert_eq!(chain.empty_leaf_holds(), (chain.epoch.clone(), chain.head));
+    chain
+}
+
+impl Chain {
+    /// The epoch and watermark of the leaf's coverage. It applied nothing.
+    fn empty_leaf_holds(&self) -> (String, i64) {
+        let store = self.leaf.open();
+        assert!(quipu::applier::map::position(&store).unwrap().is_none());
+        drop(store);
+        let conn = rusqlite::Connection::open(self.leaf.path()).unwrap();
+        conn.query_row(
+            "SELECT log_epoch, watermark FROM replica_coverage",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap()
+    }
+}
+
+#[test]
+fn a_leaf_without_rows_in_its_scope_learns_the_end_it_missed() {
+    for (shapes, restart) in [(true, false), (true, true), (false, false)] {
+        let mut chain = chain_with_an_empty_leaf(shapes);
+        chain.leaf.stop();
+        chain.end_at_relay();
+        if restart {
+            // Only what the relay recorded is left.
+            chain.source.stop();
+            chain.relay.stop();
+            chain.relay.start();
+        }
+        chain.leaf.start();
+        chain.leaf.wait("rebuild");
+        assert_eq!(chain.empty_leaf_holds(), (chain.epoch.clone(), chain.head));
+    }
+}
+
+#[test]
+fn a_leaf_without_rows_learns_the_end_after_a_long_source_outage() {
+    let mut chain = chain_with_an_empty_leaf(true);
+    chain.long_outage();
+    new_epoch(&mut chain.source.open());
+    chain.source.start();
+    chain.relay.wait("rebuild");
+    chain.leaf.wait("rebuild");
+    assert_eq!(chain.empty_leaf_holds(), (chain.epoch.clone(), chain.head));
+}
+
+#[test]
+fn a_leaf_without_rows_resumes_in_the_same_epoch_and_takes_its_first_row() {
+    let mut chain = chain_with_an_empty_leaf(true);
+    chain.leaf.stop();
+    chain.leaf.start();
+    chain.leaf.wait("ready");
+    {
+        let mut store = chain.source.shared().lock();
+        let row = Datum {
+            entity: store.intern("urn:item:root").unwrap(),
+            attribute: store.intern("urn:p:title").unwrap(),
+            value: Value::Str("first".into()),
+            valid_from: T.into(),
+            valid_to: None,
+            op: Op::Assert,
+        };
+        store.transact(&[row], T, None, None).unwrap();
+    }
+    chain.source.wake();
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while quipu::applier::map::position(&chain.leaf.shared().read())
+        .unwrap()
+        .is_none()
+    {
+        assert!(Instant::now() < deadline, "the leaf never took the row");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    chain.leaf.wait("ready");
 }
 
 /// Status of one stream request to the relay, which may keep the stream open.

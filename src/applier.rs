@@ -303,6 +303,9 @@ impl Applier {
                 .and_then(|source| self.check_source(&source));
             return Ok(changed.unwrap_or(stopped));
         }
+        if let Some(outcome) = self.refuse_unsigned(event) {
+            return Ok(outcome);
+        }
         if self.share.is_some() && !event.starts_with("quipu.asof") {
             // A share is one cut; anything else arriving mid-share breaks it.
             self.abort_share(store)?;
