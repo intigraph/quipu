@@ -4,8 +4,11 @@ use std::collections::BTreeMap;
 use std::ops::Range;
 
 mod canonical;
+mod columns;
 mod intended;
 mod strings;
+#[cfg(test)]
+mod tests;
 pub(crate) use intended::{Bound, Intended, Value, bind, dataset_mut};
 pub(crate) use strings::{StringFault, string_faults};
 #[cfg(test)]

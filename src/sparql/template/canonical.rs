@@ -23,7 +23,11 @@ pub(super) type Values = BTreeMap<String, String>;
 /// writes differently for the same query made equal:
 ///
 /// - It names blank nodes, aggregates and unnamed `GROUP BY` terms at random.
-///   They are numbered in the order of their first use.
+///   They are numbered in the order of their first use. No marker is looked for
+///   in such a name: its digits can look like one. `marked` is the text with the
+///   markers, and a name that the author wrote stands in it.
+/// - It sorts the columns of `DESCRIBE *` by name, also random ones. Their order
+///   has no meaning there, so they take the order of the query inside.
 /// - It keeps one of two equal aggregates, and two can become equal through
 ///   their values.
 /// - It reads `-5` in an expression as minus applied to `5`, but the value is
@@ -32,9 +36,11 @@ pub(super) type Values = BTreeMap<String, String>;
 ///
 /// `None`: a value does not fit its place, or the query holds a node that this
 /// build does not know.
-pub(super) fn canonical(mut query: Query, values: &Values) -> Option<Query> {
+pub(super) fn canonical(mut query: Query, values: &Values, marked: &str) -> Option<Query> {
+    super::columns::order_described(&mut query);
     let mut walk = Walk {
         values,
+        marked,
         resolve: Box::new(|iri| NamedNode::new(iri).ok()),
         variables: HashMap::new(),
         named: 0,
@@ -49,6 +55,7 @@ type Resolve = Box<dyn Fn(&str) -> Option<NamedNode>>;
 
 struct Walk<'a> {
     values: &'a Values,
+    marked: &'a str,
     /// What the parser makes of the text between `<` and `>`.
     resolve: Resolve,
     /// The number given to each random name.
@@ -58,31 +65,43 @@ struct Walk<'a> {
     fits: bool,
 }
 
+/// `text` with its markers replaced, in one pass: a value is never searched for
+/// markers. `None` if it holds none.
+pub(super) fn filled(values: &Values, text: &str) -> Option<String> {
+    if values.is_empty() {
+        return None;
+    }
+    let mut out = String::new();
+    let (mut at, mut copied) = (0, 0);
+    while let Some(next) = text[at..].find(super::intended::MARKER_STARTS) {
+        at += next;
+        let marker = super::intended::MARKER_LENGTHS.iter().find_map(|len| {
+            let (marker, value) = values.get_key_value(text.get(at..at + len)?)?;
+            Some((marker.len(), value))
+        });
+        if let Some((len, value)) = marker {
+            out.push_str(&text[copied..at]);
+            out.push_str(value);
+            at += len;
+            copied = at;
+        } else {
+            at += 1;
+        }
+    }
+    (copied > 0).then(|| out + &text[copied..])
+}
+
 impl Walk<'_> {
-    /// `text` with its markers replaced, in one pass: a value is never searched
-    /// for markers. `None` if it holds none.
     fn filled(&self, text: &str) -> Option<String> {
-        if self.values.is_empty() {
-            return None;
-        }
-        let mut out = String::new();
-        let (mut at, mut copied) = (0, 0);
-        while let Some(next) = text[at..].find(super::intended::MARKER_STARTS) {
-            at += next;
-            let marker = super::intended::MARKER_LENGTHS.iter().find_map(|len| {
-                let (marker, value) = self.values.get_key_value(text.get(at..at + len)?)?;
-                Some((marker.len(), value))
-            });
-            if let Some((len, value)) = marker {
-                out.push_str(&text[copied..at]);
-                out.push_str(value);
-                at += len;
-                copied = at;
-            } else {
-                at += 1;
-            }
-        }
-        (copied > 0).then(|| out + &text[copied..])
+        filled(self.values, text)
+    }
+
+    /// [`Self::filled`] for the name of a variable or a blank node, which the
+    /// parser may have made up.
+    fn filled_name(&self, name: &str) -> Option<String> {
+        let filled = self.filled(name)?;
+        let written = !is_random(name) || self.marked.contains(name);
+        written.then_some(filled)
     }
 
     fn fits<T>(&mut self, value: Option<T>) -> Option<T> {
@@ -395,7 +414,7 @@ impl Walk<'_> {
     }
 
     fn variable(&mut self, variable: &mut Variable) {
-        if let Some(filled) = self.filled(variable.as_str()) {
+        if let Some(filled) = self.filled_name(variable.as_str()) {
             *variable = Variable::new_unchecked(filled);
         }
         if !is_random(variable.as_str()) {
@@ -413,7 +432,7 @@ impl Walk<'_> {
     }
 
     fn blank(&mut self, blank: &mut BlankNode) {
-        if let Some(filled) = self.filled(blank.as_str()) {
+        if let Some(filled) = self.filled_name(blank.as_str()) {
             *blank = BlankNode::new_unchecked(filled);
         }
         let next = self.blanks.len();

@@ -104,9 +104,23 @@ impl Random {
             ),
             _ => String::new(),
         };
+        // A name with a number in it, which a `*` sorts by its value, and
+        // aggregates, which the parser names at random.
+        let (columns, more, end) = match self.below(6) {
+            0 => ("*", "?i ?p ?w5, ?w{n} .", ""),
+            1 => ("DISTINCT *", "{ SELECT * { ?i ?p ?w{n}, ?w5 } }", "LIMIT 9"),
+            2 => ("?w5 ?w{n} ?i", "?i ?p ?w5, ?w{n} .", ""),
+            3 => ("(COUNT(*) AS ?c) (MAX(?w) AS ?m)", "", "LIMIT {n}"),
+            4 => (
+                "?w{n} (SUM(IF(?w = '{a}', {n}, 1)) AS ?c)",
+                "?i ?p ?w{n} .",
+                "GROUP BY ?w{n} (STR(?w)) HAVING(COUNT(*) > {n})",
+            ),
+            _ => ("*", "", ""),
+        };
         format!(
-            "PREFIX ex: <urn:test:> SELECT * WHERE {{ ?i <urn:test:value> ?w {filter} \
-             VALUES ?v {{ {terms} }} }}"
+            "PREFIX ex: <urn:test:> SELECT {columns} WHERE {{ ?i <urn:test:value> ?w . \
+             {more} {filter} VALUES ?v {{ {terms} }} }} {end}"
         )
     }
 
@@ -132,7 +146,7 @@ impl Random {
                 "e",
                 self.pick(&["urn:z", "urn:z'", "urn:z'''", "urn:z''#'"]),
             ),
-            ("n", self.pick(&["0", "7", "27"])),
+            ("n", self.pick(&["0", "7", "27", "100000", "70000", "-5"])),
         ]
         .map(|(name, value)| (name.to_string(), value.to_string()))
         .into()
@@ -140,6 +154,7 @@ impl Random {
 }
 
 /// The query with every string, IRI and number emptied: what is left is syntax.
+/// A minus before a number is a part of it, and a made-up name has none.
 pub(super) fn structure(sparql: &str) -> Result<String, String> {
     let query = crate::sparql_structure::parse_query(crate::sparql::sparql_parser(), sparql)
         .map_err(|e| e.to_string())?
@@ -152,6 +167,18 @@ pub(super) fn structure(sparql: &str) -> Result<String, String> {
             '"' => '"',
             '<' if chars.peek().is_some_and(|c| !matches!(c, ' ' | '=' | '<')) => '>',
             c if c.is_ascii_digit() => continue,
+            '-' if chars.peek().is_some_and(char::is_ascii_digit) => continue,
+            '?' => {
+                let mut name = String::new();
+                while let Some(c) = chars.next_if(|c| c.is_ascii_alphanumeric() || *c == '_') {
+                    name.push(c);
+                }
+                out.push('?');
+                if name.len() < 16 || !name.bytes().all(|c| c.is_ascii_hexdigit()) {
+                    out.extend(name.chars().filter(|c| !c.is_ascii_digit()));
+                }
+                continue;
+            }
             c => {
                 out.push(c);
                 continue;
@@ -171,10 +198,13 @@ pub(super) fn structure(sparql: &str) -> Result<String, String> {
 struct Found {
     accepted: usize,
     refused: usize,
-    /// Asks that were refused, and how many of them for a text with the
-    /// structure of ordinary values.
     stopped: usize,
-    stopped_same: Vec<String>,
+    /// Refused asks of a good question: the template passes the load rules and
+    /// the text has the structure of ordinary values.
+    stopped_good: Vec<String>,
+    /// The same for a template that the load rules refuse. There a quote can
+    /// move from one string to the next, which changes values and no structure.
+    stopped_unsafe: usize,
     /// A template and values that run with another structure or do not parse.
     changed: Vec<String>,
 }
@@ -207,6 +237,7 @@ fn search(
                 continue;
             }
             found.accepted += 1;
+            let loads = query.validate().is_ok();
             let ordinary = structure(&query.probe_sparql()).unwrap();
             for _ in 0..24 {
                 let values = random.values();
@@ -219,8 +250,12 @@ fn search(
                     });
                     let same = || structure(&unchecked(&query, &values)).as_ref() == Ok(&ordinary);
                     if !escape && same() {
-                        let stopped = format!("{} {values:?}", query.template);
-                        found.stopped_same.push(stopped);
+                        if loads {
+                            let stopped = format!("{} {values:?}", query.template);
+                            found.stopped_good.push(stopped);
+                        } else {
+                            found.stopped_unsafe += 1;
+                        }
                     }
                     continue;
                 };
@@ -263,7 +298,7 @@ fn query(template: String) -> Option<StoredQuery> {
 fn no_mix_of_values_changes_an_accepted_random_template() {
     let found = search(1, |q| q.validate().is_ok(), ASK, |tried| tried == 6_000);
     assert!(found.changed.is_empty(), "{:#?}", found.changed);
-    assert!(found.stopped_same.is_empty(), "{:#?}", found.stopped_same);
+    assert!(found.stopped_good.is_empty(), "{:#?}", found.stopped_good);
     assert!(found.accepted > 500, "{}", found.accepted);
     assert!(found.refused > 500, "{}", found.refused);
 }
@@ -274,7 +309,7 @@ fn no_mix_of_values_changes_an_accepted_random_template() {
 fn no_mix_of_values_changes_any_random_template() {
     let found = search(1, |_| true, ASK, |tried| tried == 6_000);
     assert!(found.changed.is_empty(), "{:#?}", found.changed);
-    assert!(found.stopped_same.is_empty(), "{:#?}", found.stopped_same);
+    assert!(found.stopped_good.is_empty(), "{:#?}", found.stopped_good);
     assert!(found.accepted > 2_000, "{}", found.accepted);
     assert!(found.stopped > 1_000, "{}", found.stopped);
 }
@@ -322,22 +357,16 @@ fn a_minute_of_random_templates() {
     let end = Instant::now() + Duration::from_secs(60);
     let found = search(2, |_| true, ASK, |_| Instant::now() >= end);
     println!(
-        "templates {}, asks {}, refused {}, refused with the same structure {}, changed {}",
+        "templates {}, asks {}, refused {}, good asks refused {}, \
+         refused with the same structure by a template that does not load {}, changed {}",
         found.accepted,
         24 * found.accepted,
         found.stopped,
-        found.stopped_same.len(),
+        found.stopped_good.len(),
+        found.stopped_unsafe,
         found.changed.len()
     );
-    // Only templates that the load rules refuse are left here. An ask of a
-    // template that loads is never refused while its structure stays the same.
-    for stopped in &found.stopped_same {
-        let template = stopped.rsplit_once(" {\"a\": ").unwrap().0;
-        assert!(
-            query(template.into()).unwrap().validate().is_err(),
-            "{stopped}"
-        );
-    }
+    assert!(found.stopped_good.is_empty(), "{:#?}", found.stopped_good);
     assert!(found.changed.is_empty(), "{:#?}", found.changed);
 }
 

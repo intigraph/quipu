@@ -551,3 +551,165 @@ fn a_rewritten_query_is_checked_again() {
         assert!(check(&text.replace("LIMIT ", "LIMIT 1")).is_err());
     }
 }
+
+/// The columns of a `*` are sorted by name, so a name with a param in it stands
+/// at another place than its marker. That is not a change of the question.
+#[test]
+fn the_columns_of_a_star_may_be_ordered_by_the_value() {
+    let star = "SELECT * { ?i <urn:p> ?v1 . ?i <urn:q> ?v{n} }";
+    let cases: &[(&str, &[&str])] = &[
+        (star, &["0", "1", "2", "10", "70000", "70001", "9"]),
+        ("DESCRIBE * { ?i ?p ?v1 . ?i ?q ?v{n} }", &["0", "1", "2"]),
+        // Any spelling that the parser takes.
+        (
+            "select#*\n Distinct # all\n\t*{ ?i ?p ?v1, ?v{n}, 'SELECT * {' }",
+            &["0", "1", "2"],
+        ),
+        ("SELECT reduced*WHERE{ ?i ?p ?v1, ?v{n} }", &["0", "1", "2"]),
+        // Within each other, beside written columns, and below an expression.
+        (
+            "SELECT * { { SELECT * { ?i ?p ?v1, ?v{n} } } { SELECT ?v5 ?v{n} ?i \
+             { ?i ?p ?v5, ?v{n} } } FILTER EXISTS { SELECT * { ?i ?q ?v7, ?v{n} } } }",
+            &["0", "1", "2", "6", "8"],
+        ),
+        (
+            "SELECT ?v5 ?v{n} (COUNT(DISTINCT *) AS ?c) { { SELECT * { ?i ?p ?v5, ?v{n} } } \
+             FILTER(?distinct * 2 > 1 || true) } GROUP BY ?v5 ?v{n} LIMIT {n}",
+            &["0", "6"],
+        ),
+        // The parser gives these a `*` that nobody wrote.
+        ("ASK { ?i ?p ?v1, ?v{n} }", &["0", "1", "2"]),
+        ("CONSTRUCT WHERE { ?i ?p ?v1, ?v{n} }", &["0", "1", "2"]),
+        (
+            "CONSTRUCT { ?i ?p ?v{n} } { ?i ?p ?v1, ?v{n} } LIMIT {n}",
+            &["0", "1", "2"],
+        ),
+        ("ASK { { SELECT * { ?i ?p ?v1, ?v{n} } } }", &["0", "2"]),
+        (
+            "ASK { { SELECT ?v5 ?v{n} { ?i ?p ?v5, ?v{n} } } }",
+            &["0", "9"],
+        ),
+        (
+            "CONSTRUCT { ?i ?p ?v{n} } { SELECT * { ?i ?p ?v1, ?v{n} } }",
+            &["0", "2"],
+        ),
+    ];
+    for (template, values) in cases {
+        let store = store();
+        super::load(&store, template, &[("n", "int")]).unwrap();
+        let query = store.query_get("q").unwrap().unwrap();
+        for n in *values {
+            let args = BTreeMap::from([("n".to_string(), (*n).to_string())]);
+            let bound = query.bind(&args);
+            let bound = bound.unwrap_or_else(|e| panic!("{template} {n}: {e}"));
+            assert_eq!(bound.text, unchecked(&query, &args));
+            // And written anew, as on the routed path.
+            let parser = crate::sparql::sparql_parser();
+            let parsed = crate::sparql_structure::parse_query(parser, &bound.text);
+            let mut parsed = parsed.unwrap().unwrap();
+            let text = parsed.to_string();
+            let dataset = template::dataset_mut(&mut parsed);
+            let again = bound.intended.check_rewritten(&text, dataset.as_ref());
+            again.unwrap_or_else(|e| panic!("{template} {n}, written anew: {e}"));
+        }
+    }
+    // The answer has the order that the query has by itself.
+    let store = store();
+    super::load(
+        &store,
+        "SELECT * { ?i <urn:test:value> ?v1, ?v{n} }",
+        &[("n", "int")],
+    )
+    .unwrap();
+    for n in ["0", "1", "2"] {
+        assert_eq!(ask(&store, &[("n", n)]).unwrap()["count"], 1, "{n}");
+    }
+}
+
+/// Columns that the author wrote have the order in which they are written. A
+/// text with another order is another question, also if it is the order that a
+/// `*` would give, and also in a query that has a `*` somewhere else.
+#[test]
+fn another_order_of_written_columns_is_refused() {
+    let store = store();
+    let body = "{ ?i <urn:p> ?v5 . ?i <urn:q> ?v0 }";
+    for (template, same, others) in [
+        (
+            "ASK { { SELECT ?i ?v5 ?v{n} { ?i <urn:p> ?v5 . ?i <urn:q> ?v{n} } } }",
+            format!("ASK {{ SELECT * {{ SELECT ?i ?v5 ?v0 {body} }} }}"),
+            vec![format!("ASK {{ SELECT * {{ SELECT ?i ?v0 ?v5 {body} }} }}")],
+        ),
+        (
+            "SELECT ?i ?v5 ?v{n} { ?i <urn:p> ?v5 . ?i <urn:q> ?v{n} }",
+            format!("SELECT ?i ?v5 ?v0 {body}"),
+            vec![
+                format!("SELECT ?i ?v0 ?v5 {body}"),
+                format!("SELECT ?v5 ?i ?v0 {body}"),
+                format!("SELECT ?i ?v5 {body}"),
+                format!("SELECT * {body}"),
+            ],
+        ),
+        (
+            "SELECT ?i ?v5 ?v{n} { SELECT * { ?i <urn:p> ?v5 . ?i <urn:q> ?v{n} } }",
+            format!("SELECT ?i ?v5 ?v0 {{ SELECT * {body} }}"),
+            vec![
+                format!("SELECT ?i ?v0 ?v5 {{ SELECT * {body} }}"),
+                format!("SELECT * {{ SELECT * {body} }}"),
+                format!("SELECT ?i ?v5 ?v0 {{ SELECT ?i ?v5 ?v0 {body} }}"),
+            ],
+        ),
+        (
+            "SELECT * { ?i <urn:p> ?v5 . ?i <urn:q> ?v{n} }",
+            format!("SELECT * {body}"),
+            vec![
+                format!("SELECT ?i ?v5 ?v0 {body}"),
+                format!("SELECT ?i ?v0 {body}"),
+                "SELECT * { ?i <urn:p> ?v5 . ?i <urn:q> ?v2 }".into(),
+            ],
+        ),
+    ] {
+        super::load(&store, template, &[("n", "int")]).unwrap();
+        let query = store.query_get("q").unwrap().unwrap();
+        let bound = query
+            .bind(&BTreeMap::from([("n".into(), "0".into())]))
+            .unwrap();
+        bound.intended.check_rewritten(&same, None).unwrap();
+        for other in others {
+            let err = bound.intended.check_rewritten(&other, None);
+            let err = err.expect_err(&other).to_string();
+            assert!(err.contains("would change the query itself"), "{err}");
+        }
+    }
+}
+
+/// Numbers that hold or outgrow a marker, in every built-in question that takes
+/// one. All of them count or group, so the parser makes names up.
+#[test]
+fn a_built_in_question_takes_every_number_that_fits() {
+    let store = Store::open_in_memory().unwrap();
+    let mut asked = 0;
+    for query in CATALOG {
+        let numbers = query.params.iter().filter(|p| p.kind == ParamKind::Int);
+        if numbers.count() == 0 {
+            continue;
+        }
+        for n in ["100000", "70000", "70001", "9223372036854775807", "-5"] {
+            let value = |kind| match kind {
+                ParamKind::Int => n,
+                _ => "urn:test:item",
+            };
+            let params = query.params.iter().map(|p| (p.name, value(p.kind)));
+            let params: BTreeMap<_, _> = params.collect();
+            let out = tool_ask(&store, &json!({"name": query.name, "params": params}));
+            asked += 1;
+            if n == "-5" {
+                // Every one is a LIMIT, which takes no negative number.
+                let err = out.unwrap_err().to_string();
+                assert!(err.contains("no negative number"), "{}: {err}", query.name);
+            } else {
+                assert!(out.is_ok(), "{} {n}: {out:?}", query.name);
+            }
+        }
+    }
+    assert!(asked >= 50, "{asked}");
+}

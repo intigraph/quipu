@@ -31,6 +31,7 @@ use spargebra::Query;
 use spargebra::algebra::QueryDataset;
 
 use super::canonical::{Values, canonical};
+use super::columns::sort_stars;
 use crate::error::{Error, Result};
 use crate::sparql_structure::{on_deep_stack, parse_query};
 
@@ -119,7 +120,7 @@ impl Intended {
         if self.values.is_empty() {
             return Ok(()); // The fixed text of the template and nothing else.
         }
-        on_deep_stack(|| self.compare(&self.marked, text))?
+        on_deep_stack(|| self.compare(self.meant(&self.marked)?, text))?
     }
 
     /// [`Self::check`] for a text made from the parsed query, after its dataset
@@ -129,19 +130,26 @@ impl Intended {
             return Ok(());
         }
         on_deep_stack(|| {
-            let mut marked = self.parse(&self.marked, TEMPLATE)?;
+            let mut marked = self.meant(&self.marked)?;
             *dataset_mut(&mut marked) = dataset.cloned();
-            self.compare(&marked.to_string(), text)
+            self.compare(self.meant(&marked.to_string())?, text)
         })?
     }
 
-    fn compare(&self, marked: &str, text: &str) -> Result<()> {
-        let meant = self.parse(marked, TEMPLATE)?;
+    /// The query of a text with markers, its columns in the order of the values.
+    fn meant(&self, marked: &str) -> Result<Query> {
+        let mut meant = self.parse(marked, TEMPLATE)?;
+        let parse = |text: &str| self.parse(text, TEMPLATE).ok();
+        sort_stars(&mut meant, marked, &self.values, parse);
+        Ok(meant)
+    }
+
+    fn compare(&self, meant: Query, text: &str) -> Result<()> {
         let run = self.parse(text, VALUES)?;
         // `None` is a query that cannot be compared: never equal, not even to
         // another one.
-        let same = canonical(meant, &self.values)
-            .zip(canonical(run, &Values::new()))
+        let same = canonical(meant, &self.values, &self.marked)
+            .zip(canonical(run, &Values::new(), ""))
             .is_some_and(|(meant, run)| meant == run);
         same.then_some(())
             .ok_or_else(|| refused(&self.question, DIFFERS))

@@ -652,27 +652,22 @@ async fn split_ask_plans_each_named_query_independently() {
     );
 }
 
-/// The routed path writes a query over a dataset anew from its parsed form. A
-/// parameter value is still only a value there, or the ask is refused.
-#[tokio::test]
-async fn split_ask_checks_the_values_of_a_query_it_writes_anew() {
+/// Store `template` as "both" on both sides. It may read `<urn:dataset:both>`,
+/// whose members are in different files when the store is split.
+fn load_over_both(f: &Split, template: &str, params: &[(&str, &str)]) {
     use quipu::store::{
         datasets::DatasetMember,
         queries::{StoredParam, StoredQuery},
     };
-    let f = split();
-    let template = "PREFIX p: <urn:p:> SELECT ?s (COUNT(*) AS ?n) FROM <urn:dataset:both> \
-                    WHERE { ?s <urn:p> ?v FILTER(?v<5&&?v='{a}'||true) \
-                    VALUES ?x { '''a'\n p:x.y.z ''' '{b}' } } GROUP BY ?s";
     for state in [&f.single, &f.split] {
         let mut store = state.writer.lock();
         let members = [CENTRAL, OWNED].map(DatasetMember::new);
         store
             .dataset_create("urn:dataset:both", &members, "2026-01-01T00:00:01Z", None)
             .unwrap();
-        let params = ["a", "b"].map(|name| StoredParam {
-            name: name.into(),
-            kind: "text".into(),
+        let params = params.iter().map(|(name, kind)| StoredParam {
+            name: (*name).into(),
+            kind: (*kind).into(),
             required: true,
             default: None,
             description: String::new(),
@@ -682,10 +677,21 @@ async fn split_ask_checks_the_values_of_a_query_it_writes_anew() {
             description: String::new(),
             template: template.into(),
             dataset: None,
-            params: params.into(),
+            params: params.collect(),
         };
         store.query_load(&query, "2026-01-01T00:00:02Z").unwrap();
     }
+}
+
+/// The routed path writes a query over a dataset anew from its parsed form. A
+/// parameter value is still only a value there, or the ask is refused.
+#[tokio::test]
+async fn split_ask_checks_the_values_of_a_query_it_writes_anew() {
+    let f = split();
+    let template = "PREFIX p: <urn:p:> SELECT ?s (COUNT(*) AS ?n) FROM <urn:dataset:both> \
+                    WHERE { ?s <urn:p> ?v FILTER(?v<5&&?v='{a}'||true) \
+                    VALUES ?x { '''a'\n p:x.y.z ''' '{b}' } } GROUP BY ?s";
+    load_over_both(&f, template, &[("a", "text"), ("b", "text")]);
     let attack = "} GRAPH ?g { ?other ?p ?leak } } GROUP BY ?s #";
     for b in ["", "it's \"a\\\n", attack] {
         let input = json!({"name": "both", "params": {"a": "x", "b": b}});
@@ -704,6 +710,30 @@ async fn split_ask_checks_the_values_of_a_query_it_writes_anew() {
         let body = body.to_string();
         assert!(body.contains("named query 'both' is refused"), "{body}");
         assert!(!body.contains("leak"), "{body}");
+    }
+}
+
+/// The routed path writes the names anew that the parser made up, and the
+/// columns of a `*` in their order. Neither makes a number a change of the query.
+#[tokio::test]
+async fn split_ask_takes_every_number_in_a_query_it_writes_anew() {
+    for template in [
+        "SELECT * FROM <urn:dataset:both> WHERE { ?s <urn:p> ?v5 . ?s ?p ?v{n} }",
+        "SELECT ?v{n} (COUNT(*) AS ?c) (SUM({n}) AS ?sum) FROM <urn:dataset:both> \
+         WHERE { ?s <urn:p> ?v{n} } GROUP BY ?v{n} (STR(?s)) ORDER BY ?v{n} LIMIT {n}",
+    ] {
+        let f = split();
+        load_over_both(&f, template, &[("n", "int")]);
+        for n in ["0", "9", "70000", "100000", "9223372036854775807"] {
+            let input = json!({"name": "both", "params": {"n": n}});
+            let (status, single) = ask(&f.single, &input, false).await;
+            assert_eq!(status, StatusCode::OK, "{single}");
+            let limited = template.contains("LIMIT") && n == "0";
+            assert_eq!(single["count"] == 0, limited, "{single}");
+            let (status, split) = ask(&f.split, &input, true).await;
+            assert_eq!(status, StatusCode::OK, "{split}");
+            assert_eq!(split["count"], single["count"], "{split}");
+        }
     }
 }
 
