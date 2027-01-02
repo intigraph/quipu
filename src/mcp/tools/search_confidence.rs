@@ -6,6 +6,9 @@ use serde_json::{Value, json};
 
 use crate::{Error, Result};
 
+#[path = "search_confidence_names.rs"]
+mod names;
+
 const DEFAULT_FLOOR: f64 = 0.52;
 
 /// Lowest declared floor any context consumer projects. REST may run a lower
@@ -160,11 +163,27 @@ impl Policy {
                 reason => reason,
             }
         };
-        let available = reason == "sufficient_context";
-        let accepted: Vec<_> = rows
+        let ranked = reason == "sufficient_context";
+        // An exact name admits its own row and no other, whatever ranking decided.
+        let named: Vec<_> = rows
             .iter()
             .zip(&evaluations)
-            .filter(|(_, eval)| available && eval.reason == "sufficient_context")
+            .map(|(row, e)| {
+                e.reason != "sufficient_context"
+                    && names::admits(row, &terms, &identifiers, rule, variant.subject)
+            })
+            .collect();
+        let named_count = named.iter().filter(|named| **named).count();
+        let available = ranked || named_count > 0;
+        let reason = if available {
+            "sufficient_context"
+        } else {
+            reason
+        };
+        let accepted: Vec<_> = rows
+            .iter()
+            .zip(evaluations.iter().zip(&named))
+            .filter(|(_, (eval, named))| **named || ranked && eval.reason == "sufficient_context")
             .map(|(row, _)| row.clone())
             .collect();
         response["insufficient_context"] = json!(!available);
@@ -186,6 +205,7 @@ impl Policy {
             response["context"]["fusion_rank_limit"] = json!(HYBRID_RANK_LIMIT);
             response["context"]["query_terms"] = json!(terms);
         }
+        names::declare(&mut response["context"], named_count, &terms);
         Ok(())
     }
 
@@ -289,6 +309,10 @@ fn valid_parallel_evidence(row: &Value, floor: f64) -> bool {
 
 /// Shared admission validation for projection and logical outcome accounting.
 pub(crate) fn valid_admitted_row(context: &Value, row: &Value) -> bool {
+    names::valid(context, row) || valid_ranked_row(context, row)
+}
+
+fn valid_ranked_row(context: &Value, row: &Value) -> bool {
     if context.get("admission").is_some() {
         let Some(rule) = [HYBRID_RULE, KEYWORD_RULE, PARALLEL_RULE]
             .into_iter()
