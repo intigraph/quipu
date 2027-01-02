@@ -26,16 +26,25 @@ fn admitted(out: &JsonValue) -> Vec<&str> {
     rows.iter().map(|r| r["entity"].as_str().unwrap()).collect()
 }
 
+/// What native MCP returns for `out`. It refuses rows that it cannot validate.
+#[cfg(feature = "mcp")]
+fn projected(out: &JsonValue) -> JsonValue {
+    let view = crate::mcp_transport::search_context::render_for(&out.to_string(), false);
+    serde_json::from_str(&view.unwrap()).unwrap()
+}
+
 /// Every consumer of the contract must read `out` as usable context.
 fn assert_consumers_accept(out: &JsonValue) {
     assert_eq!(classify(Operation::Search, out).outcome, Outcome::Hits);
-    let view = crate::mcp_transport::search_context::render_for(&out.to_string(), false).unwrap();
-    let view: JsonValue = serde_json::from_str(&view).unwrap();
-    assert_eq!(admitted(&view), admitted(out));
-    assert_eq!(
-        view["context"]["name_evidence"],
-        out["context"]["name_evidence"]
-    );
+    #[cfg(feature = "mcp")]
+    {
+        let view = projected(out);
+        assert_eq!(admitted(&view), admitted(out));
+        assert_eq!(
+            view["context"]["name_evidence"],
+            out["context"]["name_evidence"]
+        );
+    }
 }
 
 #[test]
@@ -114,7 +123,8 @@ fn automatic_semantic_search_keeps_the_named_row_beside_literal_matches() {
         out["semantic_context"]["name_evidence"]["admitted_count"],
         1
     );
-    assert!(crate::mcp_transport::search_context::render_for(&out.to_string(), false).is_ok());
+    #[cfg(feature = "mcp")]
+    assert_eq!(projected(&out)["results"].as_array().unwrap().len(), 2);
 }
 
 /// A file-backed store, so that several graphs run as parallel shards.
