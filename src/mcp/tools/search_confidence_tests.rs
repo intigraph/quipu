@@ -534,7 +534,13 @@ fn a_row_first_by_name_cannot_withdraw_context_that_ranking_earned() {
     let near = candidate("alpha backup schedule", 0.8);
     let out = response("alpha", &[named.clone(), near.clone()]);
     assert_eq!(out["context"]["outcome"], "CONTEXT");
-    assert_eq!(out["context_results"], json!([near]));
+    assert_eq!(out["context_results"], json!([named, near]));
+    assert_eq!(out["context"]["name_evidence"]["admitted_count"], 1);
+    // The name does not admit a row that ranking refused: the first row
+    // without a name is below the floor, so the last one stays out.
+    let far = candidate("alpha notes", 0.4);
+    let out = response("alpha", &[named.clone(), far, near.clone()]);
+    assert_eq!(out["context_results"], json!([named]));
     // The same low score without a name match still decides.
     named.as_object_mut().unwrap().remove("exact_name");
     let out = response("alpha", &[named, near]);

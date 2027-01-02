@@ -11,7 +11,7 @@ use serde_json::{Map, Value as JsonValue, json};
 
 use crate::search_graph_scope::GraphScope;
 use crate::{Result, Store};
-use lookup::{WHOLE, local_part};
+use lookup::{WHOLE, WITHOUT_TYPE, local_part};
 
 pub(crate) mod lookup;
 pub(crate) mod shared;
@@ -24,6 +24,11 @@ pub(crate) fn tier(row: &JsonValue) -> u8 {
         Some(_) => 1,
         None => 2,
     }
+}
+
+/// Whether [`place_named_first`] marked `row` as a node that the query names.
+pub(crate) fn is_named(row: &JsonValue) -> bool {
+    matches!(row["exact_name"].as_str(), Some(WHOLE | WITHOUT_TYPE))
 }
 
 /// Raise leading named rows to the best score below them, so that a response
@@ -296,3 +301,6 @@ impl Placement<'_> {
 #[cfg(test)]
 #[path = "exact_name_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod admission_tests;

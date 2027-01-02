@@ -2650,7 +2650,8 @@ measures rank, not cosine similarity. Admission checks each row's
 - `literal_substring` requires `evidence_mode: "lexical"` and an absent
   `similarity` field.
 - All other rows, including semantic hits, require a finite raw `similarity`
-  between the configured floor and 1, inclusive.
+  between the configured floor and 1, inclusive. A semantic row that the query
+  names can qualify by [name evidence](#name-evidence) instead.
 
 For example, if the top hit is semantic and has `shard_rank: 1` but lacks
 `similarity`, the response is **NO CONTEXT** with reason
@@ -3032,6 +3033,36 @@ index can answer can be missed.
 
 Context admission still judges each row by its own evidence. A named row that
 is not sufficient does not withdraw context that the ranked rows earned.
+
+##### Name evidence
+
+A short name can be far in meaning from the text of its own node. In semantic
+search, a row with `exact_name` therefore enters `context_results` even when its
+`similarity` is below the floor. The name replaces only the floor:
+
+- The row keeps its real `similarity`, and the floor does not change. A row
+  without a finite cosine is still refused.
+- The subject, identifier and term-coverage checks still apply. For example,
+  `server alpha` needs the word `server` in the row.
+- It admits no other row. The rows without `exact_name` are admitted or refused
+  as if the name rule did not exist.
+- If several nodes have the name, each of their rows is admitted.
+
+The context then says how many rows are there only because of their name:
+
+```json
+"context": {
+  "outcome": "CONTEXT",
+  "similarity_floor": 0.52,
+  "query_terms": ["alpha"],
+  "name_evidence": {"rule": "exact-name/v1", "admitted_count": 1}
+}
+```
+
+Those are the rows with `exact_name` and a `similarity` below the floor. A
+consumer that checks every row against the floor must accept them only under
+this rule. An older consumer that does not know the rule reports such a response
+as **UNKNOWN**. Hybrid and keyword rows never use name evidence.
 
 #### Keyword index
 

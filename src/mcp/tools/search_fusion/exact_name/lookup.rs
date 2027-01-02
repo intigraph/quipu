@@ -18,7 +18,7 @@ const MAX_NAME_BYTES: usize = 512;
 const PROBE_LIMIT: usize = 1024;
 
 pub(super) const WHOLE: &str = "query";
-const WITHOUT_TYPE: &str = "query_without_type_word";
+pub(super) const WITHOUT_TYPE: &str = "query_without_type_word";
 
 /// `(node, graph)` pairs: the node has the name through a fact of that graph,
 /// or has the name as its IRI and a fact in that graph.
