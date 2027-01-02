@@ -2040,3 +2040,23 @@ fn a_truly_bare_graph_reports_nothing_examined() {
         "nothing was examined, and that is the finding"
     );
 }
+
+/// Every field stands in a short `"..."` literal, which holds no raw line break.
+#[test]
+fn derived_ntriples_keep_an_author_with_quotes_and_line_breaks() {
+    let author = "it's \"me\"\r\nback\\slash";
+    let mut m = mapping("http://a.example/x", "http://b.example/y");
+    m.author_id = Some(author.into());
+    m.mapping_justification = Justification::ManualMappingCuration;
+    let mut set = MappingSet::new("urn:quipu:align:aaa:bbb");
+    set.mappings.push(m);
+    let text = derive_ntriples(&set, "2026-09-05T00:00:00Z").unwrap();
+    assert_eq!(text.lines().count(), 4, "one statement per line: {text}");
+    assert!(!text.contains('\r'), "{text:?}");
+    let objects: Vec<String> = oxttl::NTriplesParser::new()
+        .for_slice(text.as_bytes())
+        .map(|t| t.unwrap().object.to_string())
+        .collect();
+    let expected = oxrdf::Literal::new_simple_literal(author).to_string();
+    assert!(objects.contains(&expected), "{objects:?}");
+}

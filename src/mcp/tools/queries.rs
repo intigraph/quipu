@@ -6,7 +6,7 @@ use crate::error::{Error, Result};
 use crate::store::Store;
 use crate::store::queries::{StoredParam, StoredQuery};
 
-fn parse_query(input: &JsonValue) -> Result<StoredQuery> {
+pub(crate) fn parse_query(input: &JsonValue) -> Result<StoredQuery> {
     let get = |k: &str| input.get(k).and_then(|v| v.as_str());
     let name = get("name").ok_or_else(|| Error::InvalidValue("missing 'name'".into()))?;
     let template =

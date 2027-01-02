@@ -321,7 +321,7 @@ pub(super) fn scoped_entity_iris_at(
             .unwrap()
             .iter()
             .map(|g| {
-                let safe = g.replace('\\', "\\\\").replace('\'', "\\'");
+                let safe = sparql::template::escape_string(g);
                 format!("?_gid = '{safe}'")
             })
             .collect();

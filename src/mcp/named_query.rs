@@ -11,12 +11,16 @@
 //!
 //! ## Safety
 //!
-//! Parameters are never interpolated raw. Each parameter has a [`ParamKind`]
+//! At every ask the query that would run is compared with what the question
+//! means, and runs only if a parameter value is nothing but a value in it
+//! (`sparql::template::bind`).
+//!
+//! Before that, parameters are never interpolated raw. Each parameter has a [`ParamKind`]
 //! that validates and escapes the value before substitution:
 //! - [`ParamKind::Iri`] rejects characters that could break out of an
 //!   angle-bracket IRI (`<>"{}|\^`, backtick, whitespace, control chars).
-//! - [`ParamKind::Text`] escapes backslashes and single quotes for a
-//!   single-quoted SPARQL string literal.
+//! - [`ParamKind::Text`] escapes backslashes, both quotes and line breaks, so
+//!   the value stays inside a SPARQL string literal in any quote form.
 //! - [`ParamKind::Int`] parses an `i64`, rejecting anything non-numeric.
 
 use std::collections::BTreeMap;
@@ -36,7 +40,7 @@ pub mod split;
 pub enum ParamKind {
     /// An entity IRI, substituted inside `<...>`.
     Iri,
-    /// A free-text string, substituted inside `'...'`.
+    /// A free-text string, substituted inside `'...'` or `"..."`.
     Text,
     /// A signed integer (e.g. a `LIMIT` or a window size).
     Int,
@@ -86,7 +90,7 @@ impl ParamKind {
                 }
                 Ok(raw.to_string())
             }
-            ParamKind::Text => Ok(raw.replace('\\', "\\\\").replace('\'', "\\'")),
+            ParamKind::Text => Ok(sparql::template::escape_string(raw)),
             ParamKind::Int => raw
                 .trim()
                 .parse::<i64>()
@@ -127,9 +131,15 @@ pub struct NamedQuery {
 }
 
 impl NamedQuery {
-    /// Build executable SPARQL by validating and substituting `args`.
+    #[cfg(test)]
     fn render(&self, args: &BTreeMap<String, String>) -> Result<String> {
-        let mut sparql = self.template.to_string();
+        Ok(self.bind(args)?.text)
+    }
+
+    /// Build executable SPARQL by validating and substituting `args`. The result
+    /// is checked by [`sparql::template::bind`].
+    fn bind(&self, args: &BTreeMap<String, String>) -> Result<sparql::template::Bound> {
+        let mut values = BTreeMap::new();
         for spec in self.params {
             let raw = match args.get(spec.name) {
                 Some(v) => v.clone(),
@@ -144,10 +154,10 @@ impl NamedQuery {
                     None => continue,
                 },
             };
-            let rendered = super::iri_param::render(spec.kind, self.template, spec.name, &raw)?;
-            sparql = sparql.replace(&format!("{{{}}}", spec.name), &rendered);
+            let value = super::iri_param::render(spec.kind, self.template, spec.name, &raw)?;
+            values.insert(spec.name, value);
         }
-        Ok(sparql)
+        sparql::template::bind(self.name, self.template, &values)
     }
 
     fn to_catalog_json(self) -> JsonValue {
@@ -453,6 +463,9 @@ use observed::json_to_param_str;
 #[path = "named_query/render.rs"]
 mod render;
 pub use render::{RenderedQuery, render_named_query};
+#[cfg(test)]
+#[path = "named_query/param_tests.rs"]
+mod param_tests;
 #[path = "named_query/scope.rs"]
 mod scope;
 #[cfg(test)]
@@ -592,7 +605,7 @@ mod tests {
 
     /// The item id is TEXT, not an IRI — it is matched against
     /// `aegis:identifier`, a literal. Text params are escaped for a
-    /// single-quoted SPARQL literal, so a tracker id containing a quote cannot
+    /// SPARQL string literal, so a tracker id containing a quote cannot
     /// break out of it.
     #[test]
     fn a_work_item_id_is_escaped_not_interpolated() {

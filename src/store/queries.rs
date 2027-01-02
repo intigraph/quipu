@@ -15,17 +15,26 @@
 //!
 //! - the template must PARSE, with placeholders substituted;
 //! - every `{placeholder}` must have a spec;
+//! - a `text` param must stand inside a string, and an `iri` param inside
+//!   `<…>` or a double-quoted string, the only places that hold every value of
+//!   the kind;
+//! - a string that holds a param must not touch another string, a long one must
+//!   hold no bare quote of its own kind, and three quotes must open a long one;
 //! - an optional param must have a default.
 //!
 //! That last one closes a latent hole the compiled-in catalog still has: an
 //! optional param with no default is simply `continue`d in `render`, leaving
 //! `{param}` **verbatim in the SPARQL**. Compiled-in entries are reviewed, so
 //! it has never bitten; a stored entry is not, so it is refused here.
+//!
+//! The rules for strings and places are early messages to the author. That a
+//! value stays a value is checked at every ask, by `sparql::template::bind`.
 
 use rusqlite::OptionalExtension;
 use rusqlite::params;
 
 use crate::error::{Error, Result};
+use crate::sparql::template;
 
 use super::Store;
 
@@ -59,39 +68,6 @@ pub struct StoredQuery {
     pub params: Vec<StoredParam>,
 }
 
-/// Every `{placeholder}` in `template`, in order of first appearance.
-///
-/// A placeholder is `{` + `[A-Za-z0-9_]+` + `}`. Everything else — most
-/// importantly SPARQL's own group braces — is skipped.
-///
-/// ⚠️ **Advance by ONE on a non-match, never past the closing brace.** The
-/// first `{` in `SELECT … WHERE { <{entity}> … }` is the WHERE group, whose
-/// `}` is at the very end; skipping to it swallows the entire query body and
-/// finds no placeholders at all. That is not a near-miss — it makes validation
-/// vacuous on every realistic template, and it reported a correct query's
-/// params as "declared but never used". Caught by the round-trip test.
-fn placeholders(template: &str) -> Vec<String> {
-    let mut out: Vec<String> = Vec::new();
-    let bytes = template.as_bytes();
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'{'
-            && let Some(end) = template[i + 1..].find('}')
-        {
-            let name = &template[i + 1..i + 1 + end];
-            if !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
-                if !out.iter().any(|n| n == name) {
-                    out.push(name.to_string());
-                }
-                i += end + 2;
-                continue;
-            }
-        }
-        i += 1;
-    }
-    out
-}
-
 /// A stand-in value used only to make the template parseable during validation.
 ///
 /// **Must mirror `ParamKind::render` exactly.** That renderer emits BARE
@@ -108,14 +84,44 @@ fn probe_value(kind: &str) -> &'static str {
     }
 }
 
+/// A rendered value of `kind` that parses only where NO value of the kind can
+/// leave the place its placeholder stands in. It must be one that
+/// `ParamKind::render` can produce.
+///
+/// - `iri`: `~` is legal in an IRI, a string and a comment and starts no SPARQL
+///   token, so the first one refuses every other place. `'''` ends both
+///   single-quoted forms, and the second `~` then refuses what follows. A
+///   double quote cannot occur in an IRI value.
+/// - `text`: an escaped quote is legal in a string and a comment only.
+/// - `int`: none. A parsed `i64` is digits and at most one minus, which cannot
+///   end a string, an IRI or a comment.
+fn awkward_value(kind: &str) -> Option<&'static str> {
+    match kind {
+        "iri" => Some("urn:~'''~"),
+        "text" => Some("\\\""),
+        _ => None,
+    }
+}
+
 impl StoredQuery {
     /// Reject every way this definition could be malformed (see module docs).
     ///
     /// # Errors
     /// Unknown kind, duplicate param, `{placeholder}` with no spec, spec with
-    /// no placeholder, optional param with no default, or a template that does
-    /// not parse once substituted.
+    /// no placeholder, optional param with no default, a template that does not
+    /// parse once substituted, or a param that stands where one of its values
+    /// could become query syntax.
     pub fn validate(&self) -> Result<()> {
+        self.check_definition()?;
+        self.check_param_places()
+    }
+
+    /// Every check but the places of the params. A definition stored before
+    /// that check existed must still leave the store in a pack or a share, so
+    /// EXPORT stops here; whatever takes a definition in calls [`validate`].
+    ///
+    /// [`validate`]: Self::validate
+    pub(crate) fn check_definition(&self) -> Result<()> {
         let mut seen: Vec<&str> = Vec::new();
         for p in &self.params {
             if !matches!(p.kind.as_str(), "iri" | "text" | "int") {
@@ -144,9 +150,9 @@ impl StoredQuery {
             }
         }
 
-        let found = placeholders(&self.template);
-        for ph in &found {
-            if !self.params.iter().any(|p| &p.name == ph) {
+        let found = template::placeholders(&self.template);
+        for (_, ph) in &found {
+            if !self.params.iter().any(|p| p.name == *ph) {
                 return Err(Error::InvalidValue(format!(
                     "query '{}': template references '{{{ph}}}' but no param spec \
                      declares it",
@@ -155,7 +161,7 @@ impl StoredQuery {
             }
         }
         for p in &self.params {
-            if !found.iter().any(|ph| ph == &p.name) {
+            if !found.iter().any(|(_, ph)| *ph == p.name) {
                 return Err(Error::InvalidValue(format!(
                     "query '{}': param '{}' is declared but never used in the \
                      template",
@@ -174,6 +180,74 @@ impl StoredQuery {
                     self.name
                 ))
             })?;
+
+        Ok(())
+    }
+
+    /// Refuse a param that stands where one of its values could become query
+    /// syntax. The parser decides, on [`awkward_value`]. (A placeholder in a
+    /// comment is accepted: no rendered value holds a line break.)
+    ///
+    /// The strings must also pass [`template::string_faults`], or an empty value
+    /// could move where they begin and end.
+    fn check_param_places(&self) -> Result<()> {
+        if let Some(fault) = self.string_faults().first() {
+            return Err(Error::InvalidValue(format!(
+                "query '{}': {fault}",
+                self.name
+            )));
+        }
+        self.check_each_param()
+    }
+
+    pub(crate) fn string_faults(&self) -> Vec<template::StringFault> {
+        template::string_faults(&self.template, &self.values(|p| probe_value(&p.kind)))
+    }
+
+    /// Try the awkward value of each param, with the other texts filled and
+    /// empty.
+    pub(crate) fn check_each_param(&self) -> Result<()> {
+        for p in &self.params {
+            let Some(awkward) = awkward_value(&p.kind) else {
+                continue;
+            };
+            for text in [probe_value("text"), ""] {
+                let probe = self.probe_with(|q| {
+                    if q.name == p.name {
+                        awkward
+                    } else if q.kind == "text" {
+                        text
+                    } else {
+                        probe_value(&q.kind)
+                    }
+                });
+                if crate::sparql_structure::parse_query(crate::sparql::sparql_parser(), &probe)?
+                    .is_ok()
+                {
+                    continue;
+                }
+                let name = &p.name;
+                let place = if p.kind == "iri" {
+                    format!(
+                        "stands where its value could become query syntax: an IRI \
+                         may hold an apostrophe and other SPARQL characters. Write \
+                         every use inside <...>, whole (<{{{name}}}>) or as part of a \
+                         longer IRI, or inside double quotes."
+                    )
+                } else {
+                    format!(
+                        "stands outside a string, where its value could \
+                         become query syntax. Quote every use \
+                         ('{{{name}}}'); for an IRI, declare it iri and write \
+                         <{{{name}}}>."
+                    )
+                };
+                return Err(Error::InvalidValue(format!(
+                    "query '{}': {} param '{name}' {place}",
+                    self.name, p.kind
+                )));
+            }
+        }
         Ok(())
     }
 }
@@ -185,24 +259,43 @@ impl StoredQuery {
     /// inspect a query's FORM and targeted classes without rendering real
     /// arguments — and without evaluating anything (aegis-fxpbys.2).
     pub(crate) fn probe_sparql(&self) -> String {
-        let mut probe = self.template.clone();
-        for p in &self.params {
-            probe = probe.replace(&format!("{{{}}}", p.name), probe_value(&p.kind));
-        }
-        probe
+        self.probe_with(|p| probe_value(&p.kind))
+    }
+
+    fn probe_with(&self, value: impl Fn(&StoredParam) -> &'static str) -> String {
+        template::fill(&self.template, &self.values(value))
+    }
+
+    fn values(
+        &self,
+        value: impl Fn(&StoredParam) -> &'static str,
+    ) -> std::collections::BTreeMap<&str, String> {
+        self.params
+            .iter()
+            .map(|p| (p.name.as_str(), value(p).to_string()))
+            .collect()
     }
 
     /// Build executable SPARQL by validating and substituting `args`.
+    ///
+    /// # Errors
+    /// A missing required param, a value the kind rejects, or a value that would
+    /// change the query itself and not only a value in it.
+    pub fn render(&self, args: &std::collections::BTreeMap<String, String>) -> Result<String> {
+        Ok(self.bind(args)?.text)
+    }
+
+    /// [`Self::render`], with what the text was checked against.
     ///
     /// Renders through `ParamKind::render` — the SAME function the compiled-in
     /// catalog uses — so a stored query and an identical builtin one produce
     /// byte-identical SPARQL. A second renderer would drift, and the drift
     /// would surface as two queries that look the same behaving differently.
-    ///
-    /// # Errors
-    /// A missing required param, or a value the kind rejects.
-    pub fn render(&self, args: &std::collections::BTreeMap<String, String>) -> Result<String> {
-        let mut sparql = self.template.clone();
+    pub(crate) fn bind(
+        &self,
+        args: &std::collections::BTreeMap<String, String>,
+    ) -> Result<template::Bound> {
+        let mut values = std::collections::BTreeMap::new();
         for spec in &self.params {
             let raw = match args.get(&spec.name) {
                 Some(v) => v.clone(),
@@ -227,13 +320,10 @@ impl StoredQuery {
                         self.name, spec.name, spec.kind
                     ))
                 })?;
-            let rendered = kind.render(&spec.name, &raw)?;
-            if matches!(kind, crate::mcp::named_query::ParamKind::Iri) {
-                crate::mcp::iri_param::require_absolute_iri(&self.template, &spec.name, &raw)?;
-            }
-            sparql = sparql.replace(&format!("{{{}}}", spec.name), &rendered);
+            let value = crate::mcp::iri_param::render(kind, &self.template, &spec.name, &raw)?;
+            values.insert(spec.name.as_str(), value);
         }
-        Ok(sparql)
+        template::bind(&self.name, &self.template, &values)
     }
 
     /// The self-describing catalog entry, flagged `stored` so a caller can tell
@@ -272,6 +362,13 @@ impl Store {
     /// Validation failures, and store errors.
     pub fn query_load(&self, q: &StoredQuery, timestamp: &str) -> Result<()> {
         q.validate()?;
+        self.query_carry(q, timestamp)
+    }
+
+    /// [`Self::query_load`] for a definition this version already stores, copied
+    /// into an export: its param places are not judged again.
+    pub(crate) fn query_carry(&self, q: &StoredQuery, timestamp: &str) -> Result<()> {
+        q.check_definition()?;
         let tx = self.latest_tx_id()?;
         self.ensure_ownership_writable()?;
         self.conn.execute_batch("SAVEPOINT quipu_query_load")?;
@@ -400,3 +497,7 @@ impl Store {
 #[cfg(test)]
 #[path = "queries_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "queries_admitted_tests.rs"]
+mod admitted_tests;
